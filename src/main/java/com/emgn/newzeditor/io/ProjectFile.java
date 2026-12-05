@@ -1,0 +1,426 @@
+package com.emgn.newzeditor.io;
+
+import com.emgn.newzeditor.model.Problem;
+import com.emgn.newzeditor.model.Problem.Kind;
+import com.emgn.newzeditor.model.Project;
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonPrimitive;
+import com.google.gson.Strictness;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
+
+import java.io.IOException;
+import java.io.StringReader;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+
+/** Lê e grava o arquivo .newz.json. Nunca toca nos arquivos de mídia. */
+public final class ProjectFile {
+
+    private static final Set<String> ROOT_KEYS_V1 = Set.of("$schema", "format", "formatVersion", "timeUnit",
+            "title", "createdBy", "notes", "media", "clips", "captions");
+    private static final Set<String> ROOT_KEYS_V2 = Set.of("$schema", "format", "formatVersion", "timeUnit",
+            "title", "createdBy", "notes", "output", "media", "tracks", "captions");
+    private static final Set<String> OUTPUT_KEYS = Set.of("width", "height", "fps");
+    private static final Set<String> MEDIA_KEYS = Set.of("id", "path", "durationMs", "sizeBytes", "label");
+    private static final Set<String> TRACK_KEYS = Set.of("id", "kind", "main", "label", "muted", "hidden", "locked", "volume", "clips");
+    private static final Set<String> CLIP_KEYS_V1 = Set.of("id", "mediaId", "sourceInMs", "sourceOutMs", "label");
+    private static final Set<String> CLIP_KEYS_V2 = Set.of("id", "mediaId", "sourceInMs", "sourceOutMs", "timelineStartMs", "volume", "label");
+    private static final Set<String> CAPTION_KEYS = Set.of("id", "clipId", "startMs", "endMs", "text");
+
+    private ProjectFile() {}
+
+    /** Resultado da leitura. project é null se o arquivo não pôde ser entendido. */
+    public record Loaded(Path file, Project project, List<Problem> problems) {
+        public Path dir() { return file.toAbsolutePath().getParent(); }
+        public boolean hasErrors() { return problems.stream().anyMatch(Problem::isError); }
+    }
+
+    public static Loaded read(Path file, MediaProbe probe) throws IOException {
+        String text = Files.readString(file, StandardCharsets.UTF_8);
+        if (text.startsWith("﻿")) text = text.substring(1);
+        List<Problem> problems = new ArrayList<>();
+        Project project = parse(text, problems);
+        if (project != null) problems.addAll(ProjectValidator.validate(project, file.toAbsolutePath().getParent(), probe));
+        return new Loaded(file, project, problems);
+    }
+
+    /** Converte texto JSON em projeto, anotando problemas de estrutura. */
+    public static Project parse(String text, List<Problem> problems) {
+        JsonElement rootEl;
+        try {
+            JsonReader reader = new JsonReader(new StringReader(text));
+            reader.setStrictness(Strictness.STRICT);
+            rootEl = new Gson().getAdapter(JsonElement.class).read(reader);
+            if (reader.peek() != JsonToken.END_DOCUMENT) throw new JsonParseException("texto sobrando depois do JSON");
+        } catch (JsonParseException | IOException | IllegalStateException e) {
+            problems.add(Problem.error(Kind.JSON, "", "JSON inválido: " + e.getMessage()));
+            return null;
+        }
+        if (!rootEl.isJsonObject()) {
+            problems.add(Problem.error(Kind.JSON, "", "a raiz precisa ser um objeto { ... }"));
+            return null;
+        }
+        JsonObject root = rootEl.getAsJsonObject();
+        Fields f = new Fields(problems);
+
+        String format = f.str(root, "format", "raiz", true);
+        Long version = f.integer(root, "formatVersion", "raiz", true);
+        String unit = f.str(root, "timeUnit", "raiz", true);
+        if (format != null && !Project.FORMAT.equals(format))
+            problems.add(Problem.error(Kind.STRUCTURE, "raiz", "format deve ser \"" + Project.FORMAT + "\""));
+        if (version != null && version != 1 && version != Project.FORMAT_VERSION) {
+            problems.add(Problem.error(Kind.STRUCTURE, "raiz", "formatVersion " + version
+                    + " não é suportado por este editor (ele entende as versões 1 e " + Project.FORMAT_VERSION + ")"));
+            return null;
+        }
+        boolean v1 = version != null && version == 1;
+        f.unknown(root, v1 ? ROOT_KEYS_V1 : ROOT_KEYS_V2, "raiz");
+        if (unit != null && !Project.TIME_UNIT.equals(unit))
+            problems.add(Problem.error(Kind.STRUCTURE, "raiz", "timeUnit deve ser \"ms\" (milissegundos inteiros)"));
+
+        Project p = new Project();
+        p.title = f.str(root, "title", "raiz", false);
+        p.createdBy = f.str(root, "createdBy", "raiz", false);
+        p.notes = f.str(root, "notes", "raiz", false);
+
+        JsonArray media = f.array(root, "media");
+        for (int i = 0; media != null && i < media.size(); i++) {
+            String w = "media[" + i + "]";
+            JsonObject o = f.object(media.get(i), w);
+            if (o == null) continue;
+            Project.Media m = new Project.Media();
+            m.id = f.str(o, "id", w, true);
+            w = label(w, m.id);
+            f.unknown(o, MEDIA_KEYS, w);
+            m.path = f.str(o, "path", w, true);
+            m.durationMs = f.integer(o, "durationMs", w, false);
+            m.sizeBytes = f.integer(o, "sizeBytes", w, false);
+            m.label = f.str(o, "label", w, false);
+            if (m.id != null && m.path != null) p.media.add(m);
+        }
+
+        if (v1) {
+            readClips(f, f.array(root, "clips"), "clips", CLIP_KEYS_V1, p.clips);
+        } else {
+            JsonElement outEl = root.get("output");
+            if (outEl != null && !outEl.isJsonNull()) {
+                JsonObject o = f.object(outEl, "output");
+                if (o != null) {
+                    f.unknown(o, OUTPUT_KEYS, "output");
+                    Long w = f.integer(o, "width", "output", true);
+                    Long h = f.integer(o, "height", "output", true);
+                    Double fps = f.number(o, "fps", "output", true);
+                    if (w != null && h != null && fps != null) {
+                        p.output = new Project.Output();
+                        p.output.width = (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, w));
+                        p.output.height = (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, h));
+                        p.output.fps = fps;
+                    }
+                }
+            }
+            p.tracks.clear();
+            boolean hasMain = false;
+            JsonArray tracks = f.array(root, "tracks");
+            for (int i = 0; tracks != null && i < tracks.size(); i++) {
+                String w = "tracks[" + i + "]";
+                JsonObject o = f.object(tracks.get(i), w);
+                if (o == null) continue;
+                String id = f.str(o, "id", w, true);
+                w = label(w, id);
+                f.unknown(o, TRACK_KEYS, w);
+                Boolean isMain = f.bool(o, "main", w);
+                boolean main = Boolean.TRUE.equals(isMain);
+                if (main && hasMain) {
+                    problems.add(Problem.error(Kind.STRUCTURE, w, "só uma faixa pode ter \"main\": true"));
+                    main = false;
+                }
+                Project.Track t = main ? p.main : new Project.Track();
+                if (main) hasMain = true;
+                t.id = id == null ? "faixa" + (i + 1) : id;
+                t.main = main;
+                String kind = f.str(o, "kind", w, true);
+                t.kind = kind == null ? Project.TrackKind.VIDEO : Project.TrackKind.of(kind);
+                if (kind != null && t.kind == null) {
+                    problems.add(Problem.error(Kind.STRUCTURE, w, "kind \"" + kind + "\" não existe (use \"video\" ou \"audio\")"));
+                    t.kind = Project.TrackKind.VIDEO;
+                }
+                t.label = f.str(o, "label", w, false);
+                t.muted = Boolean.TRUE.equals(f.bool(o, "muted", w));
+                t.hidden = Boolean.TRUE.equals(f.bool(o, "hidden", w));
+                t.locked = Boolean.TRUE.equals(f.bool(o, "locked", w));
+                t.volume = f.number(o, "volume", w, false);
+                readClips(f, f.array(o, "clips", w), w + ".clips", CLIP_KEYS_V2, t.clips);
+                p.tracks.add(t);
+            }
+            if (!hasMain) {
+                if (tracks != null)
+                    problems.add(Problem.error(Kind.STRUCTURE, "tracks", "falta a faixa principal: uma faixa de vídeo com \"main\": true"));
+                p.tracks.add(0, p.main);
+            }
+        }
+
+        JsonArray captions = f.array(root, "captions");
+        for (int i = 0; captions != null && i < captions.size(); i++) {
+            String w = "captions[" + i + "]";
+            JsonObject o = f.object(captions.get(i), w);
+            if (o == null) continue;
+            Project.Caption c = new Project.Caption();
+            c.id = f.str(o, "id", w, true);
+            w = label(w, c.id);
+            f.unknown(o, CAPTION_KEYS, w);
+            c.clipId = f.str(o, "clipId", w, true);
+            Long s = f.integer(o, "startMs", w, true);
+            Long e = f.integer(o, "endMs", w, true);
+            c.text = f.str(o, "text", w, true);
+            if (c.id != null && c.clipId != null && s != null && e != null && c.text != null) {
+                c.startMs = s;
+                c.endMs = e;
+                p.captions.add(c);
+            }
+        }
+        return p;
+    }
+
+    private static void readClips(Fields f, JsonArray clips, String prefix, Set<String> keys, List<Project.Clip> into) {
+        for (int i = 0; clips != null && i < clips.size(); i++) {
+            String w = prefix + "[" + i + "]";
+            JsonObject o = f.object(clips.get(i), w);
+            if (o == null) continue;
+            Project.Clip c = new Project.Clip();
+            c.id = f.str(o, "id", w, true);
+            w = label(w, c.id);
+            f.unknown(o, keys, w);
+            c.mediaId = f.str(o, "mediaId", w, true);
+            Long in = f.integer(o, "sourceInMs", w, true);
+            Long out = f.integer(o, "sourceOutMs", w, true);
+            if (keys.contains("timelineStartMs")) {
+                c.timelineStartMs = f.integer(o, "timelineStartMs", w, false);
+                c.volume = f.number(o, "volume", w, false);
+            }
+            c.label = f.str(o, "label", w, false);
+            if (c.id != null && c.mediaId != null && in != null && out != null) {
+                c.sourceInMs = in;
+                c.sourceOutMs = out;
+                into.add(c);
+            }
+        }
+    }
+
+    /** Versão escrita no arquivo (1, 2…), ou -1 se não deu para ler. */
+    public static int versionOf(String text) {
+        try {
+            JsonElement e = com.google.gson.JsonParser.parseString(text.startsWith("﻿") ? text.substring(1) : text);
+            JsonElement v = e.isJsonObject() ? e.getAsJsonObject().get("formatVersion") : null;
+            return v != null && v.isJsonPrimitive() && v.getAsJsonPrimitive().isNumber() ? v.getAsInt() : -1;
+        } catch (RuntimeException ex) {
+            return -1;
+        }
+    }
+
+    private static String label(String where, String id) {
+        return id == null ? where : where + " (" + id + ")";
+    }
+
+    // ---------- gravação ----------
+
+    /**
+     * Valida e grava. Erros de corte, legenda ou referência impedem a gravação.
+     * Mídia não encontrada não impede (ela pode ser relocalizada depois).
+     * @return os problemas encontrados; se algum for erro bloqueante, nada foi gravado.
+     */
+    public static List<Problem> save(Project project, Path file, MediaProbe probe) throws IOException {
+        Path dir = file.toAbsolutePath().getParent();
+        List<Problem> problems = ProjectValidator.validate(project, dir, probe);
+        boolean blocking = problems.stream().anyMatch(pr -> pr.isError() && pr.kind() != Kind.MEDIA_MISSING);
+        if (blocking) return problems;
+
+        String json = toJson(project);
+        backupOldVersion(file);
+        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
+        Files.writeString(tmp, json, StandardCharsets.UTF_8);
+        try {
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException e) {
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+        }
+        return problems;
+    }
+
+    /** Antes de gravar por cima de um arquivo de versão antiga, guarda o original como projeto.newz.json.v1.bak (uma vez). */
+    static void backupOldVersion(Path file) throws IOException {
+        if (!Files.isRegularFile(file)) return;
+        int v = versionOf(Files.readString(file, StandardCharsets.UTF_8));
+        if (v < 1 || v >= Project.FORMAT_VERSION) return;
+        Path bak = backupPath(file, v);
+        if (!Files.exists(bak)) Files.copy(file, bak);
+    }
+
+    public static Path backupPath(Path file, int version) {
+        return file.resolveSibling(file.getFileName() + ".v" + version + ".bak");
+    }
+
+    /** Cópia independente do projeto (para desfazer e para comparar versões). */
+    public static Project copy(Project p) {
+        return parse(toJson(p), new ArrayList<>());
+    }
+
+    public static String toJson(Project p) {
+        JsonObject root = new JsonObject();
+        root.addProperty("format", Project.FORMAT);
+        root.addProperty("formatVersion", Project.FORMAT_VERSION);
+        root.addProperty("timeUnit", Project.TIME_UNIT);
+        if (p.title != null) root.addProperty("title", p.title);
+        if (p.createdBy != null) root.addProperty("createdBy", p.createdBy);
+        if (p.notes != null) root.addProperty("notes", p.notes);
+        if (p.output != null) {
+            JsonObject o = new JsonObject();
+            o.addProperty("width", p.output.width);
+            o.addProperty("height", p.output.height);
+            o.addProperty("fps", p.output.fps);
+            root.add("output", o);
+        }
+
+        JsonArray media = new JsonArray();
+        for (Project.Media m : p.media) {
+            JsonObject o = new JsonObject();
+            o.addProperty("id", m.id);
+            o.addProperty("path", m.path);
+            if (m.durationMs != null) o.addProperty("durationMs", m.durationMs);
+            if (m.sizeBytes != null) o.addProperty("sizeBytes", m.sizeBytes);
+            if (m.label != null) o.addProperty("label", m.label);
+            media.add(o);
+        }
+        root.add("media", media);
+
+        JsonArray tracks = new JsonArray();
+        for (Project.Track t : p.tracks) {
+            JsonObject o = new JsonObject();
+            o.addProperty("id", t.id);
+            o.addProperty("kind", t.kind.json);
+            if (t.main) o.addProperty("main", true);
+            if (t.label != null) o.addProperty("label", t.label);
+            if (t.muted) o.addProperty("muted", true);
+            if (t.hidden) o.addProperty("hidden", true);
+            if (t.locked) o.addProperty("locked", true);
+            if (t.volume != null) o.addProperty("volume", t.volume);
+            JsonArray clips = new JsonArray();
+            for (Project.Clip c : t.clips) {
+                JsonObject co = new JsonObject();
+                co.addProperty("id", c.id);
+                co.addProperty("mediaId", c.mediaId);
+                if (c.timelineStartMs != null) co.addProperty("timelineStartMs", c.timelineStartMs);
+                co.addProperty("sourceInMs", c.sourceInMs);
+                co.addProperty("sourceOutMs", c.sourceOutMs);
+                if (c.volume != null) co.addProperty("volume", c.volume);
+                if (c.label != null) co.addProperty("label", c.label);
+                clips.add(co);
+            }
+            o.add("clips", clips);
+            tracks.add(o);
+        }
+        root.add("tracks", tracks);
+
+        JsonArray captions = new JsonArray();
+        for (Project.Caption c : p.captions) {
+            JsonObject o = new JsonObject();
+            o.addProperty("id", c.id);
+            o.addProperty("clipId", c.clipId);
+            o.addProperty("startMs", c.startMs);
+            o.addProperty("endMs", c.endMs);
+            o.addProperty("text", c.text);
+            captions.add(o);
+        }
+        root.add("captions", captions);
+
+        Gson gson = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
+        return gson.toJson(root) + System.lineSeparator();
+    }
+
+    // ---------- leitura de campos com mensagens claras ----------
+
+    private record Fields(List<Problem> problems) {
+
+        void unknown(JsonObject o, Set<String> allowed, String where) {
+            for (String k : o.keySet())
+                if (!allowed.contains(k))
+                    problems.add(Problem.error(Kind.STRUCTURE, where, "campo desconhecido \"" + k + "\""));
+        }
+
+        JsonArray array(JsonObject root, String key) { return array(root, key, "raiz"); }
+
+        JsonArray array(JsonObject o, String key, String where) {
+            JsonElement e = o.get(key);
+            if (e == null) { problems.add(Problem.error(Kind.STRUCTURE, where, "falta a lista \"" + key + "\"")); return null; }
+            if (!e.isJsonArray()) { problems.add(Problem.error(Kind.STRUCTURE, where, "\"" + key + "\" precisa ser uma lista [ ... ]")); return null; }
+            return e.getAsJsonArray();
+        }
+
+        Boolean bool(JsonObject o, String key, String where) {
+            JsonElement e = o.get(key);
+            if (e == null || e.isJsonNull()) return null;
+            if (e.isJsonPrimitive() && e.getAsJsonPrimitive().isBoolean()) return e.getAsBoolean();
+            problems.add(Problem.error(Kind.STRUCTURE, where, "\"" + key + "\" precisa ser true ou false"));
+            return null;
+        }
+
+        /** Número que pode ter casas decimais (volume, fps). */
+        Double number(JsonObject o, String key, String where, boolean required) {
+            JsonElement e = o.get(key);
+            if (e == null || e.isJsonNull()) {
+                if (required) problems.add(Problem.error(Kind.STRUCTURE, where, "falta o campo \"" + key + "\""));
+                return null;
+            }
+            if (e.isJsonPrimitive() && ((JsonPrimitive) e).isNumber()) return e.getAsDouble();
+            problems.add(Problem.error(Kind.STRUCTURE, where, "\"" + key + "\" precisa ser um número"));
+            return null;
+        }
+
+        JsonObject object(JsonElement e, String where) {
+            if (e != null && e.isJsonObject()) return e.getAsJsonObject();
+            problems.add(Problem.error(Kind.STRUCTURE, where, "precisa ser um objeto { ... }"));
+            return null;
+        }
+
+        String str(JsonObject o, String key, String where, boolean required) {
+            JsonElement e = o.get(key);
+            if (e == null || e.isJsonNull()) {
+                if (required) problems.add(Problem.error(Kind.STRUCTURE, where, "falta o campo \"" + key + "\""));
+                return null;
+            }
+            if (e.isJsonPrimitive() && e.getAsJsonPrimitive().isString()) return e.getAsString();
+            problems.add(Problem.error(Kind.STRUCTURE, where, "\"" + key + "\" precisa ser texto"));
+            return null;
+        }
+
+        Long integer(JsonObject o, String key, String where, boolean required) {
+            JsonElement e = o.get(key);
+            if (e == null || e.isJsonNull()) {
+                if (required) problems.add(Problem.error(Kind.STRUCTURE, where, "falta o campo \"" + key + "\""));
+                return null;
+            }
+            if (e.isJsonPrimitive() && ((JsonPrimitive) e).isNumber()) {
+                BigDecimal d = e.getAsBigDecimal();
+                if (d.signum() == 0 || d.stripTrailingZeros().scale() <= 0) {
+                    try { return d.longValueExact(); } catch (ArithmeticException ignored) { /* cai no erro abaixo */ }
+                }
+                problems.add(Problem.error(Kind.STRUCTURE, where, "\"" + key + "\" precisa ser milissegundos inteiros (veio " + d.toPlainString() + ")"));
+                return null;
+            }
+            problems.add(Problem.error(Kind.STRUCTURE, where, "\"" + key + "\" precisa ser um número"));
+            return null;
+        }
+    }
+}

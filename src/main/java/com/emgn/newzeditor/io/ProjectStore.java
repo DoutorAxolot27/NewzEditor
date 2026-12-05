@@ -1,0 +1,171 @@
+package com.emgn.newzeditor.io;
+
+import com.emgn.newzeditor.model.Problem;
+import com.emgn.newzeditor.model.Project;
+import com.emgn.newzeditor.model.Timeline;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileVisitResult;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.text.Normalizer;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
+
+/** Projetos no disco: criar, listar, descrever, capa e importar mídias. Os arquivos de mídia originais só são lidos. */
+public final class ProjectStore {
+    public static final String PROJECT_FILE = "projeto.newz.json";
+    public static final String MEDIA_DIR = "midia";
+    public static final String CACHE_DIR = ".newz-cache";
+
+    private ProjectStore() {}
+
+    /** Resumo de um projeto para o menu inicial. */
+    public record Entry(Path file, String title, long durationMs, int clips, int media, Instant modified, boolean readable) {}
+
+    /** Como trazer um arquivo que está fora da pasta do projeto. */
+    public enum ImportMode {
+        /** Copia para midia/ (o projeto fica completo e portátil). */
+        COPY,
+        /** Usa de onde está, com caminho fixo (só funciona neste computador). */
+        KEEP
+    }
+
+    // ---------- criar e listar ----------
+
+    /** Cria pasta/nome/projeto.newz.json (vazio) e pasta/nome/midia/. Devolve o arquivo do projeto. */
+    public static Path create(Path parentFolder, String name) throws IOException {
+        String base = slug(name);
+        Path dir = parentFolder.resolve(base);
+        for (int n = 2; Files.exists(dir); n++) dir = parentFolder.resolve(base + "-" + n);
+        Files.createDirectories(dir.resolve(MEDIA_DIR));
+        Project p = new Project();
+        p.title = name.isBlank() ? base : name.trim();
+        p.createdBy = "editor";
+        Path file = dir.resolve(PROJECT_FILE);
+        Files.writeString(file, ProjectFile.toJson(p), StandardCharsets.UTF_8);
+        return file;
+    }
+
+    /** "Meu Vídeo #1" → "meu-video-1" */
+    public static String slug(String name) {
+        String s = Normalizer.normalize(name == null ? "" : name, Normalizer.Form.NFD).replaceAll("\\p{M}", "");
+        s = s.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("^-+|-+$", "");
+        if (s.length() > 48) s = s.substring(0, 48).replaceAll("-+$", "");
+        return s.isEmpty() ? "projeto" : s;
+    }
+
+    /** Todos os .newz.json dentro de uma pasta (até 3 níveis), sem olhar dentro de exportado/, midia/ e cache. */
+    public static List<Path> scan(Path folder) {
+        List<Path> out = new ArrayList<>();
+        if (!Files.isDirectory(folder)) return out;
+        Set<String> skip = Set.of(MEDIA_DIR, "exportado", CACHE_DIR, "build", ".gradle", ".git");
+        try {
+            Files.walkFileTree(folder, Set.of(), 3, new SimpleFileVisitor<>() {
+                @Override public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes a) {
+                    return !d.equals(folder) && skip.contains(d.getFileName().toString()) ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
+                }
+                @Override public FileVisitResult visitFile(Path f, BasicFileAttributes a) {
+                    if (f.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".newz.json")) out.add(f.toAbsolutePath().normalize());
+                    return FileVisitResult.CONTINUE;
+                }
+                @Override public FileVisitResult visitFileFailed(Path f, IOException e) { return FileVisitResult.CONTINUE; }
+            });
+        } catch (IOException ignored) { }
+        return out;
+    }
+
+    public static Entry describe(Path file) {
+        Instant modified;
+        try { modified = Files.getLastModifiedTime(file).toInstant(); } catch (IOException e) { modified = Instant.EPOCH; }
+        String fallback = file.getParent() == null ? file.getFileName().toString() : file.getParent().getFileName().toString();
+        try {
+            Project p = ProjectFile.parse(Files.readString(file, StandardCharsets.UTF_8).replace("﻿", ""), new ArrayList<Problem>());
+            if (p == null) return new Entry(file, fallback, 0, 0, 0, modified, false);
+            String title = p.title == null || p.title.isBlank() ? fallback : p.title;
+            return new Entry(file, title, new Timeline(p).totalMs(), p.clips.size(), p.media.size(), modified, true);
+        } catch (IOException e) {
+            return new Entry(file, fallback, 0, 0, 0, modified, false);
+        }
+    }
+
+    // ---------- capa ----------
+
+    /**
+     * Capa do projeto (um quadro do 1º trecho), guardada em .newz-cache/capa.jpg e refeita quando o projeto muda.
+     * Devolve null se não houver vídeo. Chame fora da thread da tela.
+     */
+    public static Path cover(Path projectFile) {
+        try {
+            Path dir = projectFile.toAbsolutePath().getParent();
+            Path out = dir.resolve(CACHE_DIR).resolve("capa.jpg");
+            if (Files.isRegularFile(out) && Files.getLastModifiedTime(out).compareTo(Files.getLastModifiedTime(projectFile)) >= 0) return out;
+            Project p = ProjectFile.parse(Files.readString(projectFile, StandardCharsets.UTF_8).replace("﻿", ""), new ArrayList<>());
+            if (p == null || p.clips.isEmpty()) return null;
+            Project.Clip c = p.clips.get(0);
+            Project.Media m = p.media(c.mediaId);
+            if (m == null || MediaPaths.portabilityIssue(m.path) != null) return null;
+            Path media = MediaPaths.resolve(dir, m.path);
+            if (!Files.isRegularFile(media)) return null;
+            Files.createDirectories(out.getParent());
+            long at = c.sourceInMs + Math.min(500, c.durationMs() / 2);
+            Process proc = new ProcessBuilder(Exporter.ffmpeg(), "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+                    "-ss", String.format(Locale.ROOT, "%.3f", at / 1000.0), "-i", media.toString(),
+                    "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "4", out.toString())
+                    .redirectErrorStream(true).start();
+            try (InputStream in = proc.getInputStream()) { in.readAllBytes(); }
+            if (!proc.waitFor(20, TimeUnit.SECONDS)) { proc.destroyForcibly(); return null; }
+            return proc.exitValue() == 0 && Files.isRegularFile(out) ? out : null;
+        } catch (IOException e) {
+            return null;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        }
+    }
+
+    // ---------- importar mídia ----------
+
+    public static boolean isInside(Path dir, Path file) {
+        Path d = dir.toAbsolutePath().normalize(), f = file.toAbsolutePath().normalize();
+        return f.getRoot() != null && f.getRoot().equals(d.getRoot()) && f.startsWith(d);
+    }
+
+    /**
+     * Traz um arquivo para o projeto e devolve o caminho que vai no JSON.
+     * Dentro da pasta do projeto: caminho relativo. Fora: COPY copia para midia/ (reaproveita se já existe igual);
+     * KEEP usa o caminho completo, com '/'.
+     */
+    public static String importMedia(Path projectDir, Path file, ImportMode mode) throws IOException {
+        if (isInside(projectDir, file)) {
+            String rel = MediaPaths.toPortable(projectDir, file);
+            if (rel != null) return rel;
+        }
+        if (mode == ImportMode.KEEP) return file.toAbsolutePath().normalize().toString().replace('\\', '/');
+
+        Path mediaDir = projectDir.resolve(MEDIA_DIR);
+        Files.createDirectories(mediaDir);
+        String name = file.getFileName().toString();
+        int dot = name.lastIndexOf('.');
+        String stem = dot > 0 ? name.substring(0, dot) : name, ext = dot > 0 ? name.substring(dot) : "";
+        long size = Files.size(file);
+        Path target = mediaDir.resolve(name);
+        for (int n = 2; Files.exists(target); n++) {
+            if (Files.size(target) == size) return MEDIA_DIR + "/" + target.getFileName(); // já foi copiado antes
+            target = mediaDir.resolve(stem + "-" + n + ext);
+        }
+        Path tmp = mediaDir.resolve(target.getFileName() + ".copiando");
+        Files.copy(file, tmp, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
+        Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+        return MEDIA_DIR + "/" + target.getFileName();
+    }
+}

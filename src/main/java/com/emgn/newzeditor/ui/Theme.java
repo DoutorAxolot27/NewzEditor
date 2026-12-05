@@ -1,0 +1,117 @@
+package com.emgn.newzeditor.ui;
+
+import javafx.scene.Parent;
+import javafx.scene.paint.Color;
+
+import java.util.List;
+import java.util.prefs.Preferences;
+
+/**
+ * Tema: estilo (paleta pronta), escuro/claro e cor de destaque. Lembrado entre aberturas.
+ * O estilo troca as cores de fundo, painéis, bordas e timeline; o destaque continua podendo ser trocado à parte.
+ */
+public final class Theme {
+
+    public record Accent(String name, String hex) {}
+
+    /** Cores de um lado (escuro ou claro) de um estilo. header/lane: cabeçalho e fundo das faixas da timeline. */
+    public record Palette(String fundo, String superficie, String superficie2, String borda, String texto, String texto2,
+                          String header, String lane) {}
+
+    public record Style(String name, String accent, Palette dark, Palette light) {}
+
+    public static final List<Accent> ACCENTS = List.of(
+            new Accent("Azul EMGN", "#00b6ff"),
+            new Accent("Verde EMGN", "#159915"),
+            new Accent("Roxo APSO", "#8b5cf6"),
+            new Accent("Rosa APSO", "#ec4899"),
+            new Accent("Violeta", "#7c5cff"),
+            new Accent("Laranja", "#f97316"));
+
+    public static final List<Style> STYLES = List.of(
+            new Style("Padrão", "#00b6ff",
+                    new Palette("#141619", "#1c1f23", "#252a30", "#2e3339", "#e8eaed", "#9aa0a8", "#1a1d21", "#17191d"),
+                    new Palette("#f4f4f4", "#fbfbfb", "#e9eaeb", "#d9dbde", "#1b1d21", "#5f6670", "#e2e4e7", "#f3f4f5")),
+            // roxo e azulado, painéis destacados do fundo, como os editores de vídeo do Windows
+            new Style("Estúdio roxo", "#7c5cff",
+                    new Palette("#1b1b26", "#252533", "#2f2f40", "#3a3a4d", "#ececf4", "#a3a3b8", "#20202c", "#1f1f2a"),
+                    new Palette("#f3f2f8", "#ffffff", "#ebe9f5", "#dcd9ea", "#1d1b29", "#5d5a72", "#e7e5f1", "#f7f6fb")),
+            new Style("Meia-noite", "#00b6ff",
+                    new Palette("#0b1220", "#111a2b", "#18233a", "#22304b", "#e6edf7", "#93a3bb", "#0f1828", "#0d1524"),
+                    new Palette("#eef3f9", "#ffffff", "#e1e9f3", "#cfdaea", "#0f1a2b", "#526581", "#dbe4ef", "#f4f7fb")),
+            new Style("Grafite", "#f97316",
+                    new Palette("#121212", "#1b1b1b", "#242424", "#303030", "#ececec", "#a0a0a0", "#181818", "#161616"),
+                    new Palette("#f2f2f2", "#fafafa", "#e6e6e6", "#d4d4d4", "#1a1a1a", "#5e5e5e", "#e0e0e0", "#f5f5f5")),
+            new Style("Floresta", "#22c55e",
+                    new Palette("#0f1512", "#16201b", "#1e2b24", "#29392f", "#e6f0ea", "#97a99e", "#131c17", "#121a15"),
+                    new Palette("#f1f5f2", "#ffffff", "#e3ece6", "#d0ddd4", "#14201a", "#536a5c", "#dde7e0", "#f5f8f6")));
+
+    private final Preferences prefs;
+    private boolean dark;
+    private Accent accent;
+    private Style style;
+
+    public Theme(Preferences prefs) {
+        this.prefs = prefs;
+        this.dark = prefs.getBoolean("temaEscuro", true);
+        String hex = prefs.get("corDestaque", ACCENTS.get(0).hex());
+        this.accent = ACCENTS.stream().filter(a -> a.hex().equals(hex)).findFirst().orElse(ACCENTS.get(0));
+        String st = prefs.get("estilo", STYLES.get(0).name());
+        this.style = STYLES.stream().filter(s -> s.name().equals(st)).findFirst().orElse(STYLES.get(0));
+    }
+
+    public boolean dark() { return dark; }
+    public Accent accent() { return accent; }
+    public Style style() { return style; }
+
+    public void setDark(boolean d) { dark = d; prefs.putBoolean("temaEscuro", d); }
+    public void setAccent(Accent a) { accent = a; prefs.put("corDestaque", a.hex()); }
+
+    /** Troca o estilo e usa a cor de destaque dele (dá para trocar a cor depois). */
+    public void setStyle(Style s) {
+        style = s;
+        prefs.put("estilo", s.name());
+        ACCENTS.stream().filter(a -> a.hex().equalsIgnoreCase(s.accent())).findFirst().ifPresent(this::setAccent);
+    }
+
+    private Palette pal() { return dark ? style.dark() : style.light(); }
+
+    /** Aplica o tema a uma raiz de cena ou de diálogo. */
+    public void apply(Parent root) {
+        root.getStyleClass().removeAll("tema-escuro", "tema-claro");
+        root.getStyleClass().add(dark ? "tema-escuro" : "tema-claro");
+        Palette p = pal();
+        root.setStyle("-destaque: " + accent.hex() + "; -destaque-texto: " + toHex(textOn(accentColor())) + ";"
+                + " -fundo: " + p.fundo() + "; -superficie: " + p.superficie() + "; -superficie-2: " + p.superficie2() + ";"
+                + " -borda: " + p.borda() + "; -texto: " + p.texto() + "; -texto-2: " + p.texto2() + ";"
+                + " -fx-base: " + (dark ? p.superficie() : p.fundo()) + "; -fx-control-inner-background: " + p.superficie() + ";");
+    }
+
+    // ---------- cores usadas na timeline (desenhada à mão) ----------
+
+    public Color accentColor() { return Color.web(accent.hex()); }
+    public Color background() { return Color.web(pal().fundo()); }
+    public Color headerBg() { return Color.web(pal().header()); }
+    public Color laneBg() { return Color.web(pal().lane()); }
+    public Color surface() { return Color.web(pal().superficie()); }
+    public Color ruler() { return Color.web(pal().texto2()); }
+    public Color rulerTick() { return Color.web(pal().borda()); }
+    public Color clipFill(int i) {
+        return surface().interpolate(accentColor(), i % 2 == 0 ? (dark ? 0.32 : 0.22) : (dark ? 0.24 : 0.16));
+    }
+    public Color clipText() { return Color.web(pal().texto()); }
+    public Color clipSubtext() { return Color.web(pal().texto()).interpolate(Color.web(pal().texto2()), 0.6); }
+    public Color caption() { return accentColor(); }
+    public Color captionText() { return textOn(accentColor()); }
+    public Color error() { return Color.web("#d64550"); }
+    public Color playhead() { return Color.web(dark ? "#ffffff" : "#16181b"); }
+
+    public static Color textOn(Color c) {
+        double l = 0.2126 * c.getRed() + 0.7152 * c.getGreen() + 0.0722 * c.getBlue();
+        return l > 0.55 ? Color.web("#0b0d10") : Color.WHITE;
+    }
+
+    static String toHex(Color c) {
+        return String.format("#%02x%02x%02x", (int) Math.round(c.getRed() * 255), (int) Math.round(c.getGreen() * 255), (int) Math.round(c.getBlue() * 255));
+    }
+}

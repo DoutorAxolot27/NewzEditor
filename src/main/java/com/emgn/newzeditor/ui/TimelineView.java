@@ -1,0 +1,987 @@
+package com.emgn.newzeditor.ui;
+
+import com.emgn.newzeditor.Main;
+import com.emgn.newzeditor.io.MediaCache;
+import com.emgn.newzeditor.io.MediaPaths;
+import com.emgn.newzeditor.io.ProjectFile;
+import com.emgn.newzeditor.model.ClipEdit;
+import com.emgn.newzeditor.model.Project;
+import com.emgn.newzeditor.model.Timeline;
+import javafx.event.Event;
+import javafx.geometry.Orientation;
+import javafx.geometry.VPos;
+import javafx.scene.Cursor;
+import javafx.scene.canvas.Canvas;
+import javafx.scene.canvas.GraphicsContext;
+import javafx.scene.control.ScrollBar;
+import javafx.scene.image.Image;
+import javafx.scene.input.MouseButton;
+import javafx.scene.input.MouseEvent;
+import javafx.scene.input.PickResult;
+import javafx.scene.layout.Pane;
+import javafx.scene.paint.Color;
+import javafx.scene.shape.ArcType;
+import javafx.scene.text.Font;
+import javafx.scene.text.FontWeight;
+import javafx.scene.text.TextAlignment;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+import java.util.function.LongConsumer;
+
+/**
+ * Timeline com várias faixas: régua, legendas, faixas de vídeo (as de cima cobrem as de baixo) e de áudio.
+ * Cada faixa tem cabeçalho com olho (escondida), cadeado (travada), M (mudo) e S (solo).
+ * Zoom: + e −, Ctrl+roda; "ajustar à tela" mostra tudo. Trechos com miniaturas e forma de onda.
+ * Arrastar: o meio do trecho move (na principal, muda a ordem), as bordas cortam; o mesmo vale para as legendas.
+ * Durante o arrasto a timeline mostra o resultado numa cópia; ao soltar, a edição vai para o editor (com desfazer).
+ * O arrasto gruda no cursor e no começo e fim dos outros trechos e legendas (com Alt, não gruda).
+ */
+public final class TimelineView extends Pane {
+    static final double HEAD_W = 168, RULER_H = 24, CAP_H = 22, VIDEO_H = 56, AUDIO_H = 40, GAP = 3, BAR_H = 12, RIGHT = 10;
+    private static final double BTN = 20;
+
+    /** Uma linha da timeline: a das legendas (track == null) ou uma faixa. */
+    record Row(Project.Track track, double y, double h) {}
+
+    private Theme theme;
+    private final Canvas canvas = new Canvas();
+    private final ScrollBar hbar = new ScrollBar();
+    private Project project;
+    private Timeline timeline;
+    private Path projectDir;
+    private MediaCache cache;
+    private long positionMs;
+    private String selectedClip, selectedCaption, selectedTrack;
+    private Set<String> problemIds = new HashSet<>();
+    private Set<String> solo = Set.of();
+    private final List<Row> rows = new ArrayList<>();
+
+    // zoom e rolagem
+    private boolean fit = true;
+    private double pxPerMs = 0.1;
+    private double scrollMs, scrollY;
+    private boolean scrubbing;
+
+    private LongConsumer onSeek = ms -> {};
+    private Consumer<String> onClipClicked = id -> {};
+    private Consumer<String> onCaptionClicked = id -> {};
+    private Consumer<String> onTrackSelected = id -> {};
+    private BiConsumer<String, String> onTrackToggle = (id, what) -> {};
+    private TrackMenu onTrackMenu = (id, x, y) -> {};
+    private Consumer<ClipEdit.Op> onEdit = op -> {};
+    private Consumer<String> onDragInfo = s -> {};
+
+    // arrasto: o que foi pego e onde; durante o arrasto, base = projeto original e project = cópia com o resultado
+    private record Grab(ClipEdit.Kind kind, String id, Project.Track track, double x, double y, long start, long end) {}
+    private static final double EDGE = 7, DRAG_START_PX = 4;
+    private Grab grab;
+    private boolean dragging;
+    private Project base;
+    private List<Row> baseRows;
+    private ClipEdit.Op dragOp;
+    private String dragError;
+
+    interface TrackMenu { void open(String trackId, double screenX, double screenY); }
+
+    /** Miniaturas já carregadas (as mais usadas ficam). */
+    private final Map<Path, Image> images = new LinkedHashMap<>(64, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<Path, Image> e) { return size() > 400; }
+    };
+
+    public TimelineView() {
+        getChildren().addAll(canvas, hbar);
+        setMinHeight(RULER_H + CAP_H + VIDEO_H + BAR_H + 12);
+        setPrefHeight(260);
+        hbar.setOrientation(Orientation.HORIZONTAL);
+        hbar.valueProperty().addListener((o, a, b) -> { if (!fit) { scrollMs = b.doubleValue(); draw(); } });
+        widthProperty().addListener(o -> relayout());
+        heightProperty().addListener(o -> relayout());
+        canvas.setOnMousePressed(this::pressed);
+        canvas.setOnMouseDragged(this::dragged);
+        canvas.setOnMouseReleased(this::released);
+        canvas.setOnMouseMoved(e -> canvas.setCursor(cursorFor(e.getX(), e.getY())));
+        canvas.setOnScroll(e -> {
+            if (timeline == null) return;
+            if (e.isControlDown() || e.isShortcutDown()) {
+                zoomAt(e.getDeltaY() > 0 ? 1.25 : 0.8, e.getX());
+            } else if (e.isShiftDown() || Math.abs(e.getDeltaX()) > Math.abs(e.getDeltaY()) || contentHeight() <= rowsViewHeight()) {
+                double d = e.isShiftDown() && e.getDeltaX() == 0 ? e.getDeltaY() : (Math.abs(e.getDeltaX()) > 0 ? e.getDeltaX() : e.getDeltaY());
+                if (!fit) setScroll(scrollMs - d / pxPerMs);
+            } else {
+                scrollY = clamp(scrollY - e.getDeltaY(), 0, Math.max(0, contentHeight() - rowsViewHeight()));
+                draw();
+            }
+            e.consume();
+        });
+    }
+
+    // ---------------------------------------------------------------- ligações
+
+    public void setOnSeek(LongConsumer c) { onSeek = c; }
+    public void setOnClipClicked(Consumer<String> c) { onClipClicked = c; }
+    public void setOnCaptionClicked(Consumer<String> c) { onCaptionClicked = c; }
+    public void setOnTrackSelected(Consumer<String> c) { onTrackSelected = c; }
+    /** what: "mudo", "solo", "escondida" ou "travada". */
+    public void setOnTrackToggle(BiConsumer<String, String> c) { onTrackToggle = c; }
+    void setOnTrackMenu(TrackMenu m) { onTrackMenu = m; }
+    /** Arrasto terminado: a edição a fazer no projeto. */
+    public void setOnEdit(Consumer<ClipEdit.Op> c) { onEdit = c; }
+    /** Texto para a barra de status durante o arrasto. */
+    public void setOnDragInfo(Consumer<String> c) { onDragInfo = c; }
+
+    public void setCache(MediaCache c) { cache = c; }
+
+    public void setProject(Project p, Path dir, Set<String> problemIds, Set<String> solo) {
+        grab = null;
+        dragging = false;
+        base = null;
+        baseRows = null;
+        dragOp = null;
+        dragError = null;
+        this.project = p;
+        this.projectDir = dir;
+        this.timeline = p == null ? null : new Timeline(p);
+        this.problemIds = problemIds;
+        this.solo = solo;
+        if (p != null && (selectedTrack == null || p.track(selectedTrack) == null)) selectedTrack = p.main.id;
+        relayout();
+    }
+
+    public void setTheme(Theme t) { theme = t; draw(); }
+
+    public void setPosition(long ms) {
+        positionMs = ms;
+        // tocando com zoom: a timeline acompanha o cursor
+        if (!fit && !scrubbing && timeline != null) {
+            double vis = visibleMs();
+            if (ms < scrollMs || ms > scrollMs + vis) setScroll(ms - vis * 0.1);
+        }
+        draw();
+    }
+    public void setSelectedClip(String id) { selectedClip = id; draw(); }
+    public void setSelectedCaption(String id) { selectedCaption = id; draw(); }
+    public String selectedTrack() { return selectedTrack; }
+    public void selectTrack(String id) { selectedTrack = id; draw(); }
+
+    /** Para o autoteste. */
+    double pxPerMs() { return pxPerMs; }
+    boolean isFit() { return fit; }
+    List<Row> rows() { return rows; }
+
+    public void redraw() { draw(); }
+
+    // ---------------------------------------------------------------- zoom
+
+    public void fit() {
+        fit = true;
+        scrollMs = 0;
+        relayout();
+    }
+
+    /** Aproxima (f > 1) ou afasta (f < 1) em volta do cursor. */
+    public void zoom(double f) {
+        double x = msToX(positionMs);
+        if (x < HEAD_W || x > getWidth() - RIGHT) x = HEAD_W + contentWidth() / 2;
+        zoomAt(f, x);
+    }
+
+    private void zoomAt(double f, double x) {
+        if (timeline == null) return;
+        double anchorMs = xToMsRaw(x);
+        double min = fitPx(), max = 2.0; // 2 px por ms já mostra cada quadro bem largo
+        double next = clamp(pxPerMs * f, min, max);
+        if (next <= min * 1.0001) { fit(); return; }
+        fit = false;
+        pxPerMs = next;
+        setScroll(anchorMs - (x - HEAD_W) / pxPerMs);
+        relayout();
+    }
+
+    private double fitPx() { return contentWidth() / Math.max(1000.0, viewTotal()); }
+
+    private long viewTotal() {
+        if (timeline == null) return 1000;
+        long t = timeline.totalMs();
+        // arrastando: a escala não muda no meio do arrasto
+        if (base != null) t = Math.max(t, new Timeline(base).totalMs());
+        return Math.max(1000, t);
+    }
+
+    private double contentWidth() { return Math.max(50, getWidth() - HEAD_W - RIGHT); }
+
+    private double visibleMs() { return contentWidth() / pxPerMs; }
+
+    private void setScroll(double ms) {
+        scrollMs = clamp(ms, 0, Math.max(0, viewTotal() - visibleMs()));
+        hbar.setValue(scrollMs);
+        draw();
+    }
+
+    // ---------------------------------------------------------------- linhas
+
+    private void relayout() {
+        double w = getWidth(), h = getHeight();
+        if (fit) { pxPerMs = fitPx(); scrollMs = 0; }
+        boolean showBar = !fit;
+        hbar.setVisible(showBar);
+        hbar.setManaged(showBar);
+        double barH = showBar ? BAR_H : 0;
+        canvas.setWidth(w);
+        canvas.setHeight(Math.max(0, h - barH));
+        hbar.resizeRelocate(HEAD_W, h - barH, Math.max(0, w - HEAD_W - RIGHT), barH);
+        if (showBar && timeline != null) {
+            hbar.setMin(0);
+            hbar.setMax(Math.max(0, viewTotal() - visibleMs()));
+            hbar.setVisibleAmount(visibleMs());
+            hbar.setUnitIncrement(visibleMs() / 20);
+            hbar.setBlockIncrement(visibleMs() * 0.8);
+            hbar.setValue(scrollMs);
+        }
+        buildRows();
+        draw();
+    }
+
+    @Override protected void layoutChildren() { /* posições feitas em relayout() */ }
+
+    /** Ordem de cima para baixo: legendas, vídeos (a camada de cima primeiro), depois os áudios. */
+    private void buildRows() {
+        rows.clear();
+        if (project == null) return;
+        double y = 0;
+        rows.add(new Row(null, y, CAP_H));
+        y += CAP_H + GAP;
+        List<Project.Track> tr = project.tracks;
+        for (int i = tr.size() - 1; i >= 0; i--) {
+            if (tr.get(i).kind != Project.TrackKind.VIDEO) continue;
+            rows.add(new Row(tr.get(i), y, VIDEO_H));
+            y += VIDEO_H + GAP;
+        }
+        for (Project.Track t : tr) {
+            if (t.kind != Project.TrackKind.AUDIO) continue;
+            rows.add(new Row(t, y, AUDIO_H));
+            y += AUDIO_H + GAP;
+        }
+        scrollY = clamp(scrollY, 0, Math.max(0, contentHeight() - rowsViewHeight()));
+    }
+
+    private double contentHeight() {
+        if (rows.isEmpty()) return 0;
+        Row last = rows.get(rows.size() - 1);
+        return last.y() + last.h();
+    }
+
+    private double rowsViewHeight() { return Math.max(0, canvas.getHeight() - RULER_H); }
+
+    private double rowTop(Row r) { return RULER_H + r.y() - scrollY; }
+
+    private Row rowAt(double y) {
+        for (Row r : rows) { double t = rowTop(r); if (y >= t && y < t + r.h()) return r; }
+        return null;
+    }
+
+    // ---------------------------------------------------------------- tempo ↔ x
+
+    private double xToMsRaw(double x) { return scrollMs + (x - HEAD_W) / pxPerMs; }
+
+    private long xToMs(double x) {
+        long total = timeline == null ? 0 : timeline.totalMs();
+        return Math.max(0, Math.min(total, Math.round(xToMsRaw(x))));
+    }
+
+    private double msToX(double ms) { return HEAD_W + (ms - scrollMs) * pxPerMs; }
+
+    /** Início de cada trecho da faixa na timeline. */
+    private long clipStart(Project.Track t, int i) {
+        if (t.main) return timeline.clipStartMs(i);
+        Long s = t.clips.get(i).timelineStartMs;
+        return s == null ? 0 : s;
+    }
+
+    // ---------------------------------------------------------------- mouse
+
+    private void pressed(MouseEvent e) {
+        if (timeline == null) return;
+        double x = e.getX(), y = e.getY();
+        if (x < HEAD_W) {
+            Row r = rowAt(y);
+            if (r == null || r.track() == null) return;
+            String what = headerButtonAt(r, x, y);
+            if (what != null) { onTrackToggle.accept(r.track().id, what); return; }
+            selectedTrack = r.track().id;
+            onTrackSelected.accept(selectedTrack);
+            if (e.getButton() == MouseButton.SECONDARY || e.getClickCount() == 2) onTrackMenu.open(r.track().id, e.getScreenX(), e.getScreenY());
+            draw();
+            return;
+        }
+        long ms = xToMs(x);
+        if (y >= RULER_H) {
+            Row r = rowAt(y);
+            if (r != null && r.track() == null) {
+                String cap = captionAt(ms);
+                if (cap != null) onCaptionClicked.accept(cap);
+            } else if (r != null) {
+                selectedTrack = r.track().id;
+                onTrackSelected.accept(selectedTrack);
+                String clip = clipAt(r.track(), ms);
+                if (clip != null) onClipClicked.accept(clip);
+            }
+            // em cima de um trecho ou legenda: pode virar arrasto; se for só clique, o cursor vai para lá ao soltar
+            if (e.getButton() == MouseButton.PRIMARY) {
+                grab = hitAt(x, y);
+                if (grab != null) { draw(); return; }
+            }
+        }
+        scrubbing = true;
+        onSeek.accept(ms);
+    }
+
+    private void dragged(MouseEvent e) {
+        if (timeline == null) return;
+        if (grab != null) {
+            if (!dragging && Math.abs(e.getX() - grab.x()) < DRAG_START_PX && Math.abs(e.getY() - grab.y()) < DRAG_START_PX) return;
+            if (!dragging) {
+                if (grab.track() != null && grab.track().locked) {
+                    onDragInfo.accept("A faixa " + grab.track().id.toUpperCase(java.util.Locale.ROOT) + " está travada (cadeado no cabeçalho)");
+                    grab = null;
+                    return;
+                }
+                dragging = true;
+                base = project;
+                baseRows = new ArrayList<>(rows);
+                canvas.setCursor(isMove(grab.kind()) ? Cursor.CLOSED_HAND : Cursor.H_RESIZE);
+            }
+            preview(dragOp(e.getX(), e.getY(), e.isAltDown()));
+            return;
+        }
+        if (scrubbing) onSeek.accept(xToMs(e.getX()));
+    }
+
+    private void released(MouseEvent e) {
+        scrubbing = false;
+        if (grab == null) return;
+        Grab g = grab;
+        if (!dragging) {
+            grab = null;
+            onSeek.accept(xToMs(g.x()));
+            return;
+        }
+        ClipEdit.Op op = dragOp;
+        String err = dragError;
+        cancelDrag();
+        canvas.setCursor(cursorFor(e.getX(), e.getY()));
+        if (op == null) return;
+        if (err != null) { onDragInfo.accept("Não deu: " + err); return; }
+        onEdit.accept(op);
+    }
+
+    private static boolean isMove(ClipEdit.Kind k) { return k == ClipEdit.Kind.MOVE || k == ClipEdit.Kind.CAP_MOVE; }
+
+    /** Volta a mostrar o projeto original (o arrasto não mudou nada nele). */
+    private void cancelDrag() {
+        boolean was = base != null;
+        if (was) {
+            project = base;
+            timeline = new Timeline(project);
+        }
+        base = null;
+        baseRows = null;
+        grab = null;
+        dragging = false;
+        dragOp = null;
+        dragError = null;
+        if (was) { buildRows(); draw(); }
+    }
+
+    /** Mostra o resultado do arrasto numa cópia do projeto. */
+    private void preview(ClipEdit.Op op) {
+        dragOp = op;
+        Project view = ProjectFile.copy(base);
+        dragError = ClipEdit.apply(view, op);
+        project = dragError == null ? view : base;
+        timeline = new Timeline(project);
+        buildRows();
+        draw();
+        onDragInfo.accept(dragError != null ? "Não dá: " + dragError : dragText(op));
+    }
+
+    private String dragText(ClipEdit.Op op) {
+        String id = op.id();
+        for (Project.Caption cap : project.captions)
+            if (cap.id.equals(id)) return "Legenda " + id + ": " + Main.fmt(timeline.captionStartMs(cap)) + " → " + Main.fmt(timeline.captionEndMs(cap)) + " (com Alt, não gruda)";
+        Project.Clip c = project.clip(id);
+        if (c == null) return "";
+        long s = timeline.clipStartMs(id);
+        return "Trecho " + id + ": " + Main.fmt(s) + " → " + Main.fmt(s + c.durationMs()) + " na timeline · original "
+                + Main.fmt(c.sourceInMs) + " → " + Main.fmt(c.sourceOutMs) + " (com Alt, não gruda)";
+    }
+
+    /** A edição que o arrasto até (x, y) representa, calculada sobre o projeto original. */
+    private ClipEdit.Op dragOp(double x, double y, boolean noSnap) {
+        Grab g = grab;
+        long delta = Math.round((x - g.x()) / pxPerMs);
+        switch (g.kind()) {
+            case MOVE -> {
+                Project.Track to = targetTrack(g, y);
+                if (to != null && to.main) {
+                    // nova posição na principal: quantos outros trechos têm o meio antes do mouse
+                    Timeline tl = new Timeline(base);
+                    double m = xToMsRaw(x);
+                    int idx = 0;
+                    for (int i = 0; i < base.clips.size(); i++) {
+                        Project.Clip o = base.clips.get(i);
+                        if (o.id.equals(g.id())) continue;
+                        if (m > tl.clipStartMs(i) + o.durationMs() / 2.0) idx++;
+                    }
+                    return g.track().main ? ClipEdit.Op.reorder(g.id(), idx) : ClipEdit.Op.toMain(g.id(), to.id, idx);
+                }
+                if (!noSnap) delta = snapBoth(g.start() + delta, g.end() + delta, g.id()) - g.start();
+                return ClipEdit.Op.move(g.id(), Math.max(-g.start(), delta), to == null ? ClipEdit.NEW_TRACK : to.id);
+            }
+            case TRIM_IN -> {
+                // na principal o começo fica parado na timeline (o resto encosta): não gruda
+                if (!noSnap && !g.track().main) delta = snap(g.start() + delta, g.id()) - g.start();
+                return ClipEdit.Op.of(g.kind(), g.id(), delta);
+            }
+            case CAP_MOVE -> {
+                if (!noSnap) delta = snapBoth(g.start() + delta, g.end() + delta, g.id()) - g.start();
+                return ClipEdit.Op.of(g.kind(), g.id(), Math.max(-g.start(), delta));
+            }
+            case CAP_IN -> {
+                if (!noSnap) delta = snap(g.start() + delta, g.id()) - g.start();
+                return ClipEdit.Op.of(g.kind(), g.id(), delta);
+            }
+            default -> { // TRIM_OUT e CAP_OUT
+                if (!noSnap) delta = snap(g.end() + delta, g.id()) - g.end();
+                return ClipEdit.Op.of(g.kind(), g.id(), delta);
+            }
+        }
+    }
+
+    /**
+     * Faixa onde o trecho cai, pela altura do mouse (nas linhas de antes do arrasto, para nada pular durante o arrasto).
+     * null = faixa nova: vídeo acima de tudo (na linha das legendas ou mais alto), áudio abaixo de tudo.
+     */
+    private Project.Track targetTrack(Grab g, double y) {
+        Project.TrackKind kind = g.track().kind;
+        List<Row> rs = baseRows != null ? baseRows : rows;
+        Row hit = null;
+        for (Row r : rs) { double t = rowTop(r); if (y >= t && y < t + r.h()) hit = r; }
+        Row last = rs.isEmpty() ? null : rs.get(rs.size() - 1);
+        if (hit != null && hit.track() != null) return hit.track().kind == kind ? hit.track() : g.track();
+        if (kind == Project.TrackKind.VIDEO && (y < RULER_H || hit != null)) return null;            // linha das legendas ou acima
+        if (kind == Project.TrackKind.AUDIO && last != null && y >= rowTop(last) + last.h()) return null; // abaixo de tudo
+        return g.track();
+    }
+
+    /** Pontos onde o arrasto gruda: começo, cursor, bordas dos outros trechos e legendas. */
+    private List<Long> snapPoints(String except) {
+        List<Long> pts = new ArrayList<>();
+        pts.add(0L);
+        pts.add(positionMs);
+        Timeline tl = new Timeline(base);
+        for (Project.Track t : base.tracks)
+            for (int i = 0; i < t.clips.size(); i++) {
+                Project.Clip c = t.clips.get(i);
+                if (c.id.equals(except)) continue;
+                long s = t.main ? tl.clipStartMs(i) : (c.timelineStartMs == null ? 0 : c.timelineStartMs);
+                pts.add(s);
+                pts.add(s + c.durationMs());
+            }
+        for (Project.Caption c : base.captions) {
+            if (c.id.equals(except)) continue;
+            long s = tl.captionStartMs(c);
+            if (s >= 0) { pts.add(s); pts.add(tl.captionEndMs(c)); }
+        }
+        return pts;
+    }
+
+    private long snap(long ms, String except) {
+        long best = ms;
+        double bestD = 8 / pxPerMs;
+        for (long p : snapPoints(except)) { double d = Math.abs(p - ms); if (d < bestD) { bestD = d; best = p; } }
+        return best;
+    }
+
+    /** Gruda o começo ou o fim (o que estiver mais perto); devolve o novo começo. */
+    private long snapBoth(long start, long end, String except) {
+        long s = snap(start, except), e = snap(end, except);
+        long ds = Math.abs(s - start), de = Math.abs(e - end);
+        if (s != start && (e == end || ds <= de)) return s;
+        if (e != end) return start + (e - end);
+        return start;
+    }
+
+    /** O que está sob o mouse para arrastar: meio ou borda de um trecho ou legenda. */
+    private Grab hitAt(double x, double y) {
+        if (x < HEAD_W || y < RULER_H) return null;
+        Row r = rowAt(y);
+        if (r == null) return null;
+        if (r.track() == null) {
+            Grab found = null;
+            for (Project.Caption c : project.captions) {
+                long s = timeline.captionStartMs(c), e = timeline.captionEndMs(c);
+                if (s < 0) continue;
+                ClipEdit.Kind k = part(x, msToX(s), msToX(e), ClipEdit.Kind.CAP_MOVE, ClipEdit.Kind.CAP_IN, ClipEdit.Kind.CAP_OUT);
+                if (k != null) found = new Grab(k, c.id, null, x, y, s, e); // a última vence, como no desenho
+            }
+            return found;
+        }
+        Project.Track t = r.track();
+        for (int i = 0; i < t.clips.size(); i++) {
+            Project.Clip c = t.clips.get(i);
+            long s = clipStart(t, i), e = s + c.durationMs();
+            ClipEdit.Kind k = part(x, msToX(s), msToX(e), ClipEdit.Kind.MOVE, ClipEdit.Kind.TRIM_IN, ClipEdit.Kind.TRIM_OUT);
+            if (k != null) return new Grab(k, c.id, t, x, y, s, e);
+        }
+        return null;
+    }
+
+    private static ClipEdit.Kind part(double x, double x0, double x1, ClipEdit.Kind body, ClipEdit.Kind in, ClipEdit.Kind out) {
+        if (x < x0 || x > x1) return null;
+        double edge = Math.min(EDGE, (x1 - x0) / 4);
+        if (x - x0 < edge) return in;
+        if (x1 - x < edge) return out;
+        return body;
+    }
+
+    private Cursor cursorFor(double x, double y) {
+        if (dragging) return canvas.getCursor();
+        Grab g = timeline == null ? null : hitAt(x, y);
+        if (g == null || (g.track() != null && g.track().locked)) return Cursor.DEFAULT;
+        return isMove(g.kind()) ? Cursor.OPEN_HAND : Cursor.H_RESIZE;
+    }
+
+    // ---------------------------------------------------------------- para o autoteste
+
+    /** x na timeline de um instante. */
+    double xOf(long ms) { return msToX(ms); }
+
+    /** Meio vertical da faixa (null = linha das legendas). */
+    double yOf(String trackId) {
+        for (Row r : rows)
+            if ((trackId == null && r.track() == null) || (r.track() != null && r.track().id.equals(trackId))) return rowTop(r) + r.h() / 2;
+        return -1;
+    }
+
+    /** Arrasta com os mesmos eventos que o mouse manda, em alguns passos. */
+    void dragForTest(double x0, double y0, double x1, double y1, boolean alt) {
+        pressDragForTest(x0, y0, x1, y1, alt);
+        releaseForTest(x1, y1, alt);
+    }
+
+    /** Aperta e arrasta, sem soltar. */
+    void pressDragForTest(double x0, double y0, double x1, double y1, boolean alt) {
+        fire(MouseEvent.MOUSE_PRESSED, x0, y0, alt);
+        for (int i = 1; i <= 6; i++) fire(MouseEvent.MOUSE_DRAGGED, x0 + (x1 - x0) * i / 6, y0 + (y1 - y0) * i / 6, alt);
+    }
+
+    void releaseForTest(double x, double y, boolean alt) { fire(MouseEvent.MOUSE_RELEASED, x, y, alt); }
+
+    private void fire(javafx.event.EventType<MouseEvent> type, double x, double y, boolean alt) {
+        javafx.geometry.Point2D sp = canvas.localToScreen(x, y);
+        double sx = sp == null ? x : sp.getX(), sy = sp == null ? y : sp.getY();
+        MouseEvent ev = new MouseEvent(canvas, canvas, type, x, y, sx, sy, MouseButton.PRIMARY, 1,
+                false, false, alt, false, type != MouseEvent.MOUSE_RELEASED, false, false, true, false, false, new PickResult(canvas, x, y));
+        Event.fireEvent(canvas, ev);
+    }
+
+    private String clipAt(Project.Track t, long ms) {
+        for (int i = 0; i < t.clips.size(); i++) {
+            long s = clipStart(t, i);
+            if (ms >= s && ms < s + t.clips.get(i).durationMs()) return t.clips.get(i).id;
+        }
+        return null;
+    }
+
+    private String captionAt(long ms) {
+        String found = null;
+        for (Project.Caption c : project.captions) {
+            long s = timeline.captionStartMs(c), e = timeline.captionEndMs(c);
+            if (s >= 0 && ms >= s && ms < e) found = c.id;
+        }
+        return found;
+    }
+
+    /** Botões do cabeçalho, da direita para a esquerda: S, M, cadeado e (vídeo) olho. */
+    private List<String> buttons(Project.Track t) {
+        return t.kind == Project.TrackKind.VIDEO ? List.of("solo", "mudo", "travada", "escondida") : List.of("solo", "mudo", "travada");
+    }
+
+    private double buttonX(int i) { return HEAD_W - 10 - (i + 1) * (BTN + 3); }
+
+    private String headerButtonAt(Row r, double x, double y) {
+        double by = rowTop(r) + r.h() - BTN - 6;
+        if (y < by || y > by + BTN) return null;
+        List<String> b = buttons(r.track());
+        for (int i = 0; i < b.size(); i++) { double bx = buttonX(i); if (x >= bx && x <= bx + BTN) return b.get(i); }
+        return null;
+    }
+
+    // ---------------------------------------------------------------- desenho
+
+    private void draw() {
+        GraphicsContext g = canvas.getGraphicsContext2D();
+        double w = canvas.getWidth(), h = canvas.getHeight();
+        if (w <= 0 || h <= 0) return;
+        g.setFill(theme == null ? Color.BLACK : theme.background());
+        g.fillRect(0, 0, w, h);
+        if (theme == null || timeline == null) return;
+
+        // linhas (com recorte abaixo da régua, por causa da rolagem vertical)
+        g.save();
+        g.beginPath();
+        g.rect(0, RULER_H, w, h - RULER_H);
+        g.clip();
+        for (Row r : rows) {
+            double top = rowTop(r);
+            if (top > h || top + r.h() < RULER_H) continue;
+            if (r.track() == null) drawCaptionRow(g, top, r.h(), w);
+            else drawTrack(g, r.track(), top, r.h(), w);
+        }
+        g.restore();
+
+        drawRuler(g, w);
+
+        // mais faixas do que cabem: barrinha à direita (role com a roda do mouse)
+        double view = rowsViewHeight(), content = contentHeight();
+        if (content > view + 1) {
+            double barH = Math.max(20, view * view / content), barY = RULER_H + (view - barH) * scrollY / (content - view);
+            g.setFill(theme.rulerTick());
+            g.fillRoundRect(w - 6, barY, 4, barH, 4, 4);
+        }
+
+        // cursor
+        double px = msToX(positionMs);
+        if (px >= HEAD_W - 1 && px <= w) {
+            g.setStroke(theme.playhead());
+            g.setLineWidth(2);
+            g.strokeLine(px, 2, px, h);
+            g.setFill(theme.playhead());
+            g.fillPolygon(new double[]{px - 6, px + 6, px}, new double[]{2, 2, 10}, 3);
+            g.setLineWidth(1);
+        }
+    }
+
+    private Color headerBg() { return theme.headerBg(); }
+    private Color laneBg() { return theme.laneBg(); }
+
+    private void drawRuler(GraphicsContext g, double w) {
+        g.setFill(headerBg());
+        g.fillRect(0, 0, w, RULER_H);
+        g.setFont(Font.font("Segoe UI", 11));
+        g.setTextBaseline(VPos.CENTER);
+        g.setTextAlign(TextAlignment.LEFT);
+        g.setFill(theme.ruler());
+        g.fillText(fit ? "tudo" : String.format(java.util.Locale.ROOT, "zoom %.0f×", pxPerMs / fitPx()), 12, RULER_H / 2);
+        long step = niceStep(pxPerMs);
+        long first = (long) Math.floor(scrollMs / step) * step;
+        g.save();
+        g.beginPath();
+        g.rect(HEAD_W, 0, w - HEAD_W, RULER_H);
+        g.clip();
+        for (long t = first; t <= scrollMs + visibleMs() + step; t += step) {
+            double x = msToX(t);
+            g.setStroke(theme.rulerTick());
+            g.strokeLine(x, RULER_H - 8, x, RULER_H);
+            double half = msToX(t + step / 2.0);
+            g.strokeLine(half, RULER_H - 4, half, RULER_H);
+            g.setFill(theme.ruler());
+            g.setTextBaseline(VPos.TOP);
+            g.fillText(Main.fmt(t), x + 3, 3);
+        }
+        g.restore();
+        g.setStroke(theme.rulerTick());
+        g.strokeLine(0, RULER_H - 0.5, w, RULER_H - 0.5);
+    }
+
+    private void drawHeader(GraphicsContext g, String title, String tag, double top, double hgt, boolean selected) {
+        g.setFill(headerBg());
+        g.fillRect(0, top, HEAD_W - 2, hgt);
+        if (selected) {
+            g.setFill(theme.accentColor());
+            g.fillRect(0, top, 3, hgt);
+        }
+        g.setTextBaseline(VPos.TOP);
+        g.setTextAlign(TextAlignment.LEFT);
+        g.setFont(Font.font("Segoe UI", FontWeight.BOLD, 11));
+        g.setFill(theme.ruler());
+        g.fillText(tag, 10, top + 6);
+        g.setFont(Font.font("Segoe UI", 12));
+        g.setFill(theme.clipText());
+        g.save();
+        g.beginPath();
+        g.rect(0, top, HEAD_W - 8, hgt);
+        g.clip();
+        g.fillText(title, 10 + tag.length() * 8 + 6, top + 5);
+        g.restore();
+    }
+
+    private void drawCaptionRow(GraphicsContext g, double top, double hgt, double w) {
+        drawHeader(g, "Legendas", "T", top, hgt, false);
+        g.setFill(laneBg());
+        g.fillRect(HEAD_W, top, w - HEAD_W, hgt);
+        g.save();
+        g.beginPath();
+        g.rect(HEAD_W, top, w - HEAD_W, hgt);
+        g.clip();
+        g.setFont(Font.font("Segoe UI", 11));
+        g.setTextBaseline(VPos.TOP);
+        for (Project.Caption c : project.captions) {
+            long s = timeline.captionStartMs(c), e = timeline.captionEndMs(c);
+            if (s < 0) continue;
+            double x0 = msToX(s), x1 = msToX(e);
+            if (x1 < HEAD_W || x0 > w) continue;
+            g.setFill(problemIds.contains(c.id) ? theme.error() : theme.caption());
+            g.fillRoundRect(x0, top + 2, Math.max(2, x1 - x0), hgt - 4, 5, 5);
+            if (c.id.equals(selectedCaption)) {
+                g.setStroke(theme.playhead());
+                g.setLineWidth(2);
+                g.strokeRoundRect(x0, top + 2, Math.max(2, x1 - x0), hgt - 4, 5, 5);
+                g.setLineWidth(1);
+            }
+            g.save();
+            g.beginPath();
+            g.rect(x0, top, Math.max(0, x1 - x0), hgt);
+            g.clip();
+            g.setFill(theme.captionText());
+            g.fillText(c.text.replace('\n', ' '), x0 + 5, top + 6);
+            g.restore();
+        }
+        g.restore();
+    }
+
+    private String trackTitle(Project.Track t) {
+        if (t.label != null && !t.label.isBlank()) return t.label;
+        if (t.main) return "Vídeo principal";
+        return t.kind == Project.TrackKind.AUDIO ? "Áudio" : "Vídeo por cima";
+    }
+
+    private void drawTrack(GraphicsContext g, Project.Track t, double top, double hgt, double w) {
+        boolean silent = t.muted || (!solo.isEmpty() && !solo.contains(t.id));
+        boolean dim = t.hidden || (t.kind == Project.TrackKind.AUDIO && silent);
+        drawHeader(g, trackTitle(t), t.id.toUpperCase(java.util.Locale.ROOT), top, hgt, t.id.equals(selectedTrack));
+        // botões do cabeçalho
+        List<String> b = buttons(t);
+        for (int i = 0; i < b.size(); i++) {
+            String what = b.get(i);
+            boolean on = switch (what) {
+                case "solo" -> solo.contains(t.id);
+                case "mudo" -> t.muted;
+                case "travada" -> t.locked;
+                default -> t.hidden;
+            };
+            drawButton(g, what, buttonX(i), top + hgt - BTN - 6, on);
+        }
+        if (t.volume != null && Math.abs(t.volume - 1) > 0.001) {
+            g.setFont(Font.font("Segoe UI", 10));
+            g.setFill(theme.ruler());
+            g.setTextBaseline(VPos.TOP);
+            g.fillText(Math.round(t.volume * 100) + "%", 10, top + hgt - BTN - 3);
+        }
+
+        g.setFill(laneBg());
+        g.fillRect(HEAD_W, top, w - HEAD_W, hgt);
+        g.save();
+        g.beginPath();
+        g.rect(HEAD_W, top, w - HEAD_W, hgt);
+        g.clip();
+        if (dim) g.setGlobalAlpha(0.45);
+        for (int i = 0; i < t.clips.size(); i++) {
+            Project.Clip c = t.clips.get(i);
+            long s = clipStart(t, i);
+            double x0 = msToX(s), x1 = msToX(s + c.durationMs());
+            if (x1 < HEAD_W || x0 > w) continue;
+            drawClip(g, t, c, i, x0, x1, top + 2, hgt - 4);
+        }
+        g.setGlobalAlpha(1);
+        if (t.locked) {
+            g.setStroke(theme.rulerTick());
+            for (double x = HEAD_W - hgt; x < w; x += 14) g.strokeLine(x, top + hgt, x + hgt, top);
+        }
+        g.restore();
+    }
+
+    /** Cor por tipo: vídeo principal (destaque), vídeo por cima (roxo), imagem (laranja), áudio (verde). */
+    private Color clipColor(Project.Track t, Project.Clip c, int i) {
+        Color base = theme.surface();
+        double k = theme.dark() ? 0.42 : 0.3;
+        Project.Media m = project.media(c.mediaId);
+        if (m != null && MediaPaths.isImage(m.path)) return base.interpolate(Color.web("#f59e0b"), k);
+        if (t.kind == Project.TrackKind.AUDIO) return base.interpolate(Color.web("#22c55e"), k - (i % 2) * 0.06);
+        if (!t.main) return base.interpolate(Color.web("#a855f7"), k - (i % 2) * 0.06);
+        return theme.clipFill(i);
+    }
+
+    private void drawClip(GraphicsContext g, Project.Track t, Project.Clip c, int i, double x0, double x1, double top, double hgt) {
+        double cw = Math.max(2, x1 - x0 - 2);
+        Color fill = problemIds.contains(c.id) ? theme.error() : clipColor(t, c, i);
+        g.setFill(fill);
+        g.fillRoundRect(x0 + 1, top, cw, hgt, 6, 6);
+
+        g.save();
+        g.beginPath();
+        g.rect(x0 + 1, top, cw, hgt);
+        g.clip();
+        Path file = mediaFile(c);
+        Project.Media m = project.media(c.mediaId);
+        boolean image = m != null && MediaPaths.isImage(m.path);
+        // miniaturas (vídeo e imagem) na parte de cima
+        double thumbH = 0;
+        if (t.kind == Project.TrackKind.VIDEO && file != null && cache != null && hgt >= 40) {
+            thumbH = hgt - 18;
+            drawThumbs(g, c, file, image, x0 + 1, x1 - 1, top, thumbH);
+        }
+        // forma de onda: áudio na faixa toda, vídeo na faixa de baixo
+        if (file != null && cache != null && !image) {
+            byte[] wave = cache.wave(projectDir.resolve(".newz-cache"), file);
+            if (wave != null && wave.length > 0) {
+                double wy = t.kind == Project.TrackKind.AUDIO ? top + 16 : top + thumbH;
+                double wh = top + hgt - wy;
+                drawWave(g, c, wave, x0 + 1, x1 - 1, wy, wh);
+            }
+        }
+        // nome por cima
+        g.setFont(Font.font("Segoe UI", 11));
+        g.setTextBaseline(VPos.TOP);
+        g.setTextAlign(TextAlignment.LEFT);
+        String name = c.id + (c.label != null ? "  " + c.label : "");
+        g.setFill(Color.color(0, 0, 0, thumbH > 0 ? 0.45 : 0));
+        if (thumbH > 0) g.fillRect(x0 + 1, top, Math.min(cw, name.length() * 6.6 + 10), 16);
+        g.setFill(thumbH > 0 ? Color.WHITE : theme.clipText());
+        g.fillText(name, x0 + 6, top + 2);
+        if (t.kind == Project.TrackKind.VIDEO) {
+            g.setFill(theme.clipSubtext());
+            g.fillText("orig. " + Main.fmt(c.sourceInMs) + " → " + Main.fmt(c.sourceOutMs), x0 + 6, top + hgt - 15);
+        }
+        g.restore();
+
+        if (c.id.equals(selectedClip)) {
+            g.setStroke(theme.accentColor());
+            g.setLineWidth(2);
+            g.strokeRoundRect(x0 + 1, top, cw, hgt, 6, 6);
+            g.setLineWidth(1);
+        }
+    }
+
+    private Path mediaFile(Project.Clip c) {
+        Project.Media m = project.media(c.mediaId);
+        if (m == null || projectDir == null || MediaPaths.portabilityIssue(m.path) != null) return null;
+        Path f = MediaPaths.resolve(projectDir, m.path);
+        return Files.isRegularFile(f) ? f : null;
+    }
+
+    private void drawThumbs(GraphicsContext g, Project.Clip c, Path file, boolean image, double x0, double x1, double top, double h) {
+        List<Path> frames;
+        long interval;
+        if (image) {
+            frames = List.of(file);
+            interval = Long.MAX_VALUE;
+        } else {
+            Project.Media m = project.media(c.mediaId);
+            long dur = m != null && m.durationMs != null ? m.durationMs : c.sourceOutMs;
+            MediaCache.Thumbs th = cache.thumbs(projectDir.resolve(".newz-cache"), file, dur);
+            if (th == null || th.frames().isEmpty()) return;
+            frames = th.frames();
+            interval = th.intervalMs();
+        }
+        double tw = h * 16 / 9.0;
+        Image first = image(frames.get(0), h);
+        if (first != null && first.getWidth() > 0) tw = first.getWidth() * h / first.getHeight();
+        double start = Math.max(x0, HEAD_W - tw);
+        // as miniaturas ficam presas à posição na timeline (não "andam" ao rolar)
+        double origin = x0;
+        double k0 = Math.floor((start - origin) / tw);
+        for (double x = origin + k0 * tw; x < Math.min(x1, canvas.getWidth()); x += tw) {
+            double mid = x + tw / 2;
+            double srcMs = c.sourceInMs + (mid - x0) / pxPerMs;
+            int idx = image ? 0 : (int) Math.max(0, Math.min(frames.size() - 1, Math.round(srcMs / interval)));
+            Image img = image(frames.get(idx), h);
+            if (img == null || img.getProgress() < 1 || img.isError()) continue;
+            g.drawImage(img, x, top, tw, h);
+        }
+    }
+
+    private Image image(Path p, double h) {
+        Image img = images.get(p);
+        if (img == null) {
+            img = new Image(p.toUri().toString(), 0, Math.max(MediaCache.THUMB_H, h), true, true, true);
+            img.progressProperty().addListener((o, a, b) -> { if (b.doubleValue() >= 1) draw(); });
+            images.put(p, img);
+        }
+        return img;
+    }
+
+    private void drawWave(GraphicsContext g, Project.Clip c, byte[] wave, double x0, double x1, double top, double h) {
+        if (h < 4) return;
+        g.setFill(theme.dark() ? Color.color(1, 1, 1, 0.55) : Color.color(0, 0, 0, 0.45));
+        double mid = top + h / 2;
+        double from = Math.max(x0, HEAD_W), to = Math.min(x1, canvas.getWidth());
+        double msPerPx = 1 / pxPerMs;
+        for (double x = from; x < to; x += 2) {
+            double s = c.sourceInMs + (x - x0) * msPerPx;
+            int b0 = (int) (s / MediaCache.WAVE_STEP_MS), b1 = (int) ((s + 2 * msPerPx) / MediaCache.WAVE_STEP_MS);
+            int peak = 0;
+            for (int b = b0; b <= b1 && b < wave.length; b++) if (b >= 0) peak = Math.max(peak, wave[b] & 0xff);
+            double a = Math.max(1, peak / (double) top(wave) * h * 0.9);
+            g.fillRect(x, mid - a / 2, 1.4, a);
+        }
+    }
+
+    /** Maior pico do arquivo: a forma de onda é desenhada em proporção a ele (áudio baixo também aparece). */
+    private final Map<byte[], Integer> waveTops = new java.util.IdentityHashMap<>();
+
+    private int top(byte[] wave) {
+        return waveTops.computeIfAbsent(wave, w -> { int m = 8; for (byte b : w) m = Math.max(m, b & 0xff); return m; });
+    }
+
+    /** Desenho simples dos botões: olho, cadeado, M e S. */
+    private void drawButton(GraphicsContext g, String what, double x, double y, boolean on) {
+        g.setFill(on ? (what.equals("mudo") ? Color.web("#d64550") : what.equals("solo") ? Color.web("#f0c36d") : theme.accentColor())
+                : (theme.dark() ? Color.web("#272b31") : Color.web("#d3d6da")));
+        g.fillRoundRect(x, y, BTN, BTN, 5, 5);
+        Color ink = on ? Color.web("#0b0d10") : theme.ruler();
+        g.setStroke(ink);
+        g.setFill(ink);
+        g.setLineWidth(1.4);
+        double cx = x + BTN / 2, cy = y + BTN / 2;
+        switch (what) {
+            case "escondida" -> {
+                g.strokeArc(cx - 7, cy - 5, 14, 10, 0, 360, ArcType.OPEN);
+                g.fillOval(cx - 2.5, cy - 2.5, 5, 5);
+                if (on) g.strokeLine(x + 4, y + BTN - 4, x + BTN - 4, y + 4);
+            }
+            case "travada" -> {
+                g.strokeArc(cx - 4, cy - 7, 8, 9, 0, 180, ArcType.OPEN);
+                g.strokeLine(cx - 4, cy - 2.5, cx - 4, cy - 1);
+                g.strokeLine(cx + 4, cy - 2.5, cx + 4, cy - 1);
+                g.fillRoundRect(cx - 5.5, cy - 1, 11, 8, 2, 2);
+            }
+            default -> {
+                g.setFont(Font.font("Segoe UI", FontWeight.BOLD, 11));
+                g.setTextAlign(TextAlignment.CENTER);
+                g.setTextBaseline(VPos.CENTER);
+                g.fillText(what.equals("mudo") ? "M" : "S", cx, cy);
+                g.setTextAlign(TextAlignment.LEFT);
+            }
+        }
+        g.setLineWidth(1);
+    }
+
+    /** Passo da régua: marcas a pelo menos ~80 px. */
+    private static long niceStep(double pxPerMs) {
+        long[] steps = {40, 100, 200, 250, 500, 1000, 2000, 5000, 10000, 15000, 30000, 60000, 120000, 300000, 600000, 1800000};
+        for (long s : steps) if (s * pxPerMs >= 80) return s;
+        return 3600000;
+    }
+
+    private static double clamp(double v, double lo, double hi) { return Math.max(lo, Math.min(hi, v)); }
+}

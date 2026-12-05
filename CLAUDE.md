@@ -1,0 +1,39 @@
+# NewzEditor: instruções para o Claude
+
+Editor de vídeo da EMGN Studio / Gota Studio para revisar edições feitas pelo Claude ou pelo GPT. Fale em português do Brasil, simples e direto. Trabalhe só dentro desta pasta.
+
+**Toda mensagem sobre o editor termina com o comando para abri-lo**, num bloco `powershell` próprio: `.\gradlew.bat run`.
+
+## Quando o usuário pedir para editar um vídeo
+
+1. O vídeo é um projeto `.newz.json`. Projetos reais ficam em `projetos/<nome>/projeto.newz.json`, com as mídias em `projetos/<nome>/midia/`. Se o projeto não existir, crie a pasta e peça para o usuário colocar a mídia em `midia/`.
+2. Siga **exatamente** o formato de `docs/FORMATO.md` (versão 2; esquema: `formato/newzeditor-projeto.v2.schema.json`):
+   - tempos em milissegundos inteiros;
+   - `tracks` com exatamente uma faixa `"main": true` de vídeo; nela, os trechos ficam na ordem da timeline, com `sourceInMs`/`sourceOutMs` **do arquivo original** e **sem** `timelineStartMs`;
+   - trechos de outras faixas (música, vídeo por cima) **com** `timelineStartMs`, sem se sobrepor na mesma faixa (a prévia já toca as faixas extras; o MP4 ainda só usa a faixa principal: avise o usuário);
+   - `captions` com `clipId`, e `startMs`/`endMs` contados do **início do trecho na timeline**;
+   - caminhos relativos com `/`; nenhum campo fora do esquema; mantenha os IDs existentes (IDs de trecho únicos em todas as faixas).
+   - Projeto antigo (`formatVersion` 1, com `clips` na raiz) pode ser editado na v1 mesmo; se for mudar para v2, o editor guarda o original como `.v1.bak` quando o usuário salvar.
+3. Descubra a duração real da mídia antes de cortar:
+   `ffprobe -v error -show_entries format=duration -of csv=p=0 "projetos\<nome>\midia\arquivo.mp4"`
+4. Mude **só** o que foi pedido. Ponha `"createdBy": "claude"`.
+5. Valide antes de entregar:
+   `.\gradlew.bat run -q --args="validar projetos\<nome>\projeto.newz.json"` (precisa sair `OK`).
+6. Se o editor estiver aberto com esse projeto, ele **recarrega sozinho** e mostra o que mudou na aba **Mudanças**. Diga ao usuário quais trechos e legendas mudaram, com os instantes da timeline (o `validar` imprime a tabela).
+7. Nunca altere, mova ou recodifique os arquivos de mídia.
+
+## Quando o usuário pedir para mexer no código do editor
+
+- Java 17 + JavaFX 17 + Gradle 8.8. Rodar: `.\gradlew.bat run`. Testes: `.\gradlew.bat test`.
+- Exportar pelo terminal: `.\gradlew.bat run -q --args="exportar projetos\<nome>\projeto.newz.json"` (gera `projetos\<nome>\exportado\projeto.mp4`).
+- Prova completa com a janela de verdade: `.\gradlew.bat run --args="autoteste exemplos\corte-simples\projeto.newz.json"` → grava `testes/autoteste-resultado.txt` e prints em `testes/`.
+- Mapa do código (`src/main/java/com/emgn/newzeditor/`):
+  - `model/Project.java`: dados do projeto · `model/Timeline.java`: timeline ↔ original · `model/ProjectDiff.java`: resumo de mudanças
+  - `io/ProjectFile.java`: ler/gravar JSON (estrito) · `io/ProjectValidator.java`: regras · `io/MediaProbe.java`: ffprobe · `io/MediaPaths.java`, `io/MediaLocator.java`: caminhos (relativos ou absolutos com `/`) e relocalização · `io/ProjectStore.java`: criar projeto, listar projetos, capa, importar mídia (copiar ou usar de onde está)
+  - `io/Exporter.java`: MP4 com ffmpeg (trechos, legendas queimadas, fade de 10 ms nos cortes) · `io/MediaInfo.java`: faixas, tamanho e fps
+  - `ui/EditorApp.java`: janela em 4 áreas (biblioteca, prévia, detalhes, timeline), menus, recentes, arrastar arquivos, desfazer/refazer · `ui/Shortcuts.java`: todas as teclas de atalho (a mesma lista alimenta o teclado, os menus e a tela F1) · `ui/HomeView.java`: menu inicial com cartões · `ui/PreviewPlayer.java`: prévia com 2 players por mídia (corte suave) · `ui/LayerPlayer.java`: faixas extras (música, vídeo por cima) seguindo o relógio da prévia · `ui/TimelineView.java`: timeline desenhada com várias faixas, zoom, miniaturas, forma de onda e arrasto · `model/ClipEdit.java`: regras do arrasto (mover entre faixas, faixa nova sozinha, cortar pelas bordas, legendas) · `io/AudioSplitter.java`: separar os áudios de um vídeo com várias faixas de som · `io/MediaCache.java`: miniaturas e forma de onda em `.newz-cache/` · `ui/ProjectWatcher.java`: recarregar quando o arquivo muda · `ui/ExportDialog.java`: janela de exportação · `ui/Theme.java` + `newzeditor.css`: estilos prontos, tema escuro/claro e cores · `ui/Icons.java`: ícones · `ui/AutoTest.java`: autoteste
+- Prints de teste: use só o snapshot da própria janela (nunca captura de tela: pode pegar outras janelas do usuário).
+- Atalho novo: cadastre em `EditorApp.registerShortcuts()` com a tecla padrão (aparece sozinho no menu e na tela F1, onde o usuário pode trocar; as trocas ficam nas preferências, nó `atalhos`). Botão com atalho: use `keyButton(...)` ou `keys.tip(...)`, para a dica mostrar a tecla atual. Nunca escreva a tecla fixa no texto.
+- Ao mudar o formato, atualize juntos: esquema, `docs/FORMATO.md`, `formato/PROMPT-PARA-IA.md`, `ProjectFile`, `ProjectValidator` e os testes. Campo novo exige `formatVersion` maior.
+- Planejamento e status das entregas: `docs/PLANEJAMENTO.md`. Ao terminar uma entrega, atualize o status e `testes/RESULTADOS.md`.
+- Teste com uma pasta de cópia (o autoteste usa `testes/autoteste-trabalho/`), nunca com o projeto real do usuário.

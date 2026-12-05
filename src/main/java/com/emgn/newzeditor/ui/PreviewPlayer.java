@@ -1,0 +1,401 @@
+package com.emgn.newzeditor.ui;
+
+import com.emgn.newzeditor.io.MediaPaths;
+import com.emgn.newzeditor.model.Project;
+import com.emgn.newzeditor.model.Timeline;
+import javafx.animation.AnimationTimer;
+import javafx.application.Platform;
+import javafx.scene.media.Media;
+import javafx.scene.media.MediaPlayer;
+import javafx.scene.media.MediaView;
+import javafx.util.Duration;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+import java.util.function.LongConsumer;
+
+/**
+ * Toca a montagem. Posição sempre em ms da timeline.
+ *
+ * Corte suave: cada mídia tem dois players. Enquanto um toca o trecho atual, o outro já fica parado
+ * na entrada do próximo trecho. No corte, a tela só troca de player — sem esperar uma busca no arquivo.
+ */
+public final class PreviewPlayer {
+
+    /** Uma leitura do relógio do player, usada pelo autoteste. */
+    public record Tick(long wallNanos, long timelineMs, int clipIndex, long sourceMs) {}
+
+    /** Como foi um corte: se usou o player pré-carregado e quanto tempo levou até o novo trecho andar. */
+    public record CutInfo(int toClip, boolean preloaded, long gapMs) {}
+
+    private final MediaView view;
+    /** Dois players por mídia (slot 0 e 1). */
+    private final Map<String, MediaPlayer[]> players = new HashMap<>();
+    private final Map<String, Path> playerFiles = new HashMap<>();
+    private Project project;
+    private Path dir;
+    private Timeline timeline;
+
+    private long positionMs;
+    private boolean playing;
+    private int clipIndex = -1;
+    private MediaPlayer current;
+    /** Próximo trecho já posicionado (ou -1). */
+    private int preparedClip = -1;
+    private MediaPlayer preparedPlayer;
+    /** Depois de um seek, o player ainda devolve o tempo antigo por alguns quadros: ignoramos até chegar perto do alvo. */
+    private long seekTargetSourceMs = -1;
+    private long seekStartedNanos;
+    private long cutStartedNanos = -1;
+    /** Até quando (relógio do tick) leituras estranhas logo após a troca são ignoradas. */
+    /** Relógio (tick) de quando o trecho atual começou a andar, e em que ponto do trecho; 0 = ainda não. */
+    private long clipWallStart, clipWallOffset;
+    private long lastFixNanos, lastStandbyCheck;
+    private int fixes, standbyFixes;
+    private int ignoredReadings;
+    private long lastIgnoredMs = -1;
+    private boolean cutPreloaded;
+
+    private LongConsumer onPosition = ms -> {};
+    private Runnable onPlayingChanged = () -> {};
+    private Consumer<Tick> tickListener;
+    private final List<CutInfo> cuts = new ArrayList<>();
+    private String lastError;
+    private int recoveries;
+
+    private final AnimationTimer timer = new AnimationTimer() {
+        @Override public void handle(long now) { tick(now); }
+    };
+
+    public PreviewPlayer(MediaView view) {
+        this.view = view;
+    }
+
+    /** Volume de cada trecho da faixa principal (mudo, solo e volume da faixa e do trecho). */
+    private java.util.function.ToDoubleFunction<Project.Clip> volumeFor = c -> 1;
+    public void setVolumeFor(java.util.function.ToDoubleFunction<Project.Clip> f) { volumeFor = f; }
+    /** Por que o último corte não usou o reserva (para o autoteste). */
+    private String cutMiss;
+    public String cutMiss() { return cutMiss; }
+
+    public void setOnPosition(LongConsumer c) { onPosition = c; }
+    public void setOnPlayingChanged(Runnable r) { onPlayingChanged = r; }
+    public void setTickListener(Consumer<Tick> l) { tickListener = l; }
+    public boolean isPlaying() { return playing; }
+    public long positionMs() { return positionMs; }
+    public String lastError() { return lastError; }
+    public int recoveries() { return recoveries; }
+    /** Leituras de tempo ignoradas logo depois de uma troca no corte. */
+    public int ignoredReadings() { return ignoredReadings; }
+    public long lastIgnoredMs() { return lastIgnoredMs; }
+    /** Vezes que o reserva parado saiu do lugar e foi recolocado antes do corte. */
+    public int standbyFixes() { return standbyFixes; }
+
+    /** Só para o autoteste: imita o defeito do player, jogando o atual para o fim do arquivo enquanto toca. */
+    void injectJumpToEndForTest() {
+        if (current != null) current.seek(Duration.millis(current.getTotalDuration().toMillis() - 5));
+    }
+    public List<CutInfo> cuts() { return cuts; }
+
+    /** Troca o projeto (ao abrir ou após cada edição), mantendo a posição quando possível. */
+    public void setProject(Project project, Path dir) {
+        boolean wasPlaying = playing;
+        if (playing) pauseInternal();
+        this.project = project;
+        this.dir = dir;
+        this.timeline = new Timeline(project);
+        // descarta players cujo arquivo mudou ou cuja mídia saiu do projeto
+        players.keySet().removeIf(id -> {
+            Project.Media m = project.media(id);
+            Path f = m == null ? null : MediaPaths.resolve(dir, m.path);
+            if (m == null || !f.equals(playerFiles.get(id))) {
+                for (MediaPlayer mp : players.get(id)) if (mp != null) mp.dispose();
+                playerFiles.remove(id);
+                return true;
+            }
+            return false;
+        });
+        current = null;
+        clipIndex = -1;
+        preparedClip = -1;
+        preparedPlayer = null;
+        seek(Math.min(positionMs, Math.max(0, timeline.mainTotalMs() - 1)));
+        if (wasPlaying) play();
+    }
+
+    public void togglePlay() { if (playing) pause(); else play(); }
+
+    public void play() {
+        if (project == null || project.clips.isEmpty()) return;
+        if (positionMs >= timeline.mainTotalMs() - 10) seek(0);
+        playing = true;
+        cuts.clear();
+        startAt(positionMs);
+        timer.start();
+        onPlayingChanged.run();
+    }
+
+    public void pause() {
+        pauseInternal();
+        onPlayingChanged.run();
+    }
+
+    private void pauseInternal() {
+        playing = false;
+        timer.stop();
+        for (MediaPlayer[] pair : players.values()) for (MediaPlayer mp : pair) if (mp != null) mp.pause();
+    }
+
+    public void seek(long timelineMs) {
+        if (project == null || timeline == null) return;
+        positionMs = Math.max(0, Math.min(timelineMs, timeline.mainTotalMs()));
+        if (!project.clips.isEmpty()) startAt(positionMs);
+        onPosition.accept(positionMs);
+    }
+
+    /** Coloca um player no ponto do original que corresponde ao instante da timeline e prepara o próximo trecho. */
+    private void startAt(long tlMs) {
+        Timeline.Position pos = timeline.locate(tlMs);
+        if (pos == null) return;
+        Project.Clip clip = project.clips.get(pos.clipIndex());
+        // reaproveita o player atual se for da mesma mídia; senão usa o slot 0 da mídia
+        MediaPlayer mp = current != null && isOf(current, clip.mediaId) ? current : player(clip.mediaId, 0);
+        if (mp == null) return;
+        pauseAllExcept(mp);
+        current = mp;
+        view.setMediaPlayer(mp);
+        clipIndex = pos.clipIndex();
+        clipWallStart = 0; // o relógio de referência recomeça quando a busca chegar (ver tick)
+        seekTargetSourceMs = pos.sourceMs();
+        seekStartedNanos = System.nanoTime();
+        long target = pos.sourceMs();
+        boolean thenPlay = playing;
+        whenReady(mp, () -> {
+            mp.seek(Duration.millis(target));
+            if (thenPlay && playing && current == mp) mp.play(); else mp.pause();
+        });
+        // pausado: já deixa o próximo trecho pronto. Tocando: espera o trecho atual andar (ver tick),
+        // para não abrir dois arquivos ao mesmo tempo bem na partida.
+        preparedClip = -1;
+        preparedPlayer = null;
+        if (!playing) prepareNext();
+    }
+
+    /** Deixa o player "reserva" parado na entrada do próximo trecho. */
+    private void prepareNext() {
+        preparedClip = -1;
+        preparedPlayer = null;
+        int next = clipIndex + 1;
+        if (clipIndex < 0 || next >= project.clips.size()) return;
+        Project.Clip cur = project.clips.get(clipIndex), n = project.clips.get(next);
+        if (n.mediaId.equals(cur.mediaId) && n.sourceInMs == cur.sourceOutMs) return; // continua sem corte
+        MediaPlayer standby = isOf(current, n.mediaId) ? other(n.mediaId, current) : player(n.mediaId, 0);
+        if (standby == null || standby == current) return;
+        long target = n.sourceInMs;
+        standby.pause();
+        whenReady(standby, () -> {
+            standby.seek(Duration.millis(target));
+            standby.pause();
+        });
+        preparedClip = next;
+        preparedPlayer = standby;
+    }
+
+    private void tick(long now) {
+        if (!playing || clipIndex < 0 || clipIndex >= project.clips.size() || current == null) return;
+        Project.Clip clip = project.clips.get(clipIndex);
+        MediaPlayer mp = current;
+        double vol = volumeFor.applyAsDouble(clip);
+        if (Math.abs(mp.getVolume() - vol) > 0.001) mp.setVolume(vol);
+        long cur = Math.round(mp.getCurrentTime().toMillis());
+        int readClip = clipIndex; // trecho em que esta leitura foi feita
+
+        if (seekTargetSourceMs >= 0) {
+            boolean arrived = Math.abs(cur - seekTargetSourceMs) < 250;
+            boolean timedOut = System.nanoTime() - seekStartedNanos > 600_000_000L;
+            if (!arrived && !timedOut) return;
+            seekTargetSourceMs = -1;
+            clipWallStart = now;
+            clipWallOffset = Math.max(0, cur - clip.sourceInMs);
+        }
+        // O player às vezes "pula" sozinho para o fim do arquivo logo depois de um corte (visto: 12000 ms em vez de ~7000).
+        // Compara com o relógio: se a leitura fugiu mais de 1 s do esperado, é defeito do player, não o fim do trecho.
+        if (clipWallStart > 0) {
+            long expectedInClip = clipWallOffset + (now - clipWallStart) / 1_000_000;
+            long actualInClip = cur - clip.sourceInMs;
+            if (actualInClip - expectedInClip > 1000) {
+                ignoredReadings++;
+                lastIgnoredMs = cur;
+                if (now - lastFixNanos > 150_000_000L) {
+                    lastFixNanos = now;
+                    fixes++;
+                    long target = clip.sourceInMs + Math.min(expectedInClip, Math.max(0, clip.durationMs() - 20));
+                    // 1ª tentativa: busca no mesmo player; depois: troca para o outro player da mesma mídia
+                    MediaPlayer use = fixes % 2 == 1 ? mp : other(clip.mediaId, mp);
+                    if (use == null) use = mp;
+                    MediaPlayer chosen = use;
+                    if (chosen != mp) {
+                        mp.pause();
+                        view.setMediaPlayer(chosen);
+                        current = chosen;
+                        // o reserva virou o atual: prepara de novo o próximo corte no outro player
+                        if (preparedPlayer == chosen) { preparedPlayer = null; preparedClip = -1; }
+                    }
+                    whenReady(chosen, () -> { chosen.seek(Duration.millis(target)); if (playing && current == chosen) chosen.play(); });
+                }
+                return;
+            }
+        }
+        // prepara o próximo trecho assim que o atual estiver andando (o reserva nunca pode ser o que está tocando)
+        if (preparedPlayer != null && preparedPlayer == current) { preparedPlayer = null; preparedClip = -1; }
+        if (preparedClip != clipIndex + 1 && clipIndex + 1 < project.clips.size()) prepareNext();
+        // o reserva parado às vezes "escorrega" para o fim do arquivo: confere e recoloca antes de chegar no corte
+        if (preparedPlayer != null && preparedClip == clipIndex + 1 && now - lastStandbyCheck > 200_000_000L) {
+            lastStandbyCheck = now;
+            Project.Clip n = project.clips.get(preparedClip);
+            MediaPlayer sb = preparedPlayer;
+            MediaPlayer.Status st = sb.getStatus();
+            if ((st == MediaPlayer.Status.PAUSED || st == MediaPlayer.Status.READY)
+                    && Math.abs(sb.getCurrentTime().toMillis() - n.sourceInMs) >= 60) {
+                standbyFixes++;
+                sb.seek(Duration.millis(n.sourceInMs));
+                sb.pause();
+            }
+        }
+        if (cutStartedNanos >= 0 && cur > clip.sourceInMs + 1) {
+            cuts.add(new CutInfo(clipIndex, cutPreloaded, (System.nanoTime() - cutStartedNanos) / 1_000_000));
+            cutStartedNanos = -1;
+        }
+
+        // troca um pouco antes do fim (meio quadro), para o próximo trecho entrar no tempo certo
+        if (cur >= clip.sourceOutMs - 12) {
+            int next = clipIndex + 1;
+            if (next >= project.clips.size()) {
+                positionMs = timeline.mainTotalMs();
+                pause();
+                onPosition.accept(positionMs);
+                return;
+            }
+            Project.Clip n = project.clips.get(next);
+            positionMs = timeline.clipStartMs(next);
+            cutStartedNanos = System.nanoTime();
+            if (n.mediaId.equals(clip.mediaId) && n.sourceInMs == clip.sourceOutMs) {
+                clipIndex = next; // continua sem pular
+                cutPreloaded = true;
+                clipWallStart = now;
+                clipWallOffset = Math.max(0, cur - n.sourceInMs);
+                prepareNext();
+            } else if (next == preparedClip && preparedPlayer != null && preparedReady(preparedPlayer, n)) {
+                MediaPlayer standby = preparedPlayer;
+                view.setMediaPlayer(standby);
+                standby.play();
+                mp.pause();
+                current = standby;
+                clipIndex = next;
+                cutPreloaded = true;
+                clipWallStart = now;
+                clipWallOffset = 0;
+                prepareNext();
+            } else {
+                cutPreloaded = false;
+                cutMiss = preparedPlayer == null ? "sem reserva (preparado " + preparedClip + ")"
+                        : "reserva " + preparedPlayer.getStatus() + " em " + Math.round(preparedPlayer.getCurrentTime().toMillis())
+                        + " ms (esperado " + n.sourceInMs + ", preparado " + preparedClip + ", próximo " + next + ")";
+                startAt(positionMs);
+            }
+        } else {
+            long inClip = Math.max(0, cur - clip.sourceInMs);
+            positionMs = timeline.clipStartMs(clipIndex) + inClip;
+        }
+        if (tickListener != null) tickListener.accept(new Tick(now, positionMs, readClip, cur));
+        onPosition.accept(positionMs);
+    }
+
+    /** O reserva está pronto se já carregou e está parado perto da entrada do próximo trecho. */
+    private static boolean preparedReady(MediaPlayer p, Project.Clip n) {
+        MediaPlayer.Status s = p.getStatus();
+        if (s != MediaPlayer.Status.PAUSED && s != MediaPlayer.Status.READY && s != MediaPlayer.Status.STOPPED) return false;
+        return Math.abs(p.getCurrentTime().toMillis() - n.sourceInMs) < 60;
+    }
+
+    // ---------- players ----------
+
+    private boolean isOf(MediaPlayer mp, String mediaId) {
+        MediaPlayer[] pair = players.get(mediaId);
+        return mp != null && pair != null && (pair[0] == mp || pair[1] == mp);
+    }
+
+    private MediaPlayer other(String mediaId, MediaPlayer mp) {
+        MediaPlayer[] pair = players.get(mediaId);
+        int slot = pair != null && pair[0] == mp ? 1 : 0;
+        return player(mediaId, slot);
+    }
+
+    private void pauseAllExcept(MediaPlayer keep) {
+        for (MediaPlayer[] pair : players.values()) for (MediaPlayer p : pair) if (p != null && p != keep) p.pause();
+    }
+
+    private static void whenReady(MediaPlayer mp, Runnable r) {
+        if (mp.getStatus() == MediaPlayer.Status.UNKNOWN) {
+            Runnable previous = mp.getOnReady();
+            mp.setOnReady(() -> { if (previous != null) previous.run(); r.run(); });
+        } else {
+            r.run();
+        }
+    }
+
+    private MediaPlayer player(String mediaId, int slot) {
+        MediaPlayer[] pair = players.get(mediaId);
+        if (pair != null && pair[slot] != null) return pair[slot];
+        Project.Media m = project.media(mediaId);
+        if (m == null || MediaPaths.portabilityIssue(m.path) != null) return null;
+        Path f = MediaPaths.resolve(dir, m.path);
+        if (!Files.isRegularFile(f)) return null;
+        try {
+            MediaPlayer mp = new MediaPlayer(new Media(f.toUri().toString()));
+            mp.setOnError(() -> Platform.runLater(() -> recover(mediaId, mp)));
+            if (pair == null) { pair = new MediaPlayer[2]; players.put(mediaId, pair); }
+            pair[slot] = mp;
+            playerFiles.put(mediaId, f);
+            return mp;
+        } catch (RuntimeException e) {
+            lastError = "não consegui abrir " + m.path + ": " + e.getMessage();
+            return null;
+        }
+    }
+
+    /**
+     * O GStreamer às vezes falha ao abrir um arquivo recém-copiado (ex.: antivírus lendo ao mesmo tempo).
+     * Recria o player e volta ao mesmo ponto, até 3 vezes.
+     */
+    private void recover(String mediaId, MediaPlayer failed) {
+        MediaPlayer[] pair = players.get(mediaId);
+        if (pair == null || (pair[0] != failed && pair[1] != failed)) return; // já trocado
+        String err = String.valueOf(failed.getError());
+        if (pair[0] == failed) pair[0] = null; else pair[1] = null;
+        failed.dispose();
+        if (current == failed) current = null;
+        if (preparedPlayer == failed) { preparedPlayer = null; preparedClip = -1; }
+        recoveries++;
+        if (recoveries > 3) {
+            lastError = err;
+            if (playing) pause();
+            return;
+        }
+        boolean wasPlaying = playing;
+        startAt(positionMs);
+        if (wasPlaying) timer.start();
+    }
+
+    public void dispose() {
+        timer.stop();
+        for (MediaPlayer[] pair : players.values()) for (MediaPlayer mp : pair) if (mp != null) mp.dispose();
+        players.clear();
+        playerFiles.clear();
+    }
+}

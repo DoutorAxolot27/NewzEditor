@@ -1,0 +1,8 @@
+Coloque aqui os seus projetos de vídeo, um por pasta:
+
+  projetos\meu-video\projeto.newz.json
+  projetos\meu-video\midia\clipe.mp4
+
+Para o Claude editar: peça no Claude Code aberto na pasta NewZEditor, por exemplo
+"no projeto meu-video, tira os primeiros dois segundos e coloca a legenda Olá".
+Deixe o NewzEditor aberto com o projeto: ele recarrega sozinho e mostra o que mudou na aba Mudanças.

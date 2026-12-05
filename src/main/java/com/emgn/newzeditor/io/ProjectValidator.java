@@ -1,0 +1,170 @@
+package com.emgn.newzeditor.io;
+
+import com.emgn.newzeditor.model.Problem;
+import com.emgn.newzeditor.model.Problem.Kind;
+import com.emgn.newzeditor.model.Project;
+import com.emgn.newzeditor.model.Timeline;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.OptionalLong;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+/** Regras de conteúdo: IDs, referências, intervalos e mídias. */
+public final class ProjectValidator {
+    private static final Pattern ID = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$");
+    /** Diferença tolerada entre o durationMs escrito e a duração real. */
+    private static final long DURATION_TOLERANCE_MS = 50;
+
+    private ProjectValidator() {}
+
+    public static List<Problem> validate(Project p, Path projectDir, MediaProbe probe) {
+        List<Problem> out = new ArrayList<>();
+
+        if (p.clips.isEmpty()) out.add(Problem.warning(Kind.STRUCTURE, "clips", "projeto vazio: adicione ou arraste uma mídia"));
+
+        // Mídias: IDs, caminhos e duração real
+        Map<String, Long> realDuration = new HashMap<>();
+        Set<String> seen = new HashSet<>();
+        for (int i = 0; i < p.media.size(); i++) {
+            Project.Media m = p.media.get(i);
+            String w = "media[" + i + "] (" + m.id + ")";
+            checkId(m.id, w, seen, out);
+            String issue = MediaPaths.portabilityIssue(m.path);
+            if (issue != null) { out.add(Problem.error(Kind.STRUCTURE, w, issue)); continue; }
+            if (MediaPaths.isAbsolute(m.path))
+                out.add(Problem.warning(Kind.MEDIA_INFO, w, "caminho completo: só funciona neste computador (copie para midia/ para levar o projeto)"));
+            Path file = MediaPaths.resolve(projectDir, m.path);
+            if (!Files.isRegularFile(file)) {
+                out.add(Problem.error(Kind.MEDIA_MISSING, w, "mídia não encontrada: " + m.path));
+                if (m.durationMs != null) realDuration.put(m.id, m.durationMs);
+                continue;
+            }
+            OptionalLong real = probe.durationMs(file);
+            if (real.isPresent()) {
+                realDuration.put(m.id, real.getAsLong());
+                if (m.durationMs != null && Math.abs(m.durationMs - real.getAsLong()) > DURATION_TOLERANCE_MS)
+                    out.add(Problem.warning(Kind.MEDIA_INFO, w, "durationMs diz " + m.durationMs
+                            + " mas a mídia tem " + real.getAsLong() + " ms"));
+            } else if (m.durationMs != null) {
+                realDuration.put(m.id, m.durationMs);
+            }
+        }
+
+        // Saída
+        if (p.output != null) {
+            Project.Output o = p.output;
+            if (o.width < 16 || o.width > 7680 || o.width % 2 != 0)
+                out.add(Problem.error(Kind.RANGE, "output", "width precisa ser par, entre 16 e 7680 (veio " + o.width + ")"));
+            if (o.height < 16 || o.height > 7680 || o.height % 2 != 0)
+                out.add(Problem.error(Kind.RANGE, "output", "height precisa ser par, entre 16 e 7680 (veio " + o.height + ")"));
+            if (!(o.fps >= 1 && o.fps <= 120))
+                out.add(Problem.error(Kind.RANGE, "output", "fps precisa ficar entre 1 e 120 (veio " + o.fps + ")"));
+        }
+
+        // Faixas e trechos (IDs de trecho únicos no projeto inteiro: as legendas apontam para eles)
+        Set<String> trackIds = new HashSet<>();
+        Set<String> clipIds = new HashSet<>();
+        for (int ti = 0; ti < p.tracks.size(); ti++) {
+            Project.Track t = p.tracks.get(ti);
+            String tw = "tracks[" + ti + "] (" + t.id + ")";
+            checkId(t.id, tw, trackIds, out);
+            if (t.main && t.kind != Project.TrackKind.VIDEO)
+                out.add(Problem.error(Kind.STRUCTURE, tw, "a faixa principal precisa ser de vídeo (kind \"video\")"));
+            checkVolume(t.volume, tw, out);
+            if (!t.main && !t.clips.isEmpty()) {
+                out.add(Problem.warning(Kind.STRUCTURE, tw, "faixas extras tocam na prévia, mas ainda não entram no MP4 (próxima entrega)"));
+                long mainEnd = new com.emgn.newzeditor.model.Timeline(p).mainTotalMs();
+                for (Project.Clip c : t.clips)
+                    if (c.timelineStartMs != null && c.timelineStartMs + c.durationMs() > mainEnd && c.durationMs() > 0) {
+                        out.add(Problem.warning(Kind.RANGE, tw + " (" + c.id + ")", "o trecho " + c.id + " passa do fim do vídeo principal ("
+                                + mainEnd + " ms): o que passa não toca na prévia"));
+                        break;
+                    }
+            }
+            for (int i = 0; i < t.clips.size(); i++) {
+                Project.Clip c = t.clips.get(i);
+                String w = tw + ".clips[" + i + "] (" + c.id + ")";
+                checkId(c.id, w, clipIds, out);
+                Project.Media m = p.media(c.mediaId);
+                if (m == null)
+                    out.add(Problem.error(Kind.REFERENCE, w, "mediaId \"" + c.mediaId + "\" não existe em media"));
+                if (c.sourceInMs < 0)
+                    out.add(Problem.error(Kind.RANGE, w, "sourceInMs não pode ser negativo (" + c.sourceInMs + ")"));
+                if (c.sourceOutMs <= c.sourceInMs)
+                    out.add(Problem.error(Kind.RANGE, w, "sourceOutMs (" + c.sourceOutMs
+                            + ") precisa ser maior que sourceInMs (" + c.sourceInMs + ")"));
+                Long dur = realDuration.get(c.mediaId);
+                if (dur != null && c.sourceOutMs > dur && !(m != null && MediaPaths.isImage(m.path)))
+                    out.add(Problem.error(Kind.RANGE, w, "sourceOutMs (" + c.sourceOutMs
+                            + ") passa da duração da mídia " + c.mediaId + " (" + dur + ")"));
+                checkVolume(c.volume, w, out);
+                if (t.main && c.timelineStartMs != null)
+                    out.add(Problem.error(Kind.STRUCTURE, w, "na faixa principal a posição é calculada: tire \"timelineStartMs\""));
+                if (!t.main && c.timelineStartMs == null)
+                    out.add(Problem.error(Kind.STRUCTURE, w, "fora da faixa principal o trecho precisa de \"timelineStartMs\""));
+                if (!t.main && c.timelineStartMs != null && c.timelineStartMs < 0)
+                    out.add(Problem.error(Kind.RANGE, w, "timelineStartMs não pode ser negativo (" + c.timelineStartMs + ")"));
+            }
+            if (!t.main) checkOverlaps(t, tw, out);
+        }
+
+        // Legendas
+        Timeline tl = new Timeline(p);
+        seen.clear();
+        for (int i = 0; i < p.captions.size(); i++) {
+            Project.Caption c = p.captions.get(i);
+            String w = "captions[" + i + "] (" + c.id + ")";
+            checkId(c.id, w, seen, out);
+            if (c.text == null || c.text.isBlank())
+                out.add(Problem.error(Kind.STRUCTURE, w, "texto vazio"));
+            if (c.startMs < 0)
+                out.add(Problem.error(Kind.RANGE, w, "startMs não pode ser negativo (" + c.startMs + ")"));
+            if (c.endMs <= c.startMs)
+                out.add(Problem.error(Kind.RANGE, w, "endMs (" + c.endMs + ") precisa ser maior que startMs (" + c.startMs + ")"));
+            Project.Clip clip = p.clip(c.clipId);
+            if (clip == null) {
+                out.add(Problem.error(Kind.REFERENCE, w, "clipId \"" + c.clipId + "\" não existe em nenhuma faixa"));
+                continue;
+            }
+            long absEnd = tl.captionEndMs(c);
+            if (absEnd > tl.totalMs())
+                out.add(Problem.error(Kind.RANGE, w, "termina em " + absEnd + " ms da timeline, depois do fim da montagem ("
+                        + tl.totalMs() + " ms)"));
+            else if (c.endMs > clip.durationMs())
+                out.add(Problem.warning(Kind.RANGE, w, "continua depois do fim do trecho " + c.clipId));
+        }
+        return out;
+    }
+
+    private static void checkVolume(Double v, String where, List<Problem> out) {
+        if (v != null && !(v >= 0 && v <= 2))
+            out.add(Problem.error(Kind.RANGE, where, "volume precisa ficar entre 0 (mudo) e 2 (dobro); 1 é o original (veio " + v + ")"));
+    }
+
+    /** Numa faixa extra, dois trechos não podem ocupar o mesmo tempo. */
+    private static void checkOverlaps(Project.Track t, String tw, List<Problem> out) {
+        List<Project.Clip> sorted = t.clips.stream().filter(c -> c.timelineStartMs != null)
+                .sorted(java.util.Comparator.comparingLong(c -> c.timelineStartMs)).toList();
+        for (int i = 1; i < sorted.size(); i++) {
+            Project.Clip a = sorted.get(i - 1), b = sorted.get(i);
+            long aEnd = a.timelineStartMs + Math.max(0, a.durationMs());
+            if (b.timelineStartMs < aEnd)
+                out.add(Problem.error(Kind.RANGE, tw + ".clips (" + b.id + ")", "o trecho " + b.id + " começa em " + b.timelineStartMs
+                        + " ms, antes de " + a.id + " terminar (" + aEnd + " ms): na mesma faixa eles não podem se sobrepor"));
+        }
+    }
+
+    private static void checkId(String id, String where, Set<String> seen, List<Problem> out) {
+        if (id == null || !ID.matcher(id).matches())
+            out.add(Problem.error(Kind.STRUCTURE, where, "id inválido: use letras, números, _ ou - (ex.: c1)"));
+        else if (!seen.add(id))
+            out.add(Problem.error(Kind.REFERENCE, where, "id repetido \"" + id + "\""));
+    }
+}

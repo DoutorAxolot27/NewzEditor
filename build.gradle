@@ -1,0 +1,49 @@
+plugins {
+    id 'application'
+    id 'org.openjfx.javafxplugin' version '0.1.0'
+}
+
+group = 'com.emgn.newzeditor'
+version = '0.1.0'
+
+java {
+    toolchain { languageVersion = JavaLanguageVersion.of(17) }
+}
+
+repositories { mavenCentral() }
+
+javafx {
+    version = '17.0.13'
+    modules = ['javafx.controls', 'javafx.media']
+}
+
+dependencies {
+    implementation 'com.google.code.gson:gson:2.11.0'
+
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    // Confere o exemplo contra o esquema JSON oficial (só nos testes)
+    testImplementation 'com.networknt:json-schema-validator:1.5.3'
+}
+
+application {
+    mainClass = 'com.emgn.newzeditor.Main'
+}
+
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+
+tasks.named('test') {
+    useJUnitPlatform()
+    systemProperty 'newz.root', rootDir.absolutePath
+    testLogging { events 'passed', 'failed'; exceptionFormat 'full' }
+}
+
+// O botão "Copiar pedido para IA" usa as mesmas regras do formato/PROMPT-PARA-IA.md
+tasks.named('processResources') {
+    from('formato') { include 'PROMPT-PARA-IA.md' }
+}
+
+tasks.named('run') {
+    // Permite: .\gradlew.bat run --args="validar exemplos\corte-simples\projeto.newz.json"
+    workingDir = rootDir
+}

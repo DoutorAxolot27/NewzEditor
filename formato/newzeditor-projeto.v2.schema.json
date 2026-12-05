@@ -1,0 +1,150 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://emgngroup.com/newzeditor/projeto.v2.schema.json",
+  "title": "Projeto NewzEditor v2",
+  "description": "Montagem de vídeo com faixas. A faixa principal (main) é uma sequência de trechos sem buracos; as outras faixas têm posição explícita na timeline. Legendas presas aos trechos. Todos os tempos são milissegundos inteiros.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "formatVersion", "timeUnit", "media", "tracks", "captions"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "format": { "const": "newzeditor-project" },
+    "formatVersion": { "const": 2 },
+    "timeUnit": { "const": "ms" },
+    "title": { "type": "string" },
+    "createdBy": {
+      "description": "Quem escreveu a última versão: claude, gpt, editor ou humano.",
+      "type": "string"
+    },
+    "notes": { "type": "string" },
+    "output": {
+      "description": "Tamanho e fps do vídeo final (opcional; sem ele, vale o da 1ª mídia de vídeo). Ex.: vertical 1080×1920 a 30 fps.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width", "height", "fps"],
+      "properties": {
+        "width": { "type": "integer", "minimum": 16, "maximum": 7680, "multipleOf": 2 },
+        "height": { "type": "integer", "minimum": 16, "maximum": 7680, "multipleOf": 2 },
+        "fps": { "type": "number", "minimum": 1, "maximum": 120 }
+      }
+    },
+    "media": {
+      "description": "Arquivos de mídia usados. Nunca são alterados pelo editor. Pode ficar vazia num projeto novo.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "path"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "path": {
+            "description": "Caminho com barras '/'. Recomendado: relativo à pasta do projeto (ex.: midia/clipe.mp4). Aceito: caminho completo (ex.: E:/videos/clipe.mp4), que só funciona neste computador.",
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\\\]+$"
+          },
+          "durationMs": {
+            "description": "Duração da mídia (opcional; o editor confere com o ffprobe).",
+            "type": "integer",
+            "minimum": 1
+          },
+          "sizeBytes": {
+            "description": "Tamanho do arquivo (opcional; ajuda a confirmar a mídia ao relocalizar).",
+            "type": "integer",
+            "minimum": 0
+          },
+          "label": { "type": "string" }
+        }
+      }
+    },
+    "tracks": {
+      "description": "Faixas na ordem das camadas: as que vêm depois ficam por cima (como V1, V2…). Exatamente uma é a principal (main: true, kind video).",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "kind", "clips"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "kind": { "enum": ["video", "audio"] },
+          "main": {
+            "description": "Faixa principal: trechos em sequência, na ordem da lista, sem timelineStartMs.",
+            "type": "boolean"
+          },
+          "label": { "type": "string" },
+          "muted": { "type": "boolean" },
+          "hidden": { "type": "boolean" },
+          "locked": { "type": "boolean" },
+          "volume": { "$ref": "#/$defs/volume" },
+          "clips": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/clip" }
+          }
+        }
+      }
+    },
+    "captions": {
+      "description": "Legendas. O tempo é contado a partir do início do trecho clipId na timeline.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "clipId", "startMs", "endMs", "text"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "clipId": { "$ref": "#/$defs/id" },
+          "startMs": {
+            "description": "Início, em ms depois do começo do trecho na timeline.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "endMs": {
+            "description": "Fim, em ms depois do começo do trecho na timeline (maior que startMs).",
+            "type": "integer",
+            "minimum": 1
+          },
+          "text": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+    },
+    "volume": {
+      "description": "0 = mudo, 1 = original, 2 = dobro.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 2
+    },
+    "clip": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "mediaId", "sourceInMs", "sourceOutMs"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "mediaId": { "$ref": "#/$defs/id" },
+        "timelineStartMs": {
+          "description": "Só fora da faixa principal: onde o trecho começa na timeline.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "sourceInMs": {
+          "description": "Ponto de entrada DENTRO do arquivo original.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "sourceOutMs": {
+          "description": "Ponto de saída DENTRO do arquivo original (exclusivo, maior que sourceInMs). Para imagem: a duração na tela.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "volume": { "$ref": "#/$defs/volume" },
+        "label": { "type": "string" }
+      }
+    }
+  }
+}

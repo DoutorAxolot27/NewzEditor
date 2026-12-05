@@ -1,0 +1,22 @@
+# build e Gradle
+.gradle/
+build/
+
+# projetos reais do usuário (vídeos pesados e pessoais): só o LEIA-ME vai para o git
+projetos/*
+!projetos/LEIA-ME.txt
+
+# gerados pelo editor
+.newz-cache/
+exportado/
+*.newz.json.tmp
+*.v1.bak
+
+# gerados pelos testes (o autoteste refaz tudo)
+testes/autoteste-trabalho/
+testes/*.png
+testes/*-resultado.txt
+
+# configurações locais
+.claude/settings.local.json
+*.log

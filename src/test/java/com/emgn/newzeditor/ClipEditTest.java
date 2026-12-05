@@ -1,0 +1,143 @@
+package com.emgn.newzeditor;
+
+import com.emgn.newzeditor.io.ProjectFile;
+import com.emgn.newzeditor.model.ClipEdit;
+import com.emgn.newzeditor.model.ClipEdit.Kind;
+import com.emgn.newzeditor.model.ClipEdit.Op;
+import com.emgn.newzeditor.model.Project;
+import com.emgn.newzeditor.model.Timeline;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Arrastar na timeline: mover, cortar pelas bordas, legendas; nada muda quando não pode. */
+class ClipEditTest {
+
+    static Project project() {
+        String json = FormatV2Test.v2("""
+            ,{"id":"a1","kind":"audio","clips":[
+               {"id":"c3","mediaId":"m1","sourceInMs":0,"sourceOutMs":2000,"timelineStartMs":1000},
+               {"id":"c4","mediaId":"m1","sourceInMs":0,"sourceOutMs":1000,"timelineStartMs":5000}]},
+             {"id":"a2","kind":"audio","clips":[]}""", "");
+        Project p = ProjectFile.parse(json, new ArrayList<>());
+        p.media("m1").durationMs = 12000L;
+        return p;
+    }
+
+    @Test
+    void reordenaNaFaixaPrincipal() {
+        Project p = project();
+        assertNull(ClipEdit.apply(p, Op.reorder("c2", 0)));
+        assertEquals("c2", p.clips.get(0).id);
+        // a legenda continua no mesmo trecho, então anda junto
+        assertEquals(200, new Timeline(p).captionStartMs(p.captions.get(0)));
+    }
+
+    @Test
+    void moveNaFaixaExtraEMudaDeFaixa() {
+        Project p = project();
+        assertNull(ClipEdit.apply(p, Op.move("c3", 500, null)));
+        assertEquals(1500L, p.clip("c3").timelineStartMs);
+        assertNull(ClipEdit.apply(p, Op.move("c3", 0, "a2")));
+        assertTrue(p.track("a2").clips.contains(p.clip("c3")));
+        assertFalse(p.track("a1").clips.contains(p.clip("c3")));
+        // não vai para a faixa de vídeo
+        assertNotNull(ClipEdit.apply(p, Op.move("c3", 0, "v1")));
+    }
+
+    @Test
+    void emCimaDeOutroCriaFaixaNova() {
+        Project p = project();
+        // 4000–6000 bate no c4 (5000–6000): vai para uma faixa nova, no mesmo instante
+        assertNull(ClipEdit.apply(p, Op.move("c3", 3000, null)));
+        Project.Track t = p.trackOf(p.clip("c3"));
+        assertNotEquals("a1", t.id);
+        assertEquals(Project.TrackKind.AUDIO, t.kind);
+        assertEquals(4000L, p.clip("c3").timelineStartMs);
+        assertEquals(java.util.List.of("c4"), p.track("a1").clips.stream().map(c -> c.id).toList());
+        // a faixa nova aparece no lugar da A1 na tela (logo acima dela)
+        assertEquals(p.tracks.indexOf(p.track("a1")) - 1, p.tracks.indexOf(t));
+    }
+
+    @Test
+    void esticarParaNoVizinho() {
+        Project p = project();
+        assertNull(ClipEdit.apply(p, Op.of(Kind.TRIM_OUT, "c3", 5000)));   // c3 1000–3000, c4 começa em 5000
+        assertEquals(4000, p.clip("c3").durationMs());
+        assertNull(ClipEdit.apply(p, Op.of(Kind.TRIM_IN, "c4", -5000)));   // c4 só volta até encostar no c3
+        assertEquals(5000L, p.clip("c4").timelineStartMs); // sourceIn já era 0: não tem o que devolver
+    }
+
+    @Test
+    void entraESaiDaPrincipalEFaixaNova() {
+        Project p = project();
+        // c1 sai da principal para cima de tudo, em 500 ms
+        assertNull(ClipEdit.apply(p, Op.move("c1", 500, ClipEdit.NEW_TRACK)));
+        Project.Track t = p.trackOf(p.clip("c1"));
+        assertFalse(t.main);
+        assertEquals(Project.TrackKind.VIDEO, t.kind);
+        assertEquals(p.tracks.get(p.tracks.size() - 1), t, "vídeo novo fica em cima de todos");
+        assertEquals(500L, p.clip("c1").timelineStartMs);
+        assertEquals(java.util.List.of("c2"), p.clips.stream().map(c -> c.id).toList());
+        // a última da principal não sai
+        assertNotNull(ClipEdit.apply(p, Op.move("c2", 0, ClipEdit.NEW_TRACK)));
+        // volta para a principal, no começo; a legenda continua no c2
+        assertNull(ClipEdit.apply(p, Op.toMain("c1", "v1", 0)));
+        assertEquals(java.util.List.of("c1", "c2"), p.clips.stream().map(c -> c.id).toList());
+        assertNull(p.clip("c1").timelineStartMs);
+        assertEquals(4200, new Timeline(p).captionStartMs(p.captions.get(0)));
+        // áudio não vai para faixa de vídeo; faixa nova de áudio fica embaixo de todas
+        assertNotNull(ClipEdit.apply(p, Op.toMain("c3", "v1", 0)));
+        assertNull(ClipEdit.apply(p, Op.move("c3", 0, ClipEdit.NEW_TRACK)));
+        assertEquals(p.tracks.get(p.tracks.size() - 1), p.trackOf(p.clip("c3")));
+    }
+
+    @Test
+    void cortaPelasBordas() {
+        Project p = project();
+        // principal: começo do c2 +500 → original 7500; a legenda fica no mesmo pedaço do vídeo
+        assertNull(ClipEdit.apply(p, Op.of(Kind.TRIM_IN, "c2", 500)));
+        assertEquals(7500, p.clip("c2").sourceInMs);
+        assertEquals(0, p.captions.get(0).startMs);
+        assertEquals(2000, p.captions.get(0).endMs);
+        // fim não passa da duração da mídia nem deixa o trecho menor que o mínimo
+        assertNull(ClipEdit.apply(p, Op.of(Kind.TRIM_OUT, "c2", 99999)));
+        assertEquals(12000, p.clip("c2").sourceOutMs);
+        assertNull(ClipEdit.apply(p, Op.of(Kind.TRIM_OUT, "c1", -99999)));
+        assertEquals(ClipEdit.MIN_MS, p.clip("c1").durationMs());
+        // extra: puxar o começo mexe no início na timeline junto (o som fica no lugar)
+        assertNull(ClipEdit.apply(p, Op.of(Kind.TRIM_IN, "c3", 300)));
+        assertEquals(300, p.clip("c3").sourceInMs);
+        assertEquals(1300L, p.clip("c3").timelineStartMs);
+        // não volta antes do começo do arquivo
+        assertNull(ClipEdit.apply(p, Op.of(Kind.TRIM_IN, "c3", -5000)));
+        assertEquals(0, p.clip("c3").sourceInMs);
+        assertEquals(1000L, p.clip("c3").timelineStartMs);
+    }
+
+    @Test
+    void faixaTravadaNaoMuda() {
+        Project p = project();
+        p.track("a1").locked = true;
+        assertNotNull(ClipEdit.apply(p, Op.move("c3", 100, null)));
+        assertEquals(1000L, p.clip("c3").timelineStartMs);
+    }
+
+    @Test
+    void legendas() {
+        Project p = project();
+        // t1: c2 começa em 4000 na timeline; legenda 4200–6500
+        assertNull(ClipEdit.apply(p, Op.of(Kind.CAP_OUT, "t1", 500)));
+        assertEquals(3000, p.captions.get(0).endMs);
+        assertNull(ClipEdit.apply(p, Op.of(Kind.CAP_IN, "t1", -1000))); // não passa do começo do trecho
+        assertEquals(0, p.captions.get(0).startMs);
+        // arrastar para dentro do c1 troca o trecho dela
+        assertNull(ClipEdit.apply(p, Op.of(Kind.CAP_MOVE, "t1", -3000)));
+        Project.Caption t = p.captions.get(0);
+        assertEquals("c1", t.clipId);
+        assertEquals(1000, t.startMs);
+        assertEquals(4000, t.endMs);
+    }
+}

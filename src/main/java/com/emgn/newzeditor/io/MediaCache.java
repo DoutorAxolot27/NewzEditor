@@ -1,0 +1,179 @@
+package com.emgn.newzeditor.io;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Miniaturas e forma de onda das mídias, para a timeline. Geradas pelo ffmpeg em segundo plano
+ * e guardadas em {@code .newz-cache/} na pasta do projeto (dá para apagar: são refeitas sozinhas).
+ * As mídias nunca são alteradas.
+ */
+public final class MediaCache {
+    /** Forma de onda: um valor 0–255 (pico) a cada {@link #WAVE_STEP_MS} ms do arquivo. */
+    public static final int WAVE_STEP_MS = 10;
+    private static final int WAVE_RATE = 4000;
+    /** Altura das miniaturas em px. */
+    public static final int THUMB_H = 56;
+
+    /** Miniaturas: o quadro i mostra o instante i × intervalMs do arquivo. */
+    public record Thumbs(long intervalMs, List<Path> frames) {}
+
+    private static final byte[] NONE = new byte[0];
+    private final Map<Path, byte[]> waves = new ConcurrentHashMap<>();
+    private final Map<Path, Thumbs> thumbs = new ConcurrentHashMap<>();
+    private final Set<String> queued = ConcurrentHashMap.newKeySet();
+    private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "newz-miniaturas");
+        t.setDaemon(true);
+        t.setPriority(Thread.MIN_PRIORITY);
+        return t;
+    });
+    private final Runnable onReady;
+
+    /** onReady é chamado (fora da thread da tela) quando algo novo fica pronto. */
+    public MediaCache(Runnable onReady) { this.onReady = onReady; }
+
+    private volatile boolean hold;
+
+    /** Enquanto a prévia toca, não começa trabalho novo (para não disputar o computador com ela). */
+    public void setHold(boolean h) { hold = h; }
+
+    private void waitHold() {
+        long until = System.currentTimeMillis() + 120_000;
+        while (hold && System.currentTimeMillis() < until) {
+            try { Thread.sleep(150); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
+        }
+    }
+
+    /** Forma de onda, ou null enquanto não está pronta (já pede para gerar). Arquivo sem som: vetor vazio. */
+    public byte[] wave(Path cacheDir, Path media) {
+        byte[] w = waves.get(media);
+        if (w != null) return w;
+        if (queued.add("onda:" + media)) worker.submit(() -> { waitHold(); loadWave(cacheDir, media); onReady.run(); });
+        return null;
+    }
+
+    /** Miniaturas, ou null enquanto não estão prontas (já pede para gerar). */
+    public Thumbs thumbs(Path cacheDir, Path media, long durationMs) {
+        Thumbs t = thumbs.get(media);
+        if (t != null) return t;
+        if (queued.add("mini:" + media)) worker.submit(() -> { waitHold(); loadThumbs(cacheDir, media, durationMs); onReady.run(); });
+        return null;
+    }
+
+    /** Espera o que está na fila (usado nos testes). */
+    public boolean awaitIdle(long ms) {
+        try {
+            return worker.submit(() -> {}).get(ms, TimeUnit.MILLISECONDS) == null;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public void close() { worker.shutdownNow(); }
+
+    // ---------------------------------------------------------------- geração
+
+    private void loadWave(Path cacheDir, Path media) {
+        try {
+            Path f = cacheDir.resolve("onda").resolve(key(media) + ".bin");
+            if (Files.isRegularFile(f)) { waves.put(media, Files.readAllBytes(f)); return; }
+            byte[] pcm = run(List.of(Exporter.ffmpeg(), "-hide_banner", "-loglevel", "error", "-nostdin", "-i", media.toString(),
+                    "-map", "0:a:0", "-ac", "1", "-ar", String.valueOf(WAVE_RATE), "-f", "s16le", "-"));
+            byte[] w = pcm == null ? NONE : peaks(pcm);
+            waves.put(media, w);
+            Files.createDirectories(f.getParent());
+            Files.write(f, w);
+        } catch (IOException | RuntimeException e) {
+            waves.put(media, NONE);
+        }
+    }
+
+    /** PCM 16 bits mono → um pico (0–255) a cada 10 ms. */
+    static byte[] peaks(byte[] pcm) {
+        int per = WAVE_RATE * WAVE_STEP_MS / 1000;
+        int samples = pcm.length / 2;
+        byte[] out = new byte[(samples + per - 1) / per];
+        for (int b = 0; b < out.length; b++) {
+            int max = 0;
+            for (int s = b * per; s < Math.min(samples, (b + 1) * per); s++) {
+                int v = Math.abs((short) ((pcm[2 * s] & 0xff) | (pcm[2 * s + 1] << 8)));
+                if (v > max) max = v;
+            }
+            out[b] = (byte) Math.min(255, max / 128);
+        }
+        return out;
+    }
+
+    private void loadThumbs(Path cacheDir, Path media, long durationMs) {
+        try {
+            Path dir = cacheDir.resolve("miniaturas").resolve(key(media));
+            Path done = dir.resolve("pronto.txt");
+            if (!Files.isRegularFile(done)) {
+                long interval = intervalFor(durationMs);
+                Files.createDirectories(dir);
+                String fps = String.format(java.util.Locale.ROOT, "%.6f", 1000.0 / interval);
+                byte[] r = run(List.of(Exporter.ffmpeg(), "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", media.toString(),
+                        "-vf", "fps=" + fps + ":round=down,scale=-2:" + THUMB_H, "-q:v", "6", dir.resolve("%05d.jpg").toString()));
+                if (r == null) { thumbs.put(media, new Thumbs(interval, List.of())); return; }
+                Files.writeString(done, String.valueOf(interval), StandardCharsets.UTF_8);
+            }
+            long interval = Long.parseLong(Files.readString(done, StandardCharsets.UTF_8).trim());
+            List<Path> frames = new ArrayList<>();
+            for (int i = 1; ; i++) {
+                Path p = dir.resolve(String.format("%05d.jpg", i));
+                if (!Files.isRegularFile(p)) break;
+                frames.add(p);
+            }
+            thumbs.put(media, new Thumbs(interval, frames));
+        } catch (IOException | RuntimeException e) {
+            thumbs.put(media, new Thumbs(1000, List.of()));
+        }
+    }
+
+    /** Uma miniatura a cada 0,5–10 s, no máximo ~200 por arquivo. */
+    static long intervalFor(long durationMs) {
+        return Math.max(500, Math.min(10_000, durationMs / 200));
+    }
+
+    /** Nome do cache: muda se o arquivo mudar (caminho, tamanho ou data). */
+    static String key(Path media) throws IOException {
+        String id = media.toAbsolutePath().normalize() + "|" + Files.size(media) + "|" + Files.getLastModifiedTime(media).toMillis();
+        try {
+            byte[] h = MessageDigest.getInstance("SHA-1").digest(id.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < 8; i++) sb.append(String.format("%02x", h[i]));
+            return sb.toString();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            return Integer.toHexString(id.hashCode());
+        }
+    }
+
+    /** Roda o ffmpeg e devolve a saída, ou null se falhou. */
+    private static byte[] run(List<String> cmd) {
+        try {
+            Process p = new ProcessBuilder(cmd).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            try (InputStream in = p.getInputStream()) { in.transferTo(out); }
+            return p.waitFor() == 0 ? out.toByteArray() : null;
+        } catch (IOException e) {
+            return null;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        }
+    }
+}

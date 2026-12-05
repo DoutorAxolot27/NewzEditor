@@ -1,0 +1,32 @@
+{
+  "format": "newzeditor-project",
+  "formatVersion": 2,
+  "timeUnit": "ms",
+  "title": "Corte simples (exemplo)",
+  "createdBy": "claude",
+  "notes": "Clipe de 12 s em dois trechos. O pedaço de 4 s a 7 s do original foi removido. A legenda aparece logo após o corte.",
+  "media": [
+    {
+      "id": "m1",
+      "path": "midia/clipe-teste.mp4",
+      "durationMs": 12000,
+      "sizeBytes": 353191,
+      "label": "Clipe de teste com contador"
+    }
+  ],
+  "tracks": [
+    {
+      "id": "v1",
+      "kind": "video",
+      "main": true,
+      "label": "Vídeo principal",
+      "clips": [
+        { "id": "c1", "mediaId": "m1", "sourceInMs": 0, "sourceOutMs": 4000, "label": "Começo" },
+        { "id": "c2", "mediaId": "m1", "sourceInMs": 7000, "sourceOutMs": 12000, "label": "Final" }
+      ]
+    }
+  ],
+  "captions": [
+    { "id": "t1", "clipId": "c2", "startMs": 200, "endMs": 2500, "text": "Pulamos 3 segundos!" }
+  ]
+}

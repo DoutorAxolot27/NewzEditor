@@ -1,0 +1,144 @@
+# NewzEditor: planejamento
+
+**Objetivo:** abrir e revisar uma edição de vídeo preparada pelo Claude ou pelo GPT, conferir cada corte e legenda na timeline, ajustar e exportar.
+
+**Marca:** EMGN Studio / Gota Studio.
+**Base técnica:** Java 17 + JavaFX + Gradle (mesma base do Peppa Client). O ffmpeg/ffprobe lê as mídias e exporta o MP4.
+
+## Estrutura da pasta
+
+| Pasta / arquivo | O que tem |
+| --- | --- |
+| `LEIA-ME.md` | Como abrir o editor e onde está cada coisa |
+| `CLAUDE.md` | Regras para o Claude editar vídeos e mexer no código |
+| `docs/PLANEJAMENTO.md` | Este arquivo: entregas e status |
+| `docs/FORMATO.md` | Formato de projeto (v1) |
+| `formato/` | Esquema JSON e prompt para as IAs |
+| `exemplos/corte-simples/` | Projeto de exemplo + clipe de teste de 12 s |
+| `projetos/` | Projetos de vídeo reais |
+| `src/` | Código do app |
+| `testes/` | Resultados e prints de cada entrega |
+
+---
+
+## Já entregue
+
+| Código | Entrega | Status |
+| --- | --- | --- |
+| **1A** | Formato v1: esquema JSON, exemplo, prompt para as IAs | feito |
+| **1B** | Núcleo: abrir, validar e salvar o JSON; testes | feito |
+| **1C** | Prévia com áudio, pulando trechos removidos; cursor e timeline | feito |
+| **1D** | Edição de cortes e legendas, desfazer, JSON editável, relocalizar mídia | feito |
+| **1E** | Prova: dois trechos, legenda após o corte, salvar e reabrir | feito |
+| **1F** | Integração com o Claude: `CLAUDE.md`, recarregar sozinho, aba Mudanças | feito |
+| **2A** | Exportar MP4 igual à prévia + janela de progresso | feito |
+| extra | Design simples: ícones, tema escuro/claro, 4 cores; corte suave na prévia; fade de 10 ms no MP4 | feito |
+| extra | Menu inicial com cartões de projetos, novo projeto, recentes, arrastar arquivos; mídia de qualquer pasta ou disco (copiar ou usar de onde está) | feito |
+| **F1** | Formato v2 com faixas, `output` e volume; v1 abre e vira v2 ao salvar (original em `.v1.bak`) | feito |
+| **D1** | Janela em 4 áreas com divisores que lembram o tamanho; menus Arquivo/Editar/Exibir; nome do projeto + "salvo" no topo | feito |
+| **D8** (adiantada) | Teclas de atalho (J/K/L, S, I/O, T, Delete, ↑↓, Ctrl+Y…), tela F1, tecla em cada menu e dica de botão | feito |
+| **D8** (resto) | Teclas configuráveis: trocar na tela F1, sem duas ações na mesma tecla, voltar ao padrão; menus e dicas acompanham | feito |
+| **D5** | Timeline com várias faixas: cabeçalho com olho, cadeado, mudo e solo; volume, renomear e apagar faixa (botão direito); cores por tipo; miniaturas e forma de onda (em `.newz-cache/`); zoom, rolagem e "ver tudo" | feito |
+| **F3** | Prévia com várias faixas: músicas e vídeo/imagem por cima tocando no tempo certo, mudo, solo e volume; corte suave mantido. Música importada (MP3/WAV/M4A) vai para uma faixa de áudio | feito |
+| extra | Logo temporária (desenho recortado) no topo, no menu inicial e no ícone da janela | feito |
+| **D6** (parte) | Arrastar na timeline: mover trechos (na principal muda a ordem; nas outras muda o instante e a faixa), puxar as bordas para cortar, mover e esticar legendas; gruda no cursor e nas bordas (Alt solta); não deixa sobrepor; faixa travada não mexe; Ctrl+Z desfaz | feito |
+| **D6** (mais) | Mover para qualquer faixa como num editor livre: sair e entrar na principal, trocar de faixa, faixa nova criada sozinha (em cima de outro trecho, acima ou abaixo de tudo); cortes param no vizinho | feito |
+| extra | Vídeo com vários áudios: pergunta (com "lembrar minha resposta") e separa cada áudio numa faixa (arquivos .m4a em midia/, o vídeo não muda) | feito |
+| extra | Estilos prontos (Padrão, Estúdio roxo, Meia-noite, Grafite, Floresta), escuro e claro, no botão da paleta | feito |
+
+---
+
+## Próximo bloco: editor completo (antes do 2B e do 3A)
+
+A referência de design tem 4 áreas: **biblioteca** (esquerda), **prévia** (centro), **detalhes** (direita) e **timeline com várias faixas** (embaixo). Para isso o projeto precisa de faixas, então o formato vai para a **v2**. As etapas estão em 4 grupos:
+
+- **F**: formato e motor
+- **D**: design (seguindo a referência)
+- **R**: revisão do que a IA fez
+- **Q**: processos de qualidade
+
+Cada etapa termina com testes automáticos, uma fase no autoteste com prints e uma linha em `testes/RESULTADOS.md`.
+
+### F: formato e motor
+
+| Código | Etapa | Detalhes |
+| --- | --- | --- |
+| **F1** | Formato v2 com faixas | `tracks` (vídeo, imagem, áudio, texto). A faixa principal continua "magnética" (trechos em sequência, sem buraco), como hoje. As outras faixas têm posição explícita na timeline (`timelineStartMs`). `output` com largura, altura e fps (ex.: 1080×1920, 60 fps). Volume por trecho. Projetos v1 abrem e são convertidos sozinhos; o original v1 vira `.v1.bak`. Esquema, prompt e `CLAUDE.md` atualizados juntos. |
+| **F2** | Imagens e música | PNG/JPG como trecho com duração (ex.: o logo por cima). Áudio só (MP3/WAV) em faixa própria. Formatos que o JavaFX não toca (MKV, WebM, HEVC) ganham uma cópia de prévia gerada pelo ffmpeg. |
+| **F3** | Prévia com várias faixas | Vídeo da faixa principal + imagens por cima + legendas; várias músicas tocando juntas no tempo certo; mudo, solo e volume por faixa; o corte suave continua valendo. |
+| **F4** | Exportar com várias faixas | ffmpeg com sobreposição de imagem, mistura de áudios e tamanho/fps do projeto (vertical 9:16 incluso). Testes comparando prévia × MP4 em cada faixa. |
+| **F5** | Tempo em quadros | Timecode `00:00:00:00` (horas:min:seg:quadro) na tela; cortes encaixam no quadro. No arquivo continua ms. |
+
+### D: design seguindo a referência
+
+| Código | Etapa | Detalhes |
+| --- | --- | --- |
+| **D1** | Estrutura da janela | Menu Arquivo / Editar / Exibir. Nome do projeto + "salvo" no topo. Exportar no canto. 4 áreas com divisores que lembram o tamanho. Mantém o tema escuro/claro e as 4 cores. |
+| **D2** | Biblioteca de mídia | Botão Importar (copia o arquivo para `midia/`; o original fica onde está). Grade com miniatura e duração. Filtros Todas / Vídeo / Áudio / Imagens. Arrastar para a timeline. Abas Mídia e Texto primeiro; Áudio, Transições e Efeitos entram quando existirem. |
+| **D3** | Prévia | Cabeçalho com tamanho e fps. Timecode. Botões início, quadro anterior, tocar, próximo quadro e fim. Qualidade inteira/metade. Tela cheia. Vídeo vertical bem enquadrado. |
+| **D4** | Painel Detalhes | Sem seleção: projeto (nome, pasta), timeline (quadro, fps, duração) e contagens. Com um trecho ou legenda selecionado: as propriedades editáveis dele. Substitui as abas da direita; JSON e Mudanças vão para um painel embaixo, aberto pelo menu Exibir. |
+| **D5** | Timeline profissional | Várias faixas com cabeçalho (cadeado, olho, mudo, ⋯). Trechos coloridos por tipo (vídeo, imagem, áudio, texto), com miniaturas e forma de onda. Régua em timecode. Zoom (+/−, Ctrl+roda), rolagem e "ajustar à tela". |
+| **D6** | Ferramentas da timeline | Feito: dividir (S), aparar arrastando a borda, mover arrastando (inclusive entre faixas), ímã, desfazer e refazer. Falta: seleção múltipla, mover vídeo e seus áudios separados juntos (grupo) e buracos na faixa principal (hoje ela é sempre encostada). |
+| **D7** | Medidor de som | Medidor L/R ao lado da timeline e volume por faixa. |
+| **D8** | Atalhos | Tela de atalhos, dicas em todos os botões e teclas iguais às dos editores comuns (Espaço, J/K/L, S, Delete). |
+
+### R: revisão do que a IA fez
+
+| Código | Etapa | Detalhes |
+| --- | --- | --- |
+| **R1** | Modo revisão | Quando o Claude ou o GPT mudam o projeto, a timeline destaca o que mudou (trecho novo, corte movido, legenda editada) e a prévia pula para cada mudança. |
+| **R2** | Aceitar ou recusar | Aceitar ou desfazer cada mudança da IA separadamente, sem perder os seus ajustes. |
+| **R3** | Prompt v2 e `CLAUDE.md` v2 | Instruções para as IAs usarem faixas, imagens e música; exemplos novos; o `validar` mostra a tabela por faixa. |
+
+### Q: processos de qualidade
+
+| Código | Etapa | Detalhes |
+| --- | --- | --- |
+| **Q1** | Rascunho automático | Salva um rascunho a cada poucos segundos em `.newz-cache/`. Se o editor fechar de repente, oferece recuperar. |
+| **Q2** | Cópias leves para a prévia | Vídeos pesados (4K, 60 fps, longos) ganham uma cópia menor só para a prévia, gerada em segundo plano. O MP4 final sempre usa o original. |
+| **Q3** | Medir desempenho | Tempo para abrir, pular no corte e exportar, guardado a cada entrega para ver se melhorou ou piorou. |
+| **Q4** | Versão executável | `NewzEditor.exe` com instalador (jpackage). Abre `.newz.json` com dois cliques e confere se o ffmpeg está instalado. |
+| **Q5** | Registro de erros | Arquivo de log e mensagem clara quando algo falha; "Copiar relatório" para você me mandar. |
+| **Q6** | Projeto de teste maior | Exemplo com vídeo vertical, várias faixas, imagem por cima e música, usado no autoteste de todas as etapas. |
+
+### Depois do bloco
+
+| Código | Entrega |
+| --- | --- |
+| **2B** | Teste cruzado: uma IA monta, você ajusta uma legenda, a outra IA muda só o 2º corte; comparar prévia × MP4 (já com o formato v2) |
+| **3A** | Linux e macOS: caminhos, ffmpeg e fontes por sistema; mesma pasta de projeto nos três sistemas |
+
+### Ordem sugerida
+
+| Passo | Etapas | Por quê |
+| --- | --- | --- |
+| 1 ✓ | **F1** + **D1** (+ atalhos da **D8**) | Base: formato com faixas e a janela em 4 áreas |
+| 2 ✓ | **D5** + **F3** (+ teclas configuráveis) | Timeline de várias faixas e a prévia que toca todas |
+| 3 | **D2** + **F2** | Importar, miniaturas, imagens e música |
+| 4 | **D6** + **D4** | Ferramentas de edição e painel Detalhes |
+| 5 | **F4** + **Q6** | MP4 com várias faixas, testado no projeto maior |
+| 6 | **R1** + **R2** + **R3** | Revisar o que a IA mudou, o objetivo principal do app |
+| 7 | **D3** + **F5** + **D7** | Acabamento da prévia, timecode e medidor (os atalhos da D8 já entraram no passo 1) |
+| 8 | **Q1** + **Q2** + **Q5** + **Q3** | Segurança e velocidade |
+| 9 | **Q4** | Executável |
+| 10 | **2B**, depois **3A** | Prova final com as duas IAs e nos outros sistemas |
+
+## Decisões tomadas
+
+- **Tempo em milissegundos inteiros** no arquivo. A tela pode mostrar quadros (F5).
+- **Faixa principal magnética**: a ordem da lista é a ordem na timeline, como na v1. Isso continua fácil para as IAs.
+- **Legenda presa ao trecho** (`clipId`), para acompanhar o corte.
+- **Caminhos relativos com `/`**; mídias nunca são alteradas; importar copia para `midia/`.
+- **Chaves do JSON em inglês**, documentação em português.
+- **Design:** 4 áreas como na referência, tema escuro/claro com branco suave, cor de destaque à escolha, sem brilho nem degradê.
+
+## Riscos conhecidos
+
+- O JavaFX só toca bem MP4 com H.264 + AAC; o resto precisa de cópia de prévia (F2/Q2).
+- Várias faixas no JavaFX: medido na F3 com o clipe de teste, a música fica a ~30–70 ms do vídeo (o player aprende a própria demora e compensa). Falta medir em vídeos longos; se piorar, a prévia passa a usar uma mistura gerada pelo ffmpeg.
+- O JavaFX às vezes falha ao abrir um arquivo (ERROR_MEDIA_INVALID), mais quando o mesmo arquivo está aberto em vários players ao mesmo tempo. A prévia abre de novo sozinha (até 3 vezes).
+- Na prévia o volume não passa de 100 % (limite do JavaFX). No arquivo e no MP4 (F4) vale até 200 %.
+- Imagem por cima já toca na prévia, mas importar imagens pela janela só chega na F2.
+- Miniaturas e formas de onda de vídeos longos levam tempo: gerar em segundo plano e guardar em cache (D2/D5).
+- O print interno do JavaFX fica desatualizado depois de uma janela modal. Os autotestes tiram os prints antes delas.
+- O player do JavaFX às vezes pula sozinho para o fim do arquivo perto de um corte. A prévia agora confere o reserva antes do corte e compara o tempo com o relógio depois; o autoteste imita o defeito em toda rodada. Ver se acontece em vídeos reais (mais longos que o clipe de teste).

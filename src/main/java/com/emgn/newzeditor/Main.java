@@ -1,0 +1,108 @@
+package com.emgn.newzeditor;
+
+import com.emgn.newzeditor.io.MediaProbe;
+import com.emgn.newzeditor.io.ProjectFile;
+import com.emgn.newzeditor.model.Problem;
+import com.emgn.newzeditor.model.Project;
+import com.emgn.newzeditor.model.Timeline;
+import com.emgn.newzeditor.ui.EditorApp;
+import javafx.application.Application;
+
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+/**
+ * Sem argumentos: abre o editor.
+ * "validar arquivo.newz.json": confere o projeto no terminal e mostra a timeline.
+ * "autoteste arquivo.newz.json": abre a janela, toca, edita, salva, reabre e grava testes/autoteste-resultado.txt.
+ * Qualquer outro caminho: abre o editor já com esse projeto.
+ */
+public final class Main {
+    public static void main(String[] args) throws Exception {
+        if (args.length >= 1 && (args[0].equals("validar") || args[0].equals("validate"))) {
+            System.exit(validate(args.length > 1 ? Path.of(args[1]) : null));
+        }
+        if (args.length >= 2 && (args[0].equals("exportar") || args[0].equals("export"))) {
+            System.exit(export(Path.of(args[1]), args.length > 2 ? Path.of(args[2]) : null));
+        }
+        if (args.length >= 2 && args[0].equals("autoteste")) {
+            args = new String[] { "--autoteste", args[1], args.length > 2 ? args[2] : "testes" };
+        }
+        Application.launch(EditorApp.class, args);
+    }
+
+    static int validate(Path file) throws Exception {
+        PrintStream out = new PrintStream(System.out, true, StandardCharsets.UTF_8);
+        if (file == null || !Files.isRegularFile(file)) {
+            out.println("Uso: validar caminho\\do\\projeto.newz.json");
+            return 2;
+        }
+        ProjectFile.Loaded loaded = ProjectFile.read(file, MediaProbe.ffprobe());
+        out.println("Projeto: " + file.toAbsolutePath());
+        Project p = loaded.project();
+        if (p != null) out.println(describe(p));
+        if (loaded.problems().isEmpty()) out.println("OK: nenhum problema encontrado.");
+        else loaded.problems().forEach(pr -> out.println(pr));
+        return loaded.hasErrors() ? 1 : 0;
+    }
+
+    static int export(Path file, Path out) throws Exception {
+        PrintStream con = new PrintStream(System.out, true, StandardCharsets.UTF_8);
+        ProjectFile.Loaded loaded = ProjectFile.read(file, MediaProbe.ffprobe());
+        if (loaded.project() == null || loaded.hasErrors()) {
+            loaded.problems().forEach(con::println);
+            return 1;
+        }
+        Path target = out != null ? out : com.emgn.newzeditor.io.Exporter.suggestedOutput(file);
+        con.println("Exportando para " + target.toAbsolutePath());
+        long t0 = System.nanoTime();
+        int[] last = {-1};
+        try {
+            new com.emgn.newzeditor.io.Exporter(loaded.project(), loaded.dir(), com.emgn.newzeditor.io.Exporter.Settings.auto())
+                    .export(target, MediaProbe.ffprobe(), f -> {
+                        int pct = (int) (f * 100);
+                        if (pct / 10 != last[0] / 10) { con.println("  " + pct + "%"); last[0] = pct; }
+                    });
+        } catch (java.io.IOException e) {
+            con.println("ERRO  " + e.getMessage());
+            return 1;
+        }
+        con.printf("Pronto em %.1f s.%n", (System.nanoTime() - t0) / 1e9);
+        return 0;
+    }
+
+    /** Texto com a timeline calculada: usado no terminal e na janela. */
+    public static String describe(Project p) {
+        Timeline tl = new Timeline(p);
+        StringBuilder sb = new StringBuilder();
+        sb.append("Título: ").append(p.title == null ? "(sem título)" : p.title)
+          .append("   Duração da montagem: ").append(fmt(tl.totalMs())).append('\n');
+        if (p.output != null)
+            sb.append("Saída: ").append(p.output.width).append('×').append(p.output.height).append(", ").append(p.output.fps).append(" fps\n");
+        for (Project.Track t : p.tracks) {
+            sb.append(String.format("%nFAIXA %s (%s%s)%s%n", t.id, t.kind.json, t.main ? ", principal" : "",
+                    t.label == null ? "" : " " + t.label));
+            sb.append("  TRECHO MIDIA    no arquivo original          na timeline\n");
+            for (Project.Clip c : t.clips) {
+                long s = tl.clipStartMs(c.id);
+                sb.append(String.format("  %-6s %-5s  %9s → %-9s     %9s → %-9s%n", c.id, c.mediaId,
+                        fmt(c.sourceInMs), fmt(c.sourceOutMs), s < 0 ? "?" : fmt(s), s < 0 ? "?" : fmt(s + c.durationMs())));
+            }
+        }
+        sb.append("\nLEGENDAS           na timeline\n");
+        for (Project.Caption c : p.captions) {
+            long s = tl.captionStartMs(c), e = tl.captionEndMs(c);
+            sb.append(String.format("  %-6s %-5s  %9s → %-9s  \"%s\"%n", c.id, c.clipId,
+                    s < 0 ? "?" : fmt(s), e < 0 ? "?" : fmt(e), c.text));
+        }
+        return sb.toString();
+    }
+
+    /** 4200 → "0:04.200" */
+    public static String fmt(long ms) {
+        long m = ms / 60000, s = (ms / 1000) % 60, r = ms % 1000;
+        return String.format("%d:%02d.%03d", m, s, r);
+    }
+}

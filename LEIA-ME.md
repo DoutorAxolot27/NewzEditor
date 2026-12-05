@@ -1,0 +1,117 @@
+# NewzEditor
+
+Editor de vídeo da EMGN Studio / Gota Studio para **revisar edições feitas pelo Claude ou pelo GPT**. A IA escreve um projeto `.newz.json`; você abre, vê cada corte e legenda na timeline, ajusta e salva.
+
+## Abrir o editor
+
+No PowerShell, dentro desta pasta:
+
+```powershell
+.\gradlew.bat run
+```
+
+Ele abre no **menu inicial**: seus projetos em cartões (com capa e duração), os usados por último primeiro. Um clique abre; a casinha no canto volta para o menu.
+
+- **Novo projeto**: dá um nome e ele cria a pasta em `projetos\<nome>\` com `midia\` dentro.
+- **Arraste um vídeo** para a janela: no menu, vira um projeto novo; dentro de um projeto, entra no fim da timeline. Arrastar um `.newz.json` abre o projeto.
+- **Vídeo de qualquer pasta ou disco**: o editor pergunta *Copiar para o projeto* (recomendado: a pasta fica completa e pode ir para outro PC) ou *Usar de onde está* (não ocupa espaço, mas só funciona neste PC). Dá para marcar "Lembrar minha escolha". O original nunca é alterado.
+- **Abrir outro…** abre um projeto que está em qualquer lugar; ele passa a aparecer no menu. Botão direito num cartão: "Mostrar na pasta" ou "Tirar da lista de recentes".
+
+O editor lembra o tamanho da janela, a aba, o divisor e o tema.
+
+Outros comandos:
+
+```powershell
+.\gradlew.bat run --args="validar exemplos\corte-simples\projeto.newz.json"
+```
+
+```powershell
+.\gradlew.bat run --args="exportar exemplos\corte-simples\projeto.newz.json"
+```
+
+```powershell
+.\gradlew.bat run --args="autoteste exemplos\corte-simples\projeto.newz.json"
+```
+
+```powershell
+.\gradlew.bat test
+```
+
+Precisa de: Java 17 e ffmpeg/ffprobe no PATH (já instalados neste PC).
+
+## Usando
+
+A janela tem 4 áreas, com divisores que lembram o tamanho: **biblioteca** (esquerda), **prévia** (centro), **detalhes** (direita) e **timeline** (embaixo). Ctrl+1 e Ctrl+2 escondem ou mostram a biblioteca e os detalhes.
+
+| Onde | O que faz |
+| --- | --- |
+| Barra de cima | Casinha = menu inicial. Menus **Arquivo**, **Editar** e **Exibir** (cada item mostra a tecla). Disquete = salvar, setas = desfazer e refazer. No meio, o nome do projeto e "salvo" / "não salvo". Copiar = pedido para IA. Meio círculo = tema escuro/claro. Paleta = cor de destaque (Azul EMGN, Verde EMGN, Roxo APSO, Rosa APSO). Teclado = tela de atalhos (F1). |
+| Biblioteca | Mídias do projeto e se o arquivo foi encontrado. **Importar** (Ctrl+I) traz um vídeo de qualquer pasta (MP3/WAV/M4A entram como música). **Música** e **Por cima** põem a mídia escolhida numa faixa extra, a partir do cursor. **Relocalizar** ou **Procurar automaticamente** quando a mídia mudou de pasta. |
+| Prévia | Toca a montagem com áudio, pulando os trechos removidos, junto com as músicas e o vídeo por cima das outras faixas. A legenda aparece por cima de tudo. Botões: início, corte anterior, tocar, próximo corte. |
+| Timeline | Uma linha por faixa: legendas, vídeos (a de cima cobre a de baixo) e áudios, com miniaturas e forma de onda. No cabeçalho de cada faixa: olho (esconder), cadeado (travar), **M** (mudo) e **S** (solo, só na prévia). Botão direito no nome: volume, renomear, nova faixa, apagar faixa. Zoom: **−**, **+**, **Tudo** ou Ctrl+roda do mouse. Clique ou arraste no vazio ou na régua para mover o cursor. **Arraste um trecho** para qualquer lugar: na faixa principal ele entra na posição e o resto encosta; nas outras faixas fica no instante solto. Pode trocar de faixa (vídeo com vídeo, áudio com áudio), sair da principal ou entrar nela. Soltar em cima de outro trecho, na linha das legendas (vídeo) ou abaixo de tudo (áudio) **cria uma faixa nova sozinho**. **Puxe a borda** de um trecho ou legenda para cortar ou esticar (para encostado no vizinho). O arrasto gruda no cursor e nas bordas dos outros itens (segure Alt para não grudar); Ctrl+Z desfaz. Clique num trecho ou legenda para editar. Item com erro fica vermelho. |
+| Detalhes › Trechos | Trechos de todas as faixas. Entrada/saída em ms do original, "Na timeline" (onde começa a música ou o vídeo por cima), volume em %, cortar começo/fim no cursor, dividir no cursor, excluir, mudar a ordem. |
+| Detalhes › Legendas | Trecho, início/fim (ms a partir do início do trecho), texto, nova legenda no cursor. |
+| Detalhes › JSON | O mesmo JSON que a IA escreve. Dá para mexer e **Aplicar JSON**. |
+| Detalhes › Mudanças | Histórico do que mudou, por você ou fora do editor. |
+
+## Teclas de atalho
+
+**F1** mostra todas na tela, e ali dá para **trocar qualquer tecla**: clique na tecla e aperte a nova (Esc cancela). Se outra ação usava essa tecla, ela fica sem. "↺ padrão" volta uma; "Voltar todas ao padrão" volta tudo. Menus e dicas dos botões mostram sempre a tecla atual. As teclas padrão:
+
+| Tecla | Faz |
+| --- | --- |
+| Espaço | Tocar / pausar (L toca, K pausa, J volta 1 s) |
+| ← → | 1 quadro para trás / para frente (com Shift, 1 segundo) |
+| ↑ ↓ | Corte anterior / próximo corte |
+| Home / End | Início / fim da montagem |
+| S | Dividir o trecho no cursor |
+| I / O | Cortar o começo / o fim do trecho no cursor |
+| T | Nova legenda no cursor |
+| Delete | Apagar o trecho ou a legenda que você escolheu |
+| Alt+↑ / Alt+↓ | Mover o trecho para antes / depois |
+| Ctrl+Z / Ctrl+Y | Desfazer / refazer (Ctrl+Shift+Z também refaz) |
+| Ctrl+S, Ctrl+E | Salvar, exportar MP4 |
+| Ctrl+N, Ctrl+O, Ctrl+W | Novo projeto, abrir, fechar (voltar ao início) |
+| Ctrl+I | Importar mídia |
+| F5 | Recarregar do disco |
+| = / − | Aproximar / afastar a timeline (Shift+Z: ver tudo) |
+| M / Shift+S | Mudo / solo na faixa escolhida na timeline |
+
+Com o cursor numa caixa de texto, as teclas sem Ctrl escrevem normalmente; só os atalhos com Ctrl (e F1, F5) funcionam.
+
+| Mais | O que faz |
+| --- | --- |
+| Exportar MP4 (Ctrl+E) | Gera um MP4 igual à prévia, com as legendas no vídeo, em `exportado\`. Mostra o progresso; no fim, "Abrir vídeo" ou "Mostrar na pasta". Exporta o que está na prévia, mesmo sem salvar. |
+| Salvar | Valida antes. Se um corte ou legenda estiver errado, não grava e aponta o item. |
+| Rodapé | "Sem problemas" ou a contagem de erros e avisos. Clique para abrir a lista. |
+| Copiar pedido para IA | Copia regras, mídias com duração e o JSON atual para colar no Claude ou no GPT. |
+
+Nos cortes, a prévia já deixa o próximo trecho carregado e troca sem travar. No MP4, cada corte ganha um fade de som de 10 ms para não estalar.
+
+## Com o Claude (Claude Code nesta pasta)
+
+1. Coloque o vídeo em `projetos\meu-video\midia\`.
+2. Peça no Claude Code: *"no projeto meu-video, tira os primeiros dois segundos e coloca a legenda Olá"*.
+3. Deixe o NewzEditor aberto no projeto: quando o Claude salvar, **ele recarrega sozinho** e a aba **Mudanças** mostra exatamente o que mudou.
+4. Ajuste o que quiser e salve. O `CLAUDE.md` ensina o Claude a seguir o formato e validar antes de entregar.
+
+Com o GPT: use **Copiar pedido para IA**, cole no GPT, troque "MEU PEDIDO" e salve a resposta por cima do `.newz.json`. O editor também recarrega.
+
+## Pastas
+
+| Pasta | Conteúdo |
+| --- | --- |
+| `docs/` | `PLANEJAMENTO.md` (entregas e status) e `FORMATO.md` (formato do projeto) |
+| `formato/` | Esquema JSON e prompt para as IAs |
+| `exemplos/corte-simples/` | Exemplo: clipe de 12 s em dois trechos, legenda logo após o corte |
+| `projetos/` | Seus projetos de vídeo |
+| `src/` | Código do editor |
+| `testes/` | Resultados e prints do autoteste |
+
+### Vídeo com vários áudios
+
+Gravação com 2 ou mais áudios (por exemplo, microfone e som do PC separados): ao importar, o editor pergunta se quer **separar cada áudio numa faixa** da timeline, com a opção "Lembrar minha resposta". Para ele perguntar de novo, use **Editar › Vídeo com vários áudios: perguntar de novo**. O 1º áudio continua junto com o vídeo. Os outros viram arquivos `.m4a` em `midia/`, com o nome da faixa quando a gravação tiver um. O vídeo original não muda. Os áudios separados não andam junto com o vídeo: se mover o vídeo, mova os áudios também.
+
+### Estilos
+
+O botão da paleta, no topo, tem **estilos prontos** (Padrão, Estúdio roxo, Meia-noite, Grafite, Floresta), cada um com versão escura e clara, e a **cor de destaque**. A escolha fica lembrada.

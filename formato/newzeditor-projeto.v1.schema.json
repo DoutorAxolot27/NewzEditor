@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://emgngroup.com/newzeditor/projeto.v1.schema.json",
+  "title": "Projeto NewzEditor v1",
+  "description": "Montagem de vídeo: lista ordenada de trechos de mídias locais e legendas presas aos trechos. Todos os tempos são milissegundos inteiros.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "formatVersion", "timeUnit", "media", "clips", "captions"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "format": { "const": "newzeditor-project" },
+    "formatVersion": { "const": 1 },
+    "timeUnit": { "const": "ms" },
+    "title": { "type": "string" },
+    "createdBy": {
+      "description": "Quem escreveu a última versão: claude, gpt, editor ou humano.",
+      "type": "string"
+    },
+    "notes": { "type": "string" },
+    "media": {
+      "description": "Arquivos de mídia usados. Nunca são alterados pelo editor. Pode ficar vazia num projeto novo.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "path"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "path": {
+            "description": "Caminho com barras '/'. Recomendado: relativo à pasta do projeto (ex.: midia/clipe.mp4). Aceito: caminho completo (ex.: E:/videos/clipe.mp4), que só funciona neste computador.",
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\\\]+$"
+          },
+          "durationMs": {
+            "description": "Duração da mídia (opcional; o editor confere com o ffprobe).",
+            "type": "integer",
+            "minimum": 1
+          },
+          "sizeBytes": {
+            "description": "Tamanho do arquivo (opcional; ajuda a confirmar a mídia ao relocalizar).",
+            "type": "integer",
+            "minimum": 0
+          },
+          "label": { "type": "string" }
+        }
+      }
+    },
+    "clips": {
+      "description": "Trechos na ordem em que aparecem na timeline. A posição na timeline é calculada somando as durações dos trechos anteriores. Pode ficar vazia num projeto novo.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "mediaId", "sourceInMs", "sourceOutMs"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "mediaId": { "$ref": "#/$defs/id" },
+          "sourceInMs": {
+            "description": "Ponto de entrada DENTRO do arquivo original.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "sourceOutMs": {
+            "description": "Ponto de saída DENTRO do arquivo original (exclusivo, maior que sourceInMs).",
+            "type": "integer",
+            "minimum": 1
+          },
+          "label": { "type": "string" }
+        }
+      }
+    },
+    "captions": {
+      "description": "Legendas. O tempo é contado a partir do início do trecho clipId na timeline.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "clipId", "startMs", "endMs", "text"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "clipId": { "$ref": "#/$defs/id" },
+          "startMs": {
+            "description": "Início, em ms depois do começo do trecho na timeline.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "endMs": {
+            "description": "Fim, em ms depois do começo do trecho na timeline (maior que startMs).",
+            "type": "integer",
+            "minimum": 1
+          },
+          "text": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+    }
+  }
+}
