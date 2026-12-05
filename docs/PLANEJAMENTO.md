@@ -46,6 +46,7 @@
 | extra | Vídeo com vários áudios: pergunta (com "lembrar minha resposta") e separa cada áudio numa faixa (arquivos .m4a em midia/, o vídeo não muda) | feito |
 | extra | Estilos prontos (Padrão, Estúdio roxo, Meia-noite, Grafite, Floresta), escuro e claro, no botão da paleta | feito |
 | extra | Aparência no jeito do Clipchamp: barras de ícones dos dois lados, prévia em cima da timeline, controles de tocar na barra da timeline, painéis arredondados, trechos arredondados com contorno branco ao escolher; "Estúdio roxo" vira o estilo padrão | feito |
+| extra | Painel Claude (vê quando o Claude está editando, com histórico); miniaturas na biblioteca; arrasto mais leve (um desenho por quadro); Ctrl+Z também com o cursor numa caixa de texto de uma linha | feito |
 
 ---
 

@@ -1,5 +1,21 @@
 # Resultados dos testes
 
+## 05/12/2026 (madrugada): painel Claude, prévia das mídias, arrasto mais leve e Ctrl+Z
+
+- **O que mudou:**
+  - **Arrasto:** antes, cada movimento do mouse copiava o projeto, recalculava os pontos de ímã, redesenhava a timeline e mudava a barra de status, que reorganiza a janela inteira. Agora a timeline redesenha no máximo uma vez por quadro, os pontos de ímã são calculados uma vez por arrasto e a barra de status só muda quando o texto muda. Ao soltar, vale a posição exata do mouse.
+  - **Ctrl+Z / Ctrl+Y:** funcionam com o cursor numa caixa de uma linha (Entrada, Saída…). No texto da legenda e no JSON continuam desfazendo a digitação.
+  - **Biblioteca:** miniatura com a duração por cima, nome e pasta.
+  - **Painel Claude:** lê `.newz-claude.json` a cada segundo, acende enquanto o Claude edita e guarda o histórico com o que mudou.
+- **Testes automáticos:** 38 de 38 passaram.
+- **Autoteste com a janela:** 3 de 3 passaram, com a fase nova CL:
+  - aviso "editando": o painel acende e abre sozinho;
+  - a mensagem entra no histórico;
+  - aviso "pronto": o painel mostra "terminou";
+  - print `testes/prova-claude.png`.
+- **Não medido:** o tempo do arrasto no seu projeto de 4:45 (o autoteste usa o clipe de 12 s). Teste arrastando os trechos curtos do começo, de preferência com zoom.
+
+
 ## 05/12/2026: aparência no jeito do Clipchamp
 
 - **O que mudou:**

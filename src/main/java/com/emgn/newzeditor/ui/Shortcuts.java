@@ -71,6 +71,8 @@ final class Shortcuts {
     private Item capturing;
     private Runnable onChanged = () -> {};
     private String lastMessage = "";
+    /** Atalhos que, numa caixa de texto grande, ficam com a caixa (desfazer e refazer a digitação). */
+    private final java.util.Set<String> textFirst = new java.util.HashSet<>(java.util.List.of("Desfazer", "Refazer"));
 
     Shortcuts(Preferences prefs) { this.prefs = prefs; }
 
@@ -229,6 +231,8 @@ final class Shortcuts {
             for (KeyCombination c : it.combos) {
                 if (!c.match(e)) continue;
                 if (typing && !(it.whileTyping && safeWhileTyping(c))) return false;
+                // texto grande (legenda, JSON): Ctrl+Z desfaz a digitação; nas caixas de uma linha desfaz o projeto
+                if (focus instanceof javafx.scene.control.TextArea && textFirst.contains(it.label)) return false;
                 if (inList && listKey && !e.isAltDown()) return false; // ↑ ↓ andam na lista
                 if (!it.enabled.getAsBoolean()) return false;
                 it.action.run();

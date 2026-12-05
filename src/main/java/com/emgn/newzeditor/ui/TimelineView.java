@@ -359,7 +359,9 @@ public final class TimelineView extends Pane {
                 baseRows = new ArrayList<>(rows);
                 canvas.setCursor(isMove(grab.kind()) ? Cursor.CLOSED_HAND : Cursor.H_RESIZE);
             }
-            preview(dragOp(e.getX(), e.getY(), e.isAltDown()));
+            // só guarda a posição: o desenho é feito no máximo uma vez por quadro da tela (frame)
+            pendX = e.getX(); pendY = e.getY(); pendAlt = e.isAltDown(); pending = true;
+            frames.start();
             return;
         }
         if (scrubbing) onSeek.accept(xToMs(e.getX()));
@@ -374,8 +376,9 @@ public final class TimelineView extends Pane {
             onSeek.accept(xToMs(g.x()));
             return;
         }
-        ClipEdit.Op op = dragOp;
-        String err = dragError;
+        // a soltura vale pela posição exata do mouse ao soltar
+        ClipEdit.Op op = dragOp(e.getX(), e.getY(), e.isAltDown());
+        String err = ClipEdit.apply(ProjectFile.copy(base), op);
         cancelDrag();
         canvas.setCursor(cursorFor(e.getX(), e.getY()));
         if (op == null) return;
@@ -398,6 +401,10 @@ public final class TimelineView extends Pane {
         dragging = false;
         dragOp = null;
         dragError = null;
+        pending = false;
+        snapCache = null;
+        lastInfo = null;
+        frames.stop();
         if (was) { buildRows(); draw(); }
     }
 
@@ -410,8 +417,22 @@ public final class TimelineView extends Pane {
         timeline = new Timeline(project);
         buildRows();
         draw();
-        onDragInfo.accept(dragError != null ? "Não dá: " + dragError : dragText(op));
+        String info = dragError != null ? "Não dá: " + dragError : dragText(op);
+        // mudar a barra de status reorganiza a janela toda: só quando o texto muda
+        if (!info.equals(lastInfo)) { lastInfo = info; onDragInfo.accept(info); }
     }
+
+    private double pendX, pendY;
+    private boolean pendAlt, pending;
+    private String lastInfo;
+    private List<Long> snapCache;
+    private final javafx.animation.AnimationTimer frames = new javafx.animation.AnimationTimer() {
+        @Override public void handle(long now) {
+            if (!pending || grab == null || base == null) return;
+            pending = false;
+            preview(dragOp(pendX, pendY, pendAlt));
+        }
+    };
 
     private String dragText(ClipEdit.Op op) {
         String id = op.id();
@@ -484,6 +505,7 @@ public final class TimelineView extends Pane {
 
     /** Pontos onde o arrasto gruda: começo, cursor, bordas dos outros trechos e legendas. */
     private List<Long> snapPoints(String except) {
+        if (snapCache != null) return snapCache; // calculado uma vez por arrasto
         List<Long> pts = new ArrayList<>();
         pts.add(0L);
         pts.add(positionMs);
@@ -501,6 +523,7 @@ public final class TimelineView extends Pane {
             long s = tl.captionStartMs(c);
             if (s >= 0) { pts.add(s); pts.add(tl.captionEndMs(c)); }
         }
+        snapCache = pts;
         return pts;
     }
 

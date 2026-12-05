@@ -230,7 +230,40 @@ final class AutoTest {
             check(logged, "a aba Mudanças mostra o que mudou");
             app.changeLog.getItems().stream().limit(6).forEach(s -> line("   | " + s.strip()));
             shot("prova-integracao.png");
-            after(500, this::phaseK);
+            after(500, this::phaseClaude);
+        });
+    }
+
+    // ---------------- Claude: o painel acende quando o Claude avisa que está editando
+
+    private void phaseClaude() {
+        line("");
+        line("CL) PAINEL CLAUDE");
+        Path status = app.file.getParent().resolve(ClaudePanel.STATUS_FILE);
+        try {
+            Files.writeString(status, "{\"estado\": \"editando\", \"mensagem\": \"Cortando o começo do c1\"}", StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            fail("não consegui gravar o aviso do Claude: " + e.getMessage());
+        }
+        after(1600, () -> {
+            check(app.claude.active() && app.tabs.getSelectionModel().getSelectedIndex() == 4,
+                    "aviso \"editando\": o painel Claude acende e abre sozinho");
+            check(app.claude.history().stream().anyMatch(h -> h.contains("Cortando o começo do c1")), "a mensagem entra no histórico");
+            after(400, () -> {
+                shot("prova-claude.png");
+                try {
+                    Files.writeString(status, "{\"estado\": \"pronto\", \"mensagem\": \"c1 agora começa em 0,5 s\"}", StandardCharsets.UTF_8);
+                    Files.setLastModifiedTime(status, java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis() + 1000));
+                } catch (IOException e) {
+                    fail("não consegui gravar o aviso do Claude: " + e.getMessage());
+                }
+                after(1600, () -> {
+                    check(!app.claude.active() && app.claude.history().get(0).contains("terminou"), "aviso \"pronto\": o painel mostra que o Claude terminou");
+                    try { Files.deleteIfExists(status); } catch (IOException ignored) { }
+                    app.tabs.getSelectionModel().select(0);
+                    after(300, this::phaseK);
+                });
+            });
         });
     }
 

@@ -122,3 +122,9 @@ Gravação com 2 ou mais áudios (por exemplo, microfone e som do PC separados):
 ### Estilos
 
 O botão da paleta, no topo, tem **estilos prontos** (Padrão, Estúdio roxo, Meia-noite, Grafite, Floresta), cada um com versão escura e clara, e a **cor de destaque**. A escolha fica lembrada.
+
+### Painel Claude
+
+Ícone **Claude** na barra da direita. Quando o Claude (no Claude Code) começa a editar o projeto aberto, o ícone acende e o painel abre sozinho, com o que ele está fazendo. Quando ele salva, o editor recarrega e o que mudou entra no histórico; no fim aparece "Claude terminou". O aviso vem do arquivo `.newz-claude.json`, que o Claude grava ao lado do projeto.
+
+A biblioteca mostra cada mídia com uma **miniatura** e a duração; música aparece com uma nota musical.

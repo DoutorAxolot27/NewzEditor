@@ -281,3 +281,18 @@
 .button.tocar { -fx-min-width: 36; -fx-min-height: 36; -fx-max-width: 36; -fx-max-height: 36; }
 .barra { -fx-background-color: -fundo; -fx-border-color: transparent; }
 .rodape { -fx-background-color: -fundo; -fx-border-color: transparent; }
+
+/* biblioteca com prévia */
+.miniatura-midia { -fx-background-color: #000000; -fx-background-radius: 6; }
+.miniatura-midia .icone { -fx-fill: #6b6b78; }
+.nome-midia { -fx-font-weight: bold; }
+.erro-midia { -fx-text-fill: -erro; -fx-font-size: 12px; }
+.list-cell:filled:selected .nome-midia, .list-cell:filled:selected .dica { -fx-text-fill: -destaque-texto; }
+
+/* painel Claude */
+.claude-ponto { -fx-fill: -texto-2; }
+.claude-ponto:ativo { -fx-fill: -destaque; -fx-effect: dropshadow(gaussian, -destaque, 10, 0.5, 0, 0); }
+.claude-estado { -fx-font-weight: bold; -fx-font-size: 14px; }
+.claude-mensagem { -fx-text-fill: -texto; }
+.button.trilho-botao:claude .icone { -fx-fill: -destaque; }
+.button.trilho-botao:claude { -fx-background-color: -superficie; -fx-effect: dropshadow(gaussian, -destaque, 8, 0.3, 0, 0); }

@@ -43,3 +43,12 @@ Editor de vídeo da EMGN Studio / Gota Studio para revisar edições feitas pelo
 - Repositório privado: https://github.com/DoutorAxolot27/NewzEditor (ramo `main`).
 - Fora do git (ver `.gitignore`): `projetos/` (só o LEIA-ME entra), `.newz-cache/`, `exportado/`, `.v1.bak` e o que o autoteste gera (prints e `autoteste-trabalho/`).
 - Commit e push só quando o usuário pedir.
+
+## Avisar o editor quando estiver editando (painel Claude)
+
+Ao editar um projeto, grave ao lado dele `projetos/<nome>/.newz-claude.json` (UTF-8, com a ferramenta de escrever arquivo):
+- ao começar: `{"estado": "editando", "mensagem": "<o que vai fazer, curto>"}`;
+- a cada passo importante, a mesma coisa com a mensagem nova;
+- ao terminar (depois do `validar` dar OK): `{"estado": "pronto", "mensagem": "<resumo do que mudou>"}`.
+
+O editor lê esse arquivo uma vez por segundo. Enquanto estiver "editando", o ícone **Claude** da direita acende e o painel abre com a mensagem. Se ficar 15 min sem novidade, aparece como "parou". O arquivo fica em `projetos/`, que não vai para o git.

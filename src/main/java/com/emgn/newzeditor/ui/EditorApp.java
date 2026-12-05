@@ -121,6 +121,8 @@ public final class EditorApp extends Application {
     LayerPlayer layers;
     /** Faixas em solo: só na prévia, não vai para o arquivo. */
     final Set<String> soloTracks = new HashSet<>();
+    /** Painel que mostra quando o Claude está editando este projeto. */
+    final ClaudePanel claude = new ClaudePanel(this::copyAiPrompt);
     final com.emgn.newzeditor.io.MediaCache mediaCache = new com.emgn.newzeditor.io.MediaCache(
             () -> javafx.application.Platform.runLater(this::redrawTimeline));
     final TimelineView timelineView = new TimelineView();
@@ -192,6 +194,15 @@ public final class EditorApp extends Application {
         root.setRight(buildRightRail());
         root.setCenter(hsplit);
         root.setBottom(buildFooter());
+        // Claude: lê o aviso dele uma vez por segundo; enquanto edita, o ícone acende e o painel abre
+        claude.setOnNews(this::setStatus);
+        claude.setOnActive(on -> {
+            if (rightRail.size() > 4) rightRail.get(4).pseudoClassStateChanged(javafx.css.PseudoClass.getPseudoClass("claude"), on);
+            if (on) showDetails(4);
+        });
+        javafx.animation.Timeline claudePoll = new javafx.animation.Timeline(new javafx.animation.KeyFrame(javafx.util.Duration.seconds(1), e -> claude.poll()));
+        claudePoll.setCycleCount(javafx.animation.Animation.INDEFINITE);
+        claudePoll.play();
         home = new HomeView(this);
         shell.getChildren().setAll(root);
         rootNode = shell;
@@ -242,6 +253,7 @@ public final class EditorApp extends Application {
         if (layers != null) layers.pauseAll();
         if (watcher != null) { watcher.close(); watcher = null; }
         file = null;
+        claude.setProject(null);
         project = null;
         dirty = false;
         undo.clear();
@@ -510,6 +522,7 @@ public final class EditorApp extends Application {
         head.setAlignment(Pos.CENTER_LEFT);
         VBox.setVgrow(mediaList, Priority.ALWAYS);
         mediaList.setPlaceholder(hint("Nenhuma mídia. Importe ou arraste um vídeo para a janela."));
+        mediaList.setCellFactory(lv -> new MediaCell());
         HBox tools = new HBox(2,
                 iconButton(Icons.LINK, "Relocalizar: escolher onde o arquivo está agora", this::relocateSelected),
                 iconButton(Icons.SEARCH, "Procurar automaticamente pelo nome", this::autoLocateMissing));
@@ -630,7 +643,7 @@ public final class EditorApp extends Application {
     }
 
     private Node buildRightRail() {
-        String[][] items = {{Icons.LIST, "Trechos"}, {Icons.CAPTIONS, "Legendas"}, {Icons.CODE, "JSON"}, {Icons.HISTORY, "Mudanças"}};
+        String[][] items = {{Icons.LIST, "Trechos"}, {Icons.CAPTIONS, "Legendas"}, {Icons.CODE, "JSON"}, {Icons.HISTORY, "Mudanças"}, {Icons.SPARK, "Claude"}};
         for (int i = 0; i < items.length; i++) {
             int tab = i;
             rightRail.add(railButton(items[i][0], items[i][1], items[i][1] + ": clique de novo para esconder o painel", () -> railTab(tab)));
@@ -705,7 +718,8 @@ public final class EditorApp extends Application {
                 new Tab("Trechos", buildClipPanel()),
                 new Tab("Legendas", buildCaptionPanel()),
                 new Tab("JSON", buildJsonPanel()),
-                new Tab("Mudanças", buildChangePanel()));
+                new Tab("Mudanças", buildChangePanel()),
+                new Tab("Claude", claude.node()));
         tabs.getSelectionModel().select(Math.min(PREFS.getInt("aba", 0), tabs.getTabs().size() - 1));
         tabs.getSelectionModel().selectedIndexProperty().addListener((o, a, b) -> PREFS.putInt("aba", b.intValue()));
         tabs.setMinWidth(300);
@@ -930,6 +944,7 @@ public final class EditorApp extends Application {
         addRecent(f);
         showEditor();
         startWatching();
+        claude.setProject(file);
         setStatus((sameFile ? "Recarregado" : "Aberto") + " às " + LocalTime.now().format(HOUR)
                 + " · mudanças feitas fora do editor aparecem sozinhas");
         log(sameFile ? "Recarregado do disco" : "Aberto: " + f.getFileName(), before == null ? List.of() : ProjectDiff.describe(before, p));
@@ -987,7 +1002,8 @@ public final class EditorApp extends Application {
         redo.clear();
         jsonTouched = false;
         log("Alterado fora do editor", diff);
-        tabs.getSelectionModel().select(3);
+        claude.projectChanged(incoming.createdBy == null || incoming.createdBy.isBlank() ? "outro programa" : incoming.createdBy, diff);
+        tabs.getSelectionModel().select(claude.active() ? 4 : 3);
         refreshAll(parse);
         player.seek(pos);
         setStatus("Recarregado: o arquivo foi alterado fora do editor às " + LocalTime.now().format(HOUR));
@@ -1733,8 +1749,8 @@ public final class EditorApp extends Application {
         keys.add(edit, "Apagar o selecionado", false, ed, this::deleteSelected, "Delete", "Backspace");
         keys.add(edit, "Mover trecho para antes", false, ed, () -> moveClip(-1), "Alt+Up");
         keys.add(edit, "Mover trecho para depois", false, ed, () -> moveClip(1), "Alt+Down");
-        keys.add(edit, "Desfazer", false, ed, this::undo, "Shortcut+Z");
-        keys.add(edit, "Refazer", false, ed, this::redo, "Shortcut+Shift+Z", "Shortcut+Y");
+        keys.add(edit, "Desfazer", true, ed, this::undo, "Shortcut+Z");
+        keys.add(edit, "Refazer", true, ed, this::redo, "Shortcut+Shift+Z", "Shortcut+Y");
         keys.add(edit, "Importar mídia", true, ed, this::addMedia, "Shortcut+I");
 
         keys.add(tl, "Aproximar (zoom +)", false, ed, () -> timelineView.zoom(1.5), "Equals", "Add");
@@ -1763,7 +1779,7 @@ public final class EditorApp extends Application {
 
     // ---------------------------------------------------------------- faixas
 
-    void redrawTimeline() { timelineView.redraw(); }
+    void redrawTimeline() { timelineView.redraw(); mediaList.refresh(); }
 
     /** Volume de um trecho da faixa principal na prévia (mudo e solo zeram; a prévia não passa de 100 %). */
     double mainVolume(Project.Clip c) {
@@ -2135,5 +2151,75 @@ public final class EditorApp extends Application {
     @Override
     public void stop() {
         shutdown();
+    }
+
+    // ---------------------------------------------------------------- prévia das mídias na biblioteca
+
+    private final java.util.Map<Path, javafx.scene.image.Image> mediaThumbs = new java.util.HashMap<>();
+
+    /** Mídia na biblioteca: miniatura (com a duração por cima), nome e pasta. Áudio mostra uma nota musical. */
+    private final class MediaCell extends ListCell<String> {
+        @Override protected void updateItem(String item, boolean empty) {
+            super.updateItem(item, empty);
+            setText(null);
+            int i = getIndex();
+            if (empty || project == null || i < 0 || i >= project.media.size()) { setGraphic(null); return; }
+            Project.Media m = project.media.get(i);
+            Path f = MediaPaths.portabilityIssue(m.path) == null ? MediaPaths.resolve(file.getParent(), m.path) : null;
+            boolean ok = f != null && Files.isRegularFile(f);
+
+            StackPane thumb = new StackPane();
+            thumb.getStyleClass().add("miniatura-midia");
+            thumb.setMinSize(96, 54);
+            thumb.setPrefSize(96, 54);
+            thumb.setMaxSize(96, 54);
+            javafx.scene.image.Image img = ok ? thumbFor(m, f) : null;
+            if (img != null) {
+                javafx.scene.image.ImageView iv = new javafx.scene.image.ImageView(img);
+                iv.setPreserveRatio(true);
+                iv.setFitWidth(96);
+                iv.setFitHeight(54);
+                javafx.scene.shape.Rectangle clip = new javafx.scene.shape.Rectangle(96, 54);
+                clip.setArcWidth(10);
+                clip.setArcHeight(10);
+                thumb.setClip(clip);
+                thumb.getChildren().add(iv);
+            } else {
+                thumb.getChildren().add(Icons.icon(!ok ? Icons.WARN : isAudioOnly(m.path) ? Icons.MUSIC : Icons.MOVIE));
+            }
+            if (m.durationMs != null && !MediaPaths.isImage(m.path)) {
+                Label d = new Label(Main.fmt(m.durationMs).replaceFirst("[.][0-9]+$", ""));
+                d.getStyleClass().add("duracao");
+                StackPane.setAlignment(d, Pos.BOTTOM_RIGHT);
+                StackPane.setMargin(d, new Insets(0, 4, 4, 0));
+                thumb.getChildren().add(d);
+            }
+            String name = m.path.replaceFirst("^.*/", "");
+            Label title = new Label(name);
+            title.getStyleClass().add("nome-midia");
+            Label where = new Label(ok ? m.path.substring(0, Math.max(0, m.path.length() - name.length())) : "não encontrada · " + m.path);
+            where.getStyleClass().add(ok ? "dica" : "erro-midia");
+            VBox text = new VBox(2, title, where);
+            text.setAlignment(Pos.CENTER_LEFT);
+            text.setMinWidth(0);
+            HBox row = new HBox(10, thumb, text);
+            row.setAlignment(Pos.CENTER_LEFT);
+            setGraphic(row);
+            setTooltip(new Tooltip(m.path + (m.durationMs != null ? "\n" + Main.fmt(m.durationMs) : "")));
+        }
+    }
+
+    /** Imagem: o próprio arquivo. Vídeo: uma miniatura de perto do começo (do cache da timeline). Áudio: nada. */
+    private javafx.scene.image.Image thumbFor(Project.Media m, Path f) {
+        Path src;
+        if (MediaPaths.isImage(m.path)) src = f;
+        else if (isAudioOnly(m.path)) return null;
+        else {
+            long dur = m.durationMs != null ? m.durationMs : 0;
+            com.emgn.newzeditor.io.MediaCache.Thumbs t = mediaCache.thumbs(file.getParent().resolve(".newz-cache"), f, dur);
+            if (t == null || t.frames().isEmpty()) return null; // fica pronto daqui a pouco (a lista se atualiza)
+            src = t.frames().get(Math.min(t.frames().size() - 1, t.frames().size() / 10));
+        }
+        return mediaThumbs.computeIfAbsent(src, p -> new javafx.scene.image.Image(p.toUri().toString(), 0, 108, true, true, false));
     }
 }
