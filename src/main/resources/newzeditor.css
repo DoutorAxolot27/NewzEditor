@@ -296,3 +296,8 @@
 .claude-mensagem { -fx-text-fill: -texto; }
 .button.trilho-botao:claude .icone { -fx-fill: -destaque; }
 .button.trilho-botao:claude { -fx-background-color: -superficie; -fx-effect: dropshadow(gaussian, -destaque, 8, 0.3, 0, 0); }
+
+/* Configurações */
+.titulo-grupo { -fx-font-weight: bold; -fx-font-size: 13px; -fx-text-fill: -texto; }
+.grupo-config { -fx-padding: 0 0 8 0; -fx-border-color: transparent transparent -borda transparent; -fx-border-width: 0 0 1 0; }
+.rolagem-config, .rolagem-config > .viewport { -fx-background-color: transparent; -fx-background: transparent; }

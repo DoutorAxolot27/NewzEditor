@@ -47,6 +47,8 @@
 | extra | Estilos prontos (Padrão, Estúdio roxo, Meia-noite, Grafite, Floresta), escuro e claro, no botão da paleta | feito |
 | extra | Aparência no jeito do Clipchamp: barras de ícones dos dois lados, prévia em cima da timeline, controles de tocar na barra da timeline, painéis arredondados, trechos arredondados com contorno branco ao escolher; "Estúdio roxo" vira o estilo padrão | feito |
 | extra | Painel Claude (vê quando o Claude está editando, com histórico); miniaturas na biblioteca; arrasto mais leve (um desenho por quadro); Ctrl+Z também com o cursor numa caixa de texto de uma linha | feito |
+| extra | Agulha e arrasto acompanham o mouse (sem recortes no desenho; busca no vídeo no máximo a cada 60 ms); dividir corta todas as faixas no cursor (Alt+S só o escolhido) | feito |
+| extra | Idiomas (português, inglês, espanhol) e aba Configurações (idioma, aparência, perguntas lembradas, atalhos, pasta) | feito |
 
 ---
 

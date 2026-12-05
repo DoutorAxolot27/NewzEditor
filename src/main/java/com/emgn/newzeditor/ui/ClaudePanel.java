@@ -1,5 +1,9 @@
 package com.emgn.newzeditor.ui;
 
+import static com.emgn.newzeditor.Idioma.k;
+import static com.emgn.newzeditor.Idioma.n;
+import static com.emgn.newzeditor.Idioma.t;
+
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import javafx.collections.FXCollections;
@@ -39,7 +43,7 @@ final class ClaudePanel {
     private static final DateTimeFormatter HOUR = DateTimeFormatter.ofPattern("HH:mm:ss");
 
     private final Circle dot = new Circle(6);
-    private final Label state = new Label("Claude não está editando agora");
+    private final Label state = new Label(t("Claude não está editando agora"));
     private final Label message = new Label("");
     private final Label when = new Label("");
     private final ObservableList<String> history = FXCollections.observableArrayList();
@@ -63,21 +67,19 @@ final class ClaudePanel {
         head.setAlignment(Pos.CENTER_LEFT);
 
         ListView<String> list = new ListView<>(history);
-        list.setPlaceholder(new Label("Nada ainda"));
+        list.setPlaceholder(new Label(t("Nada ainda")));
         VBox.setVgrow(list, Priority.ALWAYS);
 
-        Label how = new Label("Como usar: no Claude Code, nesta pasta, peça por exemplo \"corta o começo do projeto guloso\". "
-                + "Quando eu começar a editar, a bolinha fica roxa e aparece aqui o que estou fazendo. "
-                + "Quando eu salvar, o editor recarrega sozinho e o que mudou entra no histórico.");
+        Label how = new Label(t("Como usar: no Claude Code, nesta pasta, peça por exemplo \"corta o começo do projeto guloso\". Quando eu começar a editar, a bolinha fica roxa e aparece aqui o que estou fazendo. Quando eu salvar, o editor recarrega sozinho e o que mudou entra no histórico."));
         how.setWrapText(true);
         how.getStyleClass().add("dica");
-        Button copy = new Button("Copiar pedido para outra IA (GPT)");
+        Button copy = new Button(t("Copiar pedido para outra IA (GPT)"));
         copy.getStyleClass().add("secundario");
         copy.setOnAction(e -> copyPrompt.run());
 
-        Label title = new Label("CLAUDE");
+        Label title = new Label(t("CLAUDE"));
         title.getStyleClass().add("titulo-secao");
-        Label histTitle = new Label("HISTÓRICO");
+        Label histTitle = new Label(t("HISTÓRICO"));
         histTitle.getStyleClass().add("titulo-secao");
         root = new VBox(10, title, head, message, when, histTitle, list, how, copy);
         root.setPadding(new Insets(12));
@@ -127,8 +129,8 @@ final class ClaudePanel {
             String key = st + "|" + msg;
             if (record && !key.equals(lastKey)) {
                 String hour = LocalTime.ofInstant(lastUpdate, ZoneId.systemDefault()).format(HOUR);
-                history.add(0, hour + "  " + (nowActive ? "Claude: " : "Claude terminou: ") + msg);
-                onNews.accept(nowActive ? "Claude está editando: " + msg : "Claude terminou: " + msg);
+                history.add(0, hour + "  " + t(nowActive ? "Claude: {0}" : "Claude terminou: {0}", msg));
+                onNews.accept(t(nowActive ? "Claude está editando: {0}" : "Claude terminou: {0}", msg));
             }
             lastKey = key;
             if (nowActive != active) { active = nowActive; onActive.accept(active); }
@@ -151,16 +153,16 @@ final class ClaudePanel {
     /** O arquivo do projeto mudou por fora: entra no histórico (com o que mudou). */
     void projectChanged(String who, List<String> diff) {
         String hour = LocalTime.now().format(HOUR);
-        history.add(0, hour + "  Projeto salvo por " + who + (diff.isEmpty() ? "" : ":"));
+        history.add(0, hour + "  " + t("Projeto salvo por {0}", who) + (diff.isEmpty() ? "" : ":"));
         for (int i = 0; i < diff.size(); i++) history.add(1 + i, "      • " + diff.get(i));
     }
 
     private void show() {
         dot.pseudoClassStateChanged(javafx.css.PseudoClass.getPseudoClass("ativo"), active);
-        if (active) state.setText("Claude está editando este projeto");
-        else if (lastUpdate != null && lastKey.startsWith("editando")) state.setText("Claude parou sem dizer que terminou");
-        else if (lastUpdate != null) state.setText("Claude terminou");
-        else state.setText("Claude não está editando agora");
+        if (active) state.setText(t("Claude está editando este projeto"));
+        else if (lastUpdate != null && lastKey.startsWith("editando")) state.setText(t("Claude parou sem dizer que terminou"));
+        else if (lastUpdate != null) state.setText(t("Claude terminou"));
+        else state.setText(t("Claude não está editando agora"));
         if (lastUpdate == null) { when.setText(""); return; }
         long min = Duration.between(lastUpdate, Instant.now()).toMinutes();
         when.setText(min < 1 ? "agora há pouco" : min < 60 ? "há " + min + " min" : "às " + LocalTime.ofInstant(lastUpdate, ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm")));

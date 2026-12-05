@@ -66,7 +66,8 @@ final class AutoTest {
         line("Projeto original: " + source);
         line("Cópia de trabalho: " + work);
         app.open(work.resolve(source.getFileName()));
-        after(1500, this::phaseA);
+        // outro idioma ("--idioma=en"): só confere a tradução e tira os prints (as outras fases conferem textos em português)
+        after(1500, com.emgn.newzeditor.Idioma.code().equals("pt") ? this::phaseA : this::phaseIdioma);
     }
 
     // ---------------- A: reprodução
@@ -551,14 +552,28 @@ final class AutoTest {
 
     private void phaseF3() {
         TimelineView tv = app.timelineView;
-        // travar a faixa principal: S não divide
+        // S divide todas as faixas debaixo do cursor (vídeo e música); faixa travada fica inteira
         int clips = app.project.clips.size();
+        int all = app.project.allClips().size();
         app.toggleTrack("v1", "travada");
         app.player.seek(2000);
         tv.requestFocus();
         press(KeyCode.S);
-        check(app.project.clips.size() == clips, "faixa principal travada: S não divide");
+        int cut = app.project.allClips().size() - all;
+        check(app.project.clips.size() == clips && cut >= 1,
+                "faixa principal travada: S não divide ela, mas divide as outras debaixo do cursor (" + cut + ")");
+        press(KeyCode.Z, "ctrl");
+        check(app.project.allClips().size() == all, "Ctrl+Z junta de novo");
         app.toggleTrack("v1", "travada");
+        int extrasUnder = 0;
+        for (Project.Track t : app.project.extraTracks())
+            for (Project.Clip c : t.clips)
+                if (c.timelineStartMs != null && c.timelineStartMs < 2000 && c.timelineStartMs + c.durationMs() > 2000) extrasUnder++;
+        press(KeyCode.S);
+        check(app.project.clips.size() == clips + 1 && app.project.allClips().size() == all + 1 + extrasUnder,
+                "S corta o vídeo e também a música / vídeo por cima no cursor (" + (1 + extrasUnder) + " trechos)");
+        press(KeyCode.Z, "ctrl");
+        check(app.project.allClips().size() == all, "um Ctrl+Z desfaz o corte em todas as faixas");
 
         // zoom
         tv.fit();
@@ -605,6 +620,23 @@ final class AutoTest {
         Project.Clip mc = app.project.clip(musicClip);
         long ms0 = mc.timelineStartMs, dur = mc.durationMs();
         double y = tv.yOf("a1");
+
+        // velocidade: cada quadro do arrasto (e o layout da janela depois dele) tem que caber folgado em 16 ms
+        double[] v1 = tv.benchDragForTest(tv.xOf(tl.clipStartMs(0) + 300), tv.xOf(tl.clipStartMs(0) + 300) + 400, tv.yOf("v1"), 120);
+        double[] a1 = tv.benchDragForTest(tv.xOf(ms0 + dur / 2), tv.xOf(ms0 + dur / 2) + 400, y, 120);
+        line(String.format(java.util.Locale.ROOT, "   medida do arrasto (ms por quadro: regra+desenho / layout da janela / pintura): V1 %.2f / %.2f / %.2f · A1 %.2f / %.2f / %.2f",
+                v1[0], v1[1], v1[2], a1[0], a1[1], a1[2]) + String.format(java.util.Locale.ROOT, " (tirado o custo do print: %.2f)", v1[3]));
+        check(v1[0] + v1[1] + v1[2] < 10 && a1[0] + a1[1] + a1[2] < 10, "arrasto leve (menos de 10 ms por quadro, a tela tem 16 ms)");
+        check(ProjectFile.toJson(app.project).equals(start), "medir o arrasto não mudou o projeto");
+
+        // agulha arrastada na régua com mouse rápido (8 eventos por quadro)
+        double sx0 = tv.xOf(200), sx1 = tv.xOf(tl.mainTotalMs() - 500);
+        double[] sc = tv.benchScrubForTest(sx0, sx1, 60);
+        line(String.format(java.util.Locale.ROOT, "   medida da agulha: %.2f ms por quadro (8 eventos do mouse)", sc[0]));
+        check(sc[0] < 10, "arrastar a agulha é leve (menos de 10 ms por quadro)");
+        check(Math.abs(tv.xOf((long) sc[1]) - sx1) < 2, "ao soltar, a agulha fica onde o mouse soltou (" + Main.fmt((long) sc[1]) + ")");
+        app.player.seek(0);
+
         tv.dragForTest(tv.xOf(ms0 + dur / 2), y, tv.xOf(ms0 + dur / 2 + 1000), y, true);
         check(app.project.clip(musicClip).timelineStartMs == ms0 + 1000,
                 "arrastar a música 1 s para a direita: começa em " + Main.fmt(app.project.clip(musicClip).timelineStartMs));
@@ -923,6 +955,45 @@ final class AutoTest {
         });
     }
 
+    // ---------------- I: janela em outro idioma
+
+    private void phaseIdioma() {
+        String code = com.emgn.newzeditor.Idioma.code();
+        line("");
+        line("I) IDIOMA: " + code);
+        java.util.Set<String> texts = new java.util.HashSet<>();
+        collectTexts(app.stage.getScene().getRoot(), texts);
+        String clips = com.emgn.newzeditor.Idioma.t("Trechos");
+        check(!clips.equals("Trechos"), "o idioma tem tradução (Trechos → " + clips + ")");
+        check(texts.contains(clips), "a janela mostra \"" + clips + "\" (barra da direita)");
+        check(!texts.contains("Trechos") && !texts.contains("Legendas"), "não sobrou \"Trechos\" nem \"Legendas\" em português na janela");
+        shot("idioma-" + code + "-janela.png");
+        app.showSettings();
+        after(600, () -> {
+            check(app.tabs.getSelectionModel().getSelectedIndex() == EditorApp.SETTINGS_TAB, "o ícone de configurações abre a aba Configurações");
+            check(app.settings.language.getValue() != null, "a caixa de idioma mostra o idioma escolhido");
+            shot("idioma-" + code + "-configuracoes.png");
+            // "Reabrir agora": o comando montado abre o editor? Roda o mesmo comando com "validar" (sem janela)
+            List<String> cmd = SettingsPanel.javaCommand(List.of("validar", work.resolve(source.getFileName()).toString()));
+            String all = String.join(" ", cmd);
+            check(all.contains("javafx"), "o comando de reabrir leva o JavaFX junto");
+            try {
+                Process pr = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+                String out = new String(pr.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+                boolean done = pr.waitFor(60, java.util.concurrent.TimeUnit.SECONDS);
+                check(done && pr.exitValue() == 0 && out.contains("OK"), "o comando de reabrir roda o editor (validar saiu " + (done ? pr.exitValue() : "sem terminar") + ")");
+            } catch (Exception e) {
+                fail("o comando de reabrir não rodou: " + e.getMessage());
+            }
+            after(800, () -> finish(null));
+        });
+    }
+
+    private static void collectTexts(javafx.scene.Node n, java.util.Set<String> out) {
+        if (n instanceof javafx.scene.control.Labeled l && l.getText() != null) out.add(l.getText());
+        if (n instanceof javafx.scene.Parent p) for (javafx.scene.Node c : p.getChildrenUnmodifiable()) collectTexts(c, out);
+    }
+
     // ---------------- utilidades
 
     private void finish(String fatal) {
@@ -930,7 +1001,7 @@ final class AutoTest {
         line("");
         line(failures == 0 ? "RESULTADO: PASSOU" : "RESULTADO: FALHOU (" + failures + " item(ns))");
         try {
-            Files.writeString(outDir.resolve("autoteste-resultado.txt"), String.join(System.lineSeparator(), report) + System.lineSeparator(), StandardCharsets.UTF_8);
+            Files.writeString(outDir.resolve(com.emgn.newzeditor.Idioma.code().equals("pt") ? "autoteste-resultado.txt" : "autoteste-resultado-" + com.emgn.newzeditor.Idioma.code() + ".txt"), String.join(System.lineSeparator(), report) + System.lineSeparator(), StandardCharsets.UTF_8);
         } catch (IOException ignored) { }
         java.io.PrintStream out = new java.io.PrintStream(System.out, true, StandardCharsets.UTF_8);
         report.forEach(out::println);

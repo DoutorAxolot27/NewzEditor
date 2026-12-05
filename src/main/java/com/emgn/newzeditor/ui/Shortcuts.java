@@ -32,6 +32,8 @@ import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.prefs.Preferences;
 
+import static com.emgn.newzeditor.Idioma.t;
+
 /**
  * Todas as teclas de atalho num lugar só: a mesma lista faz o teclado funcionar,
  * mostra a tecla nos menus e nas dicas dos botões e monta a tela de atalhos (F1),
@@ -112,8 +114,8 @@ final class Shortcuts {
         }
         apply(it, names);
         store(it);
-        lastMessage = it.label + ": " + (it.keys().isEmpty() ? "sem tecla" : it.keys())
-                + (taken.isEmpty() ? "" : " (tirei essa tecla de: " + String.join(", ", taken) + ")");
+        lastMessage = t(it.label) + ": " + (it.keys().isEmpty() ? t("sem tecla") : it.keys())
+                + (taken.isEmpty() ? "" : t(" (tirei essa tecla de: {0})", String.join(", ", taken.stream().map(x -> t(x)).toList())));
         onChanged.run();
         return lastMessage;
     }
@@ -122,7 +124,7 @@ final class Shortcuts {
 
     void resetAll() {
         for (Item it : items) { apply(it, it.defaults); store(it); }
-        lastMessage = "Todas as teclas voltaram ao padrão";
+        lastMessage = t("Todas as teclas voltaram ao padrão");
         onChanged.run();
     }
 
@@ -133,7 +135,7 @@ final class Shortcuts {
         }
         List<String> shown = new ArrayList<>();
         for (KeyCombination c : it.combos) shown.add(display(c));
-        it.keys.set(String.join(" ou ", shown));
+        it.keys.set(String.join(t(" ou "), shown));
     }
 
     private void store(Item it) {
@@ -167,7 +169,7 @@ final class Shortcuts {
         if (k.getAlt() == KeyCombination.ModifierValue.DOWN) sb.append("Alt+");
         if (k.getMeta() == KeyCombination.ModifierValue.DOWN) sb.append("Win+");
         sb.append(switch (k.getCode()) {
-            case SPACE -> "Espaço";
+            case SPACE -> t("Espaço");
             case LEFT -> "←";
             case RIGHT -> "→";
             case UP -> "↑";
@@ -218,7 +220,7 @@ final class Shortcuts {
             if (isModifier(e.getCode())) return true;
             Item it = capturing;
             capturing = null;
-            if (e.getCode() == KeyCode.ESCAPE) { lastMessage = "Troca cancelada"; onChanged.run(); return true; }
+            if (e.getCode() == KeyCode.ESCAPE) { lastMessage = t("Troca cancelada"); onChanged.run(); return true; }
             setKeys(it, List.of(fromEvent(e).getName()));
             return true;
         }
@@ -248,7 +250,7 @@ final class Shortcuts {
     /** Item de menu com o nome à esquerda e a tecla à direita (acompanha a troca de tecla). */
     CustomMenuItem menuItem(String label) {
         Item it = find(label);
-        CustomMenuItem mi = menuItem(it.label, "", it.action);
+        CustomMenuItem mi = menuItem(t(it.label), "", it.action);
         ((Label) ((HBox) mi.getContent()).getChildren().get(2)).textProperty().bind(it.keys);
         mi.setOnMenuValidation(e -> mi.setDisable(!it.enabled.getAsBoolean()));
         return mi;
@@ -319,43 +321,43 @@ final class Shortcuts {
             grid.setVgap(6);
             int row = 0;
             for (Item it : g.getValue()) {
-                Button key = new Button(it == capturing ? "aperte a tecla…" : it.keys().isEmpty() ? "sem tecla" : it.keys());
+                Button key = new Button(it == capturing ? t("aperte a tecla…") : it.keys().isEmpty() ? t("sem tecla") : it.keys());
                 key.getStyleClass().add("tecla");
                 if (it == capturing) key.getStyleClass().add("tecla-esperando");
                 if (it.keys().isEmpty() && it != capturing) key.getStyleClass().add("tecla-vazia");
                 key.setFocusTraversable(false);
-                key.setTooltip(new Tooltip("Clique e aperte a nova tecla (Esc cancela)"));
+                key.setTooltip(new Tooltip(t("Clique e aperte a nova tecla (Esc cancela)")));
                 key.setOnAction(e -> startCapture(it));
-                Label name = new Label(it.label);
+                Label name = new Label(t(it.label));
                 HBox extra = new HBox(2);
                 if (it.customized()) {
-                    Button undo = smallButton("↺ padrão", "Voltar ao padrão: " + defaultsText(it), () -> reset(it));
+                    Button undo = smallButton(t("↺ padrão"), t("Voltar ao padrão: {0}", defaultsText(it)), () -> reset(it));
                     undo.setStyle("-fx-opacity: 1;");
                     extra.getChildren().add(undo);
                 }
-                if (!it.combos.isEmpty()) extra.getChildren().add(smallButton("✕", "Ficar sem tecla", () -> setKeys(it, List.of())));
+                if (!it.combos.isEmpty()) extra.getChildren().add(smallButton("✕", t("Ficar sem tecla"), () -> setKeys(it, List.of())));
                 grid.addRow(row++, key, name, extra);
             }
-            Label title = new Label(g.getKey().toUpperCase(java.util.Locale.ROOT));
+            Label title = new Label(t(g.getKey()).toUpperCase(java.util.Locale.ROOT));
             title.getStyleClass().add("titulo-secao");
             VBox col = new VBox(10, title, grid);
             col.setMinWidth(300);
             cols.getChildren().add(col);
         }
-        Label head = new Label("Atalhos do teclado");
+        Label head = new Label(t("Atalhos do teclado"));
         head.getStyleClass().add("titulo-inicio");
-        Label how = new Label("Clique numa tecla e aperte a nova para trocar. Se outra ação usava essa tecla, ela fica sem.");
+        Label how = new Label(t("Clique numa tecla e aperte a nova para trocar. Se outra ação usava essa tecla, ela fica sem."));
         how.getStyleClass().add("dica");
         VBox top = new VBox(4, head, how);
         Label msg = new Label(lastMessage);
         msg.getStyleClass().add("dica");
-        Button resetAll = new Button("Voltar todas ao padrão");
+        Button resetAll = new Button(t("Voltar todas ao padrão"));
         resetAll.setFocusTraversable(false);
         resetAll.setOnAction(e -> resetAll());
         resetAll.setDisable(items.stream().noneMatch(Item::customized));
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        Label foot = new Label("Esc ou F1 fecham. Com o cursor numa caixa de texto, só os atalhos com Ctrl funcionam.");
+        Label foot = new Label(t("Esc ou F1 fecham. Com o cursor numa caixa de texto, só os atalhos com Ctrl funcionam."));
         foot.getStyleClass().add("dica");
         HBox bottom = new HBox(10, foot, spacer, msg, resetAll);
         bottom.setAlignment(Pos.CENTER_LEFT);
@@ -363,10 +365,10 @@ final class Shortcuts {
     }
 
     private static String defaultsText(Item it) {
-        if (it.defaults.isEmpty()) return "sem tecla";
+        if (it.defaults.isEmpty()) return t("sem tecla");
         List<String> out = new ArrayList<>();
         for (String d : it.defaults) out.add(display(KeyCombination.valueOf(d)));
-        return String.join(" ou ", out);
+        return String.join(t(" ou "), out);
     }
 
     private static Button smallButton(String text, String tip, Runnable r) {

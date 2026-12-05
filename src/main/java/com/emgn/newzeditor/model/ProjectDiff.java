@@ -1,5 +1,7 @@
 package com.emgn.newzeditor.model;
 
+import static com.emgn.newzeditor.Idioma.t;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -10,66 +12,66 @@ public final class ProjectDiff {
 
     public static List<String> describe(Project before, Project after) {
         List<String> out = new ArrayList<>();
-        if (before == null) { out.add("Projeto aberto."); return out; }
+        if (before == null) { out.add(t("Projeto aberto.")); return out; }
 
         for (Project.Media a : after.media) {
             Project.Media b = before.media(a.id);
-            if (b == null) out.add("Mídia " + a.id + " adicionada: " + a.path);
-            else if (!Objects.equals(a.path, b.path)) out.add("Mídia " + a.id + ": caminho " + b.path + " → " + a.path);
+            if (b == null) out.add(t("Mídia {0} adicionada: {1}", a.id, a.path));
+            else if (!Objects.equals(a.path, b.path)) out.add(t("Mídia {0}: caminho {1} → {2}", a.id, b.path, a.path));
         }
         for (Project.Media b : before.media)
-            if (after.media(b.id) == null) out.add("Mídia " + b.id + " removida");
+            if (after.media(b.id) == null) out.add(t("Mídia {0} removida", b.id));
 
         for (Project.Track a : after.tracks) {
             Project.Track b = before.track(a.id);
-            if (b == null) { out.add("Faixa " + a.id + " (" + a.kind.json + ") adicionada"); continue; }
-            field(out, "Faixa " + a.id, "mudo", b.muted, a.muted);
-            field(out, "Faixa " + a.id, "escondida", b.hidden, a.hidden);
-            field(out, "Faixa " + a.id, "volume", b.volume, a.volume);
-            field(out, "Faixa " + a.id, "nome", b.label, a.label);
+            if (b == null) { out.add(t("Faixa {0} ({1}) adicionada", a.id, a.kind.json)); continue; }
+            field(out, t("Faixa {0}", a.id), t("mudo"), b.muted, a.muted);
+            field(out, t("Faixa {0}", a.id), t("escondida"), b.hidden, a.hidden);
+            field(out, t("Faixa {0}", a.id), t("volume"), b.volume, a.volume);
+            field(out, t("Faixa {0}", a.id), t("nome"), b.label, a.label);
         }
         for (Project.Track b : before.tracks)
-            if (after.track(b.id) == null) out.add("Faixa " + b.id + " removida");
+            if (after.track(b.id) == null) out.add(t("Faixa {0} removida", b.id));
 
         for (Project.Clip a : after.allClips()) {
             Project.Clip b = before.clip(a.id);
-            String where = a.timelineStartMs == null ? "" : " na faixa " + after.trackOf(a).id + " em " + a.timelineStartMs + " ms";
-            if (b == null) { out.add("Trecho " + a.id + " adicionado: " + a.mediaId + " " + a.sourceInMs + " → " + a.sourceOutMs + " ms" + where); continue; }
+            String where = a.timelineStartMs == null ? "" : " " + t("na faixa {0} em {1} ms", after.trackOf(a).id, a.timelineStartMs);
+            if (b == null) { out.add(t("Trecho {0} adicionado: {1} {2} → {3} ms", a.id, a.mediaId, a.sourceInMs, a.sourceOutMs) + where); continue; }
             Project.Track tb = before.trackOf(b), ta = after.trackOf(a);
-            field(out, "Trecho " + a.id, "faixa", tb == null ? null : tb.id, ta == null ? null : ta.id);
-            field(out, "Trecho " + a.id, "mídia", b.mediaId, a.mediaId);
-            field(out, "Trecho " + a.id, "entrada", b.sourceInMs, a.sourceInMs);
-            field(out, "Trecho " + a.id, "saída", b.sourceOutMs, a.sourceOutMs);
-            field(out, "Trecho " + a.id, "posição", b.timelineStartMs, a.timelineStartMs);
-            field(out, "Trecho " + a.id, "volume", b.volume, a.volume);
-            field(out, "Trecho " + a.id, "nome", b.label, a.label);
+            field(out, t("Trecho {0}", a.id), t("faixa"), tb == null ? null : tb.id, ta == null ? null : ta.id);
+            field(out, t("Trecho {0}", a.id), t("mídia"), b.mediaId, a.mediaId);
+            field(out, t("Trecho {0}", a.id), t("entrada"), b.sourceInMs, a.sourceInMs);
+            field(out, t("Trecho {0}", a.id), t("saída"), b.sourceOutMs, a.sourceOutMs);
+            field(out, t("Trecho {0}", a.id), t("posição"), b.timelineStartMs, a.timelineStartMs);
+            field(out, t("Trecho {0}", a.id), t("volume"), b.volume, a.volume);
+            field(out, t("Trecho {0}", a.id), t("nome"), b.label, a.label);
         }
         for (Project.Clip b : before.allClips())
-            if (after.clip(b.id) == null) out.add("Trecho " + b.id + " removido");
+            if (after.clip(b.id) == null) out.add(t("Trecho {0} removido", b.id));
         List<String> orderBefore = before.clips.stream().map(c -> c.id).filter(id -> after.clip(id) != null).toList();
         List<String> orderAfter = after.clips.stream().map(c -> c.id).filter(id -> before.clip(id) != null).toList();
-        if (!orderBefore.equals(orderAfter)) out.add("Ordem dos trechos: " + String.join(", ", orderAfter));
+        if (!orderBefore.equals(orderAfter)) out.add(t("Ordem dos trechos: {0}", String.join(", ", orderAfter)));
 
         for (Project.Caption a : after.captions) {
             Project.Caption b = caption(before, a.id);
-            if (b == null) { out.add("Legenda " + a.id + " adicionada em " + a.clipId + " (" + a.startMs + " → " + a.endMs + " ms): \"" + a.text + "\""); continue; }
-            field(out, "Legenda " + a.id, "trecho", b.clipId, a.clipId);
-            field(out, "Legenda " + a.id, "início", b.startMs, a.startMs);
-            field(out, "Legenda " + a.id, "fim", b.endMs, a.endMs);
-            field(out, "Legenda " + a.id, "texto", b.text, a.text);
+            if (b == null) { out.add(t("Legenda {0} adicionada em {1} ({2} → {3} ms): \"{4}\"", a.id, a.clipId, a.startMs, a.endMs, a.text)); continue; }
+            field(out, t("Legenda {0}", a.id), t("trecho"), b.clipId, a.clipId);
+            field(out, t("Legenda {0}", a.id), t("início"), b.startMs, a.startMs);
+            field(out, t("Legenda {0}", a.id), t("fim"), b.endMs, a.endMs);
+            field(out, t("Legenda {0}", a.id), t("texto"), b.text, a.text);
         }
         for (Project.Caption b : before.captions)
-            if (caption(after, b.id) == null) out.add("Legenda " + b.id + " removida");
+            if (caption(after, b.id) == null) out.add(t("Legenda {0} removida", b.id));
 
-        field(out, "Projeto", "saída", output(before.output), output(after.output));
-        field(out, "Projeto", "título", before.title, after.title);
-        field(out, "Projeto", "autor", before.createdBy, after.createdBy);
-        if (out.isEmpty()) out.add("Nenhuma mudança nos trechos, legendas ou mídias.");
+        field(out, t("Projeto"), t("saída"), output(before.output), output(after.output));
+        field(out, t("Projeto"), t("título"), before.title, after.title);
+        field(out, t("Projeto"), t("autor"), before.createdBy, after.createdBy);
+        if (out.isEmpty()) out.add(t("Nenhuma mudança nos trechos, legendas ou mídias."));
         return out;
     }
 
     private static String output(Project.Output o) {
-        if (o == null) return "automática";
+        if (o == null) return t("automática");
         String fps = o.fps == Math.rint(o.fps) ? String.valueOf((long) o.fps) : String.valueOf(o.fps);
         return o.width + "×" + o.height + " " + fps + " fps";
     }

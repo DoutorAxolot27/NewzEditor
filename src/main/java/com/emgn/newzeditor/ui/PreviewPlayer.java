@@ -158,8 +158,36 @@ public final class PreviewPlayer {
         onPosition.accept(positionMs);
     }
 
+    /** Intervalo mínimo entre buscas no vídeo enquanto a agulha é arrastada. */
+    static final long SCRUB_SEEK_NANOS = 60_000_000L;
+    private long lastScrubSeek;
+    private boolean scrubHeld;
+
+    /**
+     * Agulha sendo arrastada: a posição muda na hora, mas o vídeo só busca o ponto novo de 60 em 60 ms
+     * (cada busca é pesada; buscar a cada evento do mouse enchia a fila e a agulha ficava para trás).
+     * O player reserva do próximo corte só é preparado no {@link #seek} final, ao soltar.
+     */
+    public void scrub(long timelineMs) {
+        if (project == null || timeline == null) return;
+        positionMs =Math.max(0, Math.min(timelineMs, timeline.mainTotalMs()));
+        long now = System.nanoTime();
+        scrubHeld = now - lastScrubSeek < SCRUB_SEEK_NANOS;
+        if (!scrubHeld && !project.clips.isEmpty()) {
+            lastScrubSeek = now;
+            startAt(positionMs, false);
+        }
+        onPosition.accept(positionMs);
+        scrubHeld = false;
+    }
+
+    /** Verdadeiro durante um aviso de posição em que a busca no vídeo foi adiada (as faixas extras também esperam). */
+    public boolean scrubHeld() { return scrubHeld; }
+
+    private void startAt(long tlMs) { startAt(tlMs, true); }
+
     /** Coloca um player no ponto do original que corresponde ao instante da timeline e prepara o próximo trecho. */
-    private void startAt(long tlMs) {
+    private void startAt(long tlMs, boolean prepare) {
         Timeline.Position pos = timeline.locate(tlMs);
         if (pos == null) return;
         Project.Clip clip = project.clips.get(pos.clipIndex());
@@ -183,7 +211,7 @@ public final class PreviewPlayer {
         // para não abrir dois arquivos ao mesmo tempo bem na partida.
         preparedClip = -1;
         preparedPlayer = null;
-        if (!playing) prepareNext();
+        if (!playing && prepare) prepareNext();
     }
 
     /** Deixa o player "reserva" parado na entrada do próximo trecho. */

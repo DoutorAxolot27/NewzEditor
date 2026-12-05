@@ -1,5 +1,49 @@
 # Resultados dos testes
 
+## 05/12/2026 (noite): idiomas e Configurações
+
+- **O que mudou:**
+  - português, inglês e espanhol: 417 textos da janela passam por `t("...")`; as traduções ficam em `src/main/resources/idiomas/`;
+  - aba **Configurações** (engrenagem embaixo, na barra da direita; no início, no topo): idioma com "Reabrir agora", tema, estilo, cor, vídeo com vários áudios, arquivo de outra pasta, atalhos e pasta dos projetos;
+  - na primeira vez, o idioma segue o do Windows.
+- **Testes automáticos:** todos passaram, com o novo `IdiomaTest` (todo texto marcado tem tradução em inglês e espanhol, com os mesmos `{0}`; trocar de idioma e preencher `{0}`).
+- **Autoteste:** em português, PASSOU (todas as fases). Em inglês e em espanhol (`--idioma=en`, `--idioma=es`), PASSOU:
+  - não sobra "Trechos" nem "Legendas" na janela;
+  - a engrenagem abre Configurações;
+  - o comando do "Reabrir agora" roda o editor;
+  - prints `testes/idioma-en-*.png` e `idioma-es-*.png`.
+- **Ainda em português:** mensagens técnicas da lista de problemas, erros do ffmpeg na exportação e o pedido copiado para a IA.
+- **Não testado:** clicar em "Reabrir agora" de verdade (o autoteste só roda o mesmo comando com `validar`).
+
+## 05/12/2026 (tarde): arrasto acompanhando o mouse
+
+- **Problema:** o trecho ficava atrás do mouse ao arrastar.
+- **Medida (autoteste, por quadro):** a regra do arrasto levava menos de 1 ms, mas **pintar** a timeline levava ~10 ms. Quase todo esse tempo vinha dos recortes (`clip`) da tela de desenho: no JavaFX, cada desenho dentro de um recorte (as barrinhas da forma de onda, as miniaturas) fica muito mais lento.
+- **O que mudou:**
+  - nenhum recorte na timeline: as miniaturas e a onda já são desenhadas só dentro do trecho, a última miniatura é cortada pela imagem, os textos são encurtados com "…", os cabeçalhos e a régua são pintados por cima do que passa da borda e os cantos arredondados são pintados com a cor da faixa;
+  - os tempos do arrasto aparecem numa etiqueta junto ao mouse; a barra de status só muda quando a mensagem muda (mudar ela reorganiza a janela toda).
+- **Resultado:** pintura de ~10 ms para ~2 ms por quadro (V1: 0,6 regra + 1,8 layout + 2,2 pintura). O autoteste agora mede isso e falha se passar de 10 ms.
+- **Testes automáticos:** todos passaram. **Autoteste:** PASSOU; a timeline ficou igual no print.
+- **Não medido:** no seu monitor e com o projeto guloso. Arraste os trechos curtos com e sem zoom.
+
+### Dividir corta todas as faixas
+
+- **Pedido:** ao cortar o vídeo, a outra faixa (áudio separado, música) não era cortada.
+- **O que mudou:** S (tesoura) divide todos os trechos debaixo do cursor nas faixas sem cadeado, num passo só de desfazer. A segunda metade herda nome e volume. Alt+S divide só o trecho escolhido.
+- **Testes:** 2 testes novos (todas as faixas, cadeado, só o escolhido, em cima de um corte não muda nada) e o autoteste (S com a principal travada corta só a música; S normal corta vídeo + música; um Ctrl+Z desfaz tudo). Todos passaram.
+
+### Agulha atrás do mouse (gravação de tela do usuário, 13 s, 30 fps)
+
+- **Visto quadro a quadro:** ao arrastar a agulha pela régua num projeto de 12:54, o mouse ia na frente e a linha branca chegava depois.
+- **Causa:** cada evento do mouse fazia 3 buscas (vídeo principal, player reserva do próximo corte, música) e redesenhava tudo; o mouse manda bem mais eventos que a tela mostra.
+- **O que mudou:**
+  - a agulha é tratada uma vez por quadro da tela;
+  - o vídeo busca no máximo a cada 60 ms;
+  - a música e o vídeo por cima buscam junto com o vídeo;
+  - o player reserva só é preparado ao soltar, quando vem uma busca exata.
+- **Medida (autoteste, 8 eventos por quadro):** 2,85 ms por quadro. Ao soltar, a agulha fica exatamente onde o mouse soltou.
+- **Não medido:** com o vídeo de 12:54, em que cada busca é mais pesada que no clipe de teste.
+
 ## 05/12/2026 (madrugada): painel Claude, prévia das mídias, arrasto mais leve e Ctrl+Z
 
 - **O que mudou:**

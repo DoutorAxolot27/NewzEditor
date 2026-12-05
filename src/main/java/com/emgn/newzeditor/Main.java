@@ -21,6 +21,17 @@ import java.nio.file.Path;
  */
 public final class Main {
     public static void main(String[] args) throws Exception {
+        // "--idioma=en" em qualquer posição: usa esse idioma nesta vez (sem mudar a preferência)
+        String forced = null;
+        java.util.List<String> rest = new java.util.ArrayList<>();
+        for (String a : args) {
+            if (a.startsWith("--idioma=")) forced = a.substring("--idioma=".length());
+            else rest.add(a);
+        }
+        args = rest.toArray(new String[0]);
+        // o autoteste confere textos em português: usa português, a não ser que peçam outro
+        if (forced != null) Idioma.use(forced);
+        else if (args.length >= 1 && args[0].equals("autoteste")) Idioma.use("pt");
         if (args.length >= 1 && (args[0].equals("validar") || args[0].equals("validate"))) {
             System.exit(validate(args.length > 1 ? Path.of(args[1]) : null));
         }

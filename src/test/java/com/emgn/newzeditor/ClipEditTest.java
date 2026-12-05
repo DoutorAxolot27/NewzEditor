@@ -27,6 +27,49 @@ class ClipEditTest {
     }
 
     @Test
+    void dividirCortaTodasAsFaixasNoCursor() {
+        Project p = project();
+        // 5500: c2 (4000–9000, original 7000–12000) e c4 (5000–6000) estão debaixo do cursor; c3 (1000–3000) não
+        assertEquals(java.util.List.of("c5", "c6"), ClipEdit.split(p, 5500, null));
+        assertEquals(8500, p.clip("c2").sourceOutMs);
+        assertEquals(8500, p.clip("c5").sourceInMs);
+        assertEquals(12000, p.clip("c5").sourceOutMs);
+        assertNull(p.clip("c5").timelineStartMs); // faixa principal: sem início próprio
+        assertEquals(1, p.clips.indexOf(p.clip("c2")));
+        assertEquals(2, p.clips.indexOf(p.clip("c5")));
+        // na música: a segunda metade começa no cursor e continua do ponto certo do original
+        assertEquals(500, p.clip("c4").sourceOutMs);
+        assertEquals(5500L, p.clip("c6").timelineStartMs);
+        assertEquals(500, p.clip("c6").sourceInMs);
+        assertEquals(1000, p.clip("c6").sourceOutMs);
+        // a timeline não andou: o total e a legenda continuam onde estavam
+        assertEquals(9000, new Timeline(p).mainTotalMs());
+        assertEquals(4200, new Timeline(p).captionStartMs(p.captions.get(0)));
+        assertTrue(com.emgn.newzeditor.io.ProjectValidator.validate(p, ProjectCoreTest.EXAMPLE_DIR, com.emgn.newzeditor.io.MediaProbe.ffprobe()).stream()
+                .noneMatch(x -> x.severity() == com.emgn.newzeditor.model.Problem.Severity.ERROR));
+    }
+
+    @Test
+    void dividirRespeitaCadeadoESoOEscolhido() {
+        Project p = project();
+        p.track("a1").locked = true;
+        assertEquals(java.util.List.of("c5"), ClipEdit.split(p, 2000, null)); // c1 sim; c3 está na faixa travada
+        assertEquals(2000, p.clip("c3").durationMs());
+
+        Project q = project();
+        assertEquals(java.util.List.of("c5"), ClipEdit.split(q, 2000, "c3")); // só o escolhido
+        assertEquals(4000, q.clip("c1").durationMs());
+        assertEquals(1000, q.clip("c3").durationMs());
+        assertEquals(2000L, q.clip("c5").timelineStartMs);
+
+        // em cima de um corte (4000) ou fora de tudo: nada muda
+        Project r = project();
+        String before = ProjectFile.toJson(r);
+        assertTrue(ClipEdit.split(r, 4000, null).isEmpty());
+        assertEquals(before, ProjectFile.toJson(r));
+    }
+
+    @Test
     void reordenaNaFaixaPrincipal() {
         Project p = project();
         assertNull(ClipEdit.apply(p, Op.reorder("c2", 0)));

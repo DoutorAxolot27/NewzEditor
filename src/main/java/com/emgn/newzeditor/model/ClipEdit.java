@@ -1,5 +1,7 @@
 package com.emgn.newzeditor.model;
 
+import static com.emgn.newzeditor.Idioma.t;
+
 import java.util.Locale;
 
 /**
@@ -42,13 +44,57 @@ public final class ClipEdit {
     /** Texto curto para o histórico ("moveu o trecho c3"). */
     public static String describe(Op op) {
         return switch (op.kind()) {
-            case MOVE -> "arrastou o trecho " + op.id();
-            case TRIM_IN -> "puxou o começo do trecho " + op.id();
-            case TRIM_OUT -> "puxou o fim do trecho " + op.id();
-            case CAP_MOVE -> "arrastou a legenda " + op.id();
-            case CAP_IN -> "puxou o começo da legenda " + op.id();
-            case CAP_OUT -> "puxou o fim da legenda " + op.id();
+            case MOVE -> t("arrastou o trecho {0}", op.id());
+            case TRIM_IN -> t("puxou o começo do trecho {0}", op.id());
+            case TRIM_OUT -> t("puxou o fim do trecho {0}", op.id());
+            case CAP_MOVE -> t("arrastou a legenda {0}", op.id());
+            case CAP_IN -> t("puxou o começo da legenda {0}", op.id());
+            case CAP_OUT -> t("puxou o fim da legenda {0}", op.id());
         };
+    }
+
+    /**
+     * Divide no instante da timeline os trechos que estão debaixo do cursor, como nos editores do Windows:
+     * em todas as faixas destravadas (só o trecho {@code onlyId}, se não for null). A segunda metade ganha um ID novo
+     * e herda nome e volume; as legendas que começam depois do corte passam para ela.
+     *
+     * @return os IDs novos (vazio = nada estava debaixo do cursor; nada muda)
+     */
+    public static java.util.List<String> split(Project p, long tlMs, String onlyId) {
+        java.util.List<String> created = new java.util.ArrayList<>();
+        java.util.List<String> ids = new java.util.ArrayList<>(p.allClips().stream().map(c -> c.id).toList());
+        Timeline tl = new Timeline(p);
+        for (Project.Track t : p.tracks) {
+            if (t.locked) continue;
+            for (int i = 0; i < t.clips.size(); i++) {
+                Project.Clip c = t.clips.get(i);
+                if (onlyId != null && !onlyId.equals(c.id)) continue;
+                long start = t.main ? tl.clipStartMs(i) : (c.timelineStartMs == null ? 0 : c.timelineStartMs);
+                long inClip = tlMs - start;
+                if (inClip <= 0 || inClip >= c.durationMs()) continue;
+                int n = 1;
+                while (ids.contains("c" + n)) n++;
+                String newId = "c" + n;
+                ids.add(newId);
+                Project.Clip b = new Project.Clip();
+                b.id = newId;
+                b.mediaId = c.mediaId;
+                b.sourceInMs = c.sourceInMs + inClip;
+                b.sourceOutMs = c.sourceOutMs;
+                b.volume = c.volume;
+                b.label = c.label;
+                if (!t.main) b.timelineStartMs = start + inClip;
+                c.sourceOutMs = b.sourceInMs;
+                t.clips.add(i + 1, b);
+                for (Project.Caption cap : p.captions)
+                    if (cap.clipId.equals(c.id) && cap.startMs >= inClip) {
+                        cap.clipId = newId; cap.startMs -= inClip; cap.endMs -= inClip;
+                    }
+                created.add(newId);
+                break; // a faixa não tem sobreposição: só um trecho por faixa está no cursor
+            }
+        }
+        return created;
     }
 
     /** Aplica a edição. Devolve null se deu certo ou o motivo de não dar (e aí nada muda). */
@@ -61,9 +107,9 @@ public final class ClipEdit {
 
     private static String clip(Project p, Op op) {
         Project.Clip c = p.clip(op.id());
-        if (c == null) return "trecho " + op.id() + " não existe";
+        if (c == null) return t("trecho {0} não existe", op.id());
         Project.Track from = p.trackOf(c);
-        if (from.locked) return "a faixa " + up(from.id) + " está travada";
+        if (from.locked) return t("a faixa {0} está travada", up(from.id));
         Project.Media m = p.media(c.mediaId);
         long mediaEnd = m == null || m.durationMs == null ? Long.MAX_VALUE : m.durationMs;
         long d = op.deltaMs();
@@ -112,14 +158,14 @@ public final class ClipEdit {
     private static String move(Project p, Project.Clip c, Project.Track from, Op op) {
         boolean image = isImage(p, c);
         Project.Track to = op.toTrack() == null ? from : NEW_TRACK.equals(op.toTrack()) ? null : p.track(op.toTrack());
-        if (op.toTrack() != null && !NEW_TRACK.equals(op.toTrack()) && to == null) return "faixa " + op.toTrack() + " não existe";
+        if (op.toTrack() != null && !NEW_TRACK.equals(op.toTrack()) && to == null) return t("faixa {0} não existe", op.toTrack());
         if (to != null && to.kind != from.kind)
-            return from.kind == Project.TrackKind.AUDIO ? "áudio só vai para faixas de áudio" : "vídeo só vai para faixas de vídeo";
-        if (to != null && to != from && to.locked) return "a faixa " + up(to.id) + " está travada";
+            return from.kind == Project.TrackKind.AUDIO ? t("áudio só vai para faixas de áudio") : t("vídeo só vai para faixas de vídeo");
+        if (to != null && to != from && to.locked) return t("a faixa {0} está travada", up(to.id));
 
         // para a faixa principal: entra na posição (a principal não tem buracos)
         if (to != null && to.main) {
-            if (image) return "imagem não entra na faixa principal (use uma faixa de vídeo por cima)";
+            if (image) return t("imagem não entra na faixa principal (use uma faixa de vídeo por cima)");
             int j = Math.max(0, Math.min(op.toIndex() < 0 ? p.clips.size() : op.toIndex(), p.clips.size() - (from.main ? 1 : 0)));
             if (from.main && p.clips.indexOf(c) == j) return null;
             from.clips.remove(c);
@@ -128,7 +174,7 @@ public final class ClipEdit {
             return null;
         }
 
-        if (from.main && p.clips.size() == 1) return "a faixa principal precisa de pelo menos um trecho";
+        if (from.main && p.clips.size() == 1) return t("a faixa principal precisa de pelo menos um trecho");
         long start = Math.max(0, new Timeline(p).clipStartMs(c.id) + op.deltaMs());
         long end = start + c.durationMs();
         // em cima de outro trecho, ou "faixa nova": cria a faixa sozinho
@@ -151,7 +197,7 @@ public final class ClipEdit {
         while (p.track(prefix + n) != null) n++;
         t.id = prefix + n;
         t.kind = kind;
-        t.label = kind == Project.TrackKind.AUDIO ? "Áudio" : "Vídeo por cima";
+        t.label = kind == Project.TrackKind.AUDIO ? t("Áudio") : t("Vídeo por cima");
         if (near == null) p.tracks.add(t);
         else {
             int i = p.tracks.indexOf(near);
@@ -171,7 +217,7 @@ public final class ClipEdit {
     private static String caption(Project p, Op op) {
         Project.Caption cap = null;
         for (Project.Caption x : p.captions) if (x.id.equals(op.id())) cap = x;
-        if (cap == null) return "legenda " + op.id() + " não existe";
+        if (cap == null) return t("legenda {0} não existe", op.id());
         Timeline tl = new Timeline(p);
         long d = op.deltaMs();
         switch (op.kind()) {
@@ -185,7 +231,7 @@ public final class ClipEdit {
                 // passou para fora do trecho dela: vai para o trecho da faixa principal naquele instante
                 if (owner == null || at < clipStart || at >= clipStart + owner.durationMs()) {
                     Timeline.Position pos = tl.locate(at);
-                    if (pos == null) return "não há trecho na faixa principal";
+                    if (pos == null) return t("não há trecho na faixa principal");
                     cap.clipId = p.clips.get(pos.clipIndex()).id;
                     clipStart = tl.clipStartMs(pos.clipIndex());
                 }

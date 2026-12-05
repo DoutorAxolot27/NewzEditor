@@ -1,5 +1,9 @@
 package com.emgn.newzeditor.ui;
 
+import static com.emgn.newzeditor.Idioma.k;
+import static com.emgn.newzeditor.Idioma.n;
+import static com.emgn.newzeditor.Idioma.t;
+
 import com.emgn.newzeditor.Main;
 import com.emgn.newzeditor.io.Exporter;
 import com.emgn.newzeditor.io.ProjectFile;
@@ -34,11 +38,11 @@ final class ExportDialog {
 
     /** Pergunta onde salvar e exporta o que está na prévia agora (mesmo sem salvar o projeto). */
     static void chooseAndExport(EditorApp app) {
-        if (app.project == null) { app.setStatus("Abra um projeto primeiro"); return; }
+        if (app.project == null) { app.setStatus(t("Abra um projeto primeiro")); return; }
         Path suggested = Exporter.suggestedOutput(app.file);
         FileChooser fc = new FileChooser();
-        fc.setTitle("Exportar MP4");
-        fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("Vídeo MP4", "*.mp4"));
+        fc.setTitle(t("Exportar MP4"));
+        fc.getExtensionFilters().add(new FileChooser.ExtensionFilter(t("Vídeo MP4"), "*.mp4"));
         Path initialDir = Files.isDirectory(suggested.getParent()) ? suggested.getParent() : app.file.getParent();
         fc.setInitialDirectory(initialDir.toFile());
         fc.setInitialFileName(suggested.getFileName().toString());
@@ -58,15 +62,15 @@ final class ExportDialog {
         Stage st = new Stage();
         st.initOwner(app.stage);
         st.initModality(Modality.WINDOW_MODAL);
-        st.setTitle("Exportar MP4");
-        Label title = new Label("Exportando a montagem (" + Main.fmt(totalMs) + ")");
+        st.setTitle(t("Exportar MP4"));
+        Label title = new Label(t("Exportando a montagem ({0})", Main.fmt(totalMs)));
         title.getStyleClass().add("marca");
         Label where = new Label(out.toAbsolutePath().toString());
         where.getStyleClass().add("dica");
         where.setWrapText(true);
         ProgressBar bar = new ProgressBar(0);
         bar.setMaxWidth(Double.MAX_VALUE);
-        Label pct = new Label("0%");
+        Label pct = new Label(t("0%"));
         pct.getStyleClass().add("dica");
         TextArea error = new TextArea();
         error.setEditable(false);
@@ -75,14 +79,14 @@ final class ExportDialog {
         error.setVisible(false);
         error.setManaged(false);
 
-        Button cancel = new Button("Cancelar");
+        Button cancel = new Button(t("Cancelar"));
         cancel.getStyleClass().add("secundario");
-        cancel.setOnAction(e -> { exporter.cancel(); cancel.setDisable(true); pct.setText("Cancelando…"); });
-        Button openVideo = new Button("Abrir vídeo", Icons.icon(Icons.PLAY));
+        cancel.setOnAction(e -> { exporter.cancel(); cancel.setDisable(true); pct.setText(t("Cancelando…")); });
+        Button openVideo = new Button(t("Abrir vídeo"), Icons.icon(Icons.PLAY));
         openVideo.getStyleClass().add("primario");
-        Button openFolder = new Button("Mostrar na pasta");
+        Button openFolder = new Button(t("Mostrar na pasta"));
         openFolder.getStyleClass().add("secundario");
-        Button close = new Button("Fechar");
+        Button close = new Button(t("Fechar"));
         close.getStyleClass().add("secundario");
         close.setOnAction(e -> st.close());
         for (Button b : new Button[]{openVideo, openFolder, close}) { b.setVisible(false); b.setManaged(false); }
@@ -123,15 +127,15 @@ final class ExportDialog {
                 show(close);
                 if (finalErr == null) {
                     bar.setProgress(1);
-                    title.setText("Pronto!");
+                    title.setText(t("Pronto!"));
                     pct.setText(String.format(Locale.ROOT, "%.1f s", secs));
                     show(openFolder);
                     show(openVideo);
                     openVideo.requestFocus();
-                    app.log("Exportado: " + out.getFileName(), java.util.List.of(out.toAbsolutePath().toString()));
-                    app.setStatus("MP4 exportado em " + String.format(Locale.ROOT, "%.1f", secs) + " s");
+                    app.log(t("Exportado: {0}", out.getFileName()), java.util.List.of(out.toAbsolutePath().toString()));
+                    app.setStatus(t("MP4 exportado em {0} s", String.format(Locale.ROOT, "%.1f", secs)));
                 } else {
-                    title.setText(finalErr.startsWith("Exportação cancelada") ? "Cancelado" : "Não deu para exportar");
+                    title.setText(finalErr.startsWith("Exportação cancelada") ? t("Cancelado") : t("Não deu para exportar"));
                     pct.setText("");
                     error.setText(finalErr);
                     error.setVisible(true);

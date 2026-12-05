@@ -1,0 +1,205 @@
+package com.emgn.newzeditor.ui;
+
+import static com.emgn.newzeditor.Idioma.t;
+
+import com.emgn.newzeditor.Idioma;
+import com.emgn.newzeditor.Main;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.Node;
+import javafx.scene.control.Button;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.Label;
+import javafx.scene.control.ListCell;
+import javafx.scene.control.ScrollPane;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.VBox;
+
+import java.lang.management.ManagementFactory;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Function;
+
+/**
+ * Configurações: idioma, aparência, perguntas que o editor lembra, atalhos e pasta dos projetos.
+ * Tudo fica nas preferências do Windows (mesmo nó do editor).
+ */
+final class SettingsPanel {
+    private final EditorApp app;
+    private final VBox root = new VBox(16);
+    final ComboBox<Idioma.Lang> language = new ComboBox<>();
+    final Label languageNote = new Label();
+
+    SettingsPanel(EditorApp app) {
+        this.app = app;
+        root.setPadding(new Insets(12));
+        build();
+    }
+
+    Node node() {
+        ScrollPane sp = new ScrollPane(root);
+        sp.setFitToWidth(true);
+        sp.getStyleClass().add("rolagem-config");
+        return sp;
+    }
+
+    private void build() {
+        root.getChildren().clear();
+        Label title = new Label(t("CONFIGURAÇÕES"));
+        title.getStyleClass().add("titulo-secao");
+        root.getChildren().add(title);
+
+        // ---- idioma
+        language.getItems().setAll(Idioma.LANGS);
+        language.setCellFactory(l -> cell(Idioma.Lang::name));
+        language.setButtonCell(cell(Idioma.Lang::name));
+        language.getSelectionModel().select(find(Idioma.saved()));
+        language.setMaxWidth(Double.MAX_VALUE);
+        languageNote.setWrapText(true);
+        languageNote.getStyleClass().add("dica");
+        Button reopen = new Button(t("Reabrir agora"));
+        reopen.getStyleClass().add("secundario");
+        reopen.setOnAction(e -> reopen());
+        HBox reopenRow = new HBox(8, languageNote, reopen);
+        reopenRow.setAlignment(Pos.CENTER_LEFT);
+        HBox.setHgrow(languageNote, Priority.ALWAYS);
+        Runnable showNote = () -> {
+            boolean pending = !Idioma.saved().equals(Idioma.code());
+            reopenRow.setVisible(pending);
+            reopenRow.setManaged(pending);
+            languageNote.setText(t("O idioma muda quando o editor abrir de novo."));
+        };
+        language.valueProperty().addListener((o, a, b) -> {
+            if (b == null) return;
+            Idioma.save(b.code());
+            showNote.run();
+            app.setStatus(t("Idioma: {0} (vale ao abrir o editor de novo)", b.name()));
+        });
+        showNote.run();
+        root.getChildren().add(group(t("Idioma"), language, reopenRow));
+
+        // ---- aparência
+        ComboBox<Theme.Style> style = new ComboBox<>();
+        style.getItems().setAll(Theme.STYLES);
+        style.setCellFactory(l -> cell(s -> t(s.name())));
+        style.setButtonCell(cell(s -> t(s.name())));
+        style.getSelectionModel().select(app.theme.style());
+        style.setMaxWidth(Double.MAX_VALUE);
+        style.valueProperty().addListener((o, a, b) -> { if (b != null) { app.theme.setStyle(b); app.applyTheme(); } });
+        ComboBox<Theme.Accent> accent = new ComboBox<>();
+        accent.getItems().setAll(Theme.ACCENTS);
+        accent.setCellFactory(l -> cell(x -> t(x.name())));
+        accent.setButtonCell(cell(x -> t(x.name())));
+        accent.getSelectionModel().select(app.theme.accent());
+        accent.setMaxWidth(Double.MAX_VALUE);
+        accent.valueProperty().addListener((o, a, b) -> { if (b != null) { app.theme.setAccent(b); app.applyTheme(); } });
+        ComboBox<String> mode = choice(List.of(t("Escuro"), t("Claro")), app.theme.dark() ? 0 : 1,
+                i -> { app.theme.setDark(i == 0); app.applyTheme(); });
+        root.getChildren().add(group(t("Aparência"),
+                row(t("Tema"), mode), row(t("Estilo"), style), row(t("Cor de destaque"), accent)));
+
+        // ---- perguntas que o editor lembra
+        ComboBox<String> audios = remembered("separarAudios", List.of("", "sim", "nao"),
+                List.of(t("Perguntar"), t("Separar sempre"), t("Nunca separar")));
+        ComboBox<String> importing = remembered("modoImportar", List.of("", "COPY", "KEEP"),
+                List.of(t("Perguntar"), t("Copiar para o projeto"), t("Usar de onde está")));
+        Label importHint = new Label(t("Vale para arquivos de fora da pasta do projeto. O original nunca é alterado."));
+        importHint.setWrapText(true);
+        importHint.getStyleClass().add("dica");
+        root.getChildren().add(group(t("Ao importar"),
+                row(t("Vídeo com vários áudios"), audios), row(t("Arquivo de outra pasta"), importing), importHint));
+
+        // ---- atalhos e pastas
+        Button keys = new Button(t("Ver e trocar atalhos do teclado"));
+        keys.setOnAction(e -> app.toggleHelp());
+        keys.setMaxWidth(Double.MAX_VALUE);
+        Label folder = new Label(t("Novos projetos ficam em {0}", app.projectsFolder()));
+        folder.setWrapText(true);
+        folder.getStyleClass().add("dica");
+        root.getChildren().add(group(t("Teclado e pastas"), keys, folder));
+
+        Label about = new Label("NewzEditor · EMGN Studio / Gota Studio");
+        about.getStyleClass().add("dica");
+        root.getChildren().add(about);
+    }
+
+    private static Idioma.Lang find(String code) {
+        for (Idioma.Lang l : Idioma.LANGS) if (l.code().equals(code)) return l;
+        return Idioma.LANGS.get(0);
+    }
+
+    private static <T> ListCell<T> cell(Function<T, String> text) {
+        return new ListCell<>() {
+            @Override protected void updateItem(T item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? null : text.apply(item));
+            }
+        };
+    }
+
+    private static ComboBox<String> choice(List<String> labels, int selected, java.util.function.IntConsumer onPick) {
+        ComboBox<String> c = new ComboBox<>();
+        c.getItems().setAll(labels);
+        c.getSelectionModel().select(selected);
+        c.setMaxWidth(Double.MAX_VALUE);
+        c.getSelectionModel().selectedIndexProperty().addListener((o, a, b) -> { if (b.intValue() >= 0) onPick.accept(b.intValue()); });
+        return c;
+    }
+
+    /** Escolha guardada numa preferência ("" = perguntar sempre). */
+    private ComboBox<String> remembered(String pref, List<String> values, List<String> labels) {
+        int sel = Math.max(0, values.indexOf(EditorApp.PREFS.get(pref, "")));
+        return choice(labels, sel, i -> {
+            if (values.get(i).isEmpty()) EditorApp.PREFS.remove(pref);
+            else EditorApp.PREFS.put(pref, values.get(i));
+        });
+    }
+
+    private static Node row(String label, Node control) {
+        // nome em cima e a caixa com a largura toda (o painel é estreito e os textos mudam de tamanho com o idioma)
+        Label l = new Label(label);
+        l.setWrapText(true);
+        l.getStyleClass().add("dica");
+        if (control instanceof Region r) r.setMaxWidth(Double.MAX_VALUE);
+        return new VBox(3, l, control);
+    }
+
+    private static Node group(String title, Node... content) {
+        Label t = new Label(title);
+        t.getStyleClass().add("titulo-grupo");
+        VBox box = new VBox(8, t);
+        box.getChildren().addAll(content);
+        box.getStyleClass().add("grupo-config");
+        return box;
+    }
+
+    /** O mesmo java, com as mesmas opções (JavaFX incluído) e o mesmo classpath, rodando Main com estes argumentos. */
+    static List<String> javaCommand(List<String> args) {
+        List<String> cmd = new ArrayList<>();
+        cmd.add(ProcessHandle.current().info().command().orElse("java"));
+        cmd.addAll(ManagementFactory.getRuntimeMXBean().getInputArguments());
+        String cp = System.getProperty("java.class.path");
+        if (cp != null && !cp.isBlank()) { cmd.add("-cp"); cmd.add(cp); }
+        cmd.add(Main.class.getName());
+        cmd.addAll(args);
+        return cmd;
+    }
+
+    /** Fecha e abre o editor de novo (com o mesmo projeto), para o idioma novo valer. */
+    void reopen() {
+        if (!app.confirmDiscard(t("Reabrir o editor?"))) return;
+        try {
+            Path f = app.file;
+            List<String> cmd = javaCommand(f == null ? List.of() : List.of(f.toAbsolutePath().toString()));
+            new ProcessBuilder(cmd).redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            javafx.application.Platform.exit();
+            System.exit(0);
+        } catch (Exception e) {
+            app.setStatus(t("Não consegui reabrir sozinho: feche e abra o editor ({0})", e.getMessage()));
+        }
+    }
+}

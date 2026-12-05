@@ -1,5 +1,7 @@
 package com.emgn.newzeditor.ui;
 
+import static com.emgn.newzeditor.Idioma.k;
+
 import javafx.scene.Parent;
 import javafx.scene.paint.Color;
 
@@ -21,28 +23,28 @@ public final class Theme {
     public record Style(String name, String accent, Palette dark, Palette light) {}
 
     public static final List<Accent> ACCENTS = List.of(
-            new Accent("Azul EMGN", "#00b6ff"),
-            new Accent("Verde EMGN", "#159915"),
-            new Accent("Roxo APSO", "#8b5cf6"),
-            new Accent("Rosa APSO", "#ec4899"),
-            new Accent("Violeta", "#7c5cff"),
-            new Accent("Laranja", "#f97316"));
+            new Accent(k("Azul EMGN"), "#00b6ff"),
+            new Accent(k("Verde EMGN"), "#159915"),
+            new Accent(k("Roxo APSO"), "#8b5cf6"),
+            new Accent(k("Rosa APSO"), "#ec4899"),
+            new Accent(k("Violeta"), "#7c5cff"),
+            new Accent(k("Laranja"), "#f97316"));
 
     public static final List<Style> STYLES = List.of(
-            new Style("Padrão", "#00b6ff",
+            new Style(k("Padrão"), "#00b6ff",
                     new Palette("#141619", "#1c1f23", "#252a30", "#2e3339", "#e8eaed", "#9aa0a8", "#1a1d21", "#17191d"),
                     new Palette("#f4f4f4", "#fbfbfb", "#e9eaeb", "#d9dbde", "#1b1d21", "#5f6670", "#e2e4e7", "#f3f4f5")),
             // roxo e azulado, painéis destacados do fundo, como os editores de vídeo do Windows
-            new Style("Estúdio roxo", "#7c5cff",
+            new Style(k("Estúdio roxo"), "#7c5cff",
                     new Palette("#1a1a20", "#25252c", "#2f2f37", "#3a3a44", "#ededf2", "#a2a2ae", "#212128", "#1e1e24"),
                     new Palette("#f3f2f8", "#ffffff", "#ebe9f5", "#dcd9ea", "#1d1b29", "#5d5a72", "#e7e5f1", "#f7f6fb")),
-            new Style("Meia-noite", "#00b6ff",
+            new Style(k("Meia-noite"), "#00b6ff",
                     new Palette("#0b1220", "#111a2b", "#18233a", "#22304b", "#e6edf7", "#93a3bb", "#0f1828", "#0d1524"),
                     new Palette("#eef3f9", "#ffffff", "#e1e9f3", "#cfdaea", "#0f1a2b", "#526581", "#dbe4ef", "#f4f7fb")),
-            new Style("Grafite", "#f97316",
+            new Style(k("Grafite"), "#f97316",
                     new Palette("#121212", "#1b1b1b", "#242424", "#303030", "#ececec", "#a0a0a0", "#181818", "#161616"),
                     new Palette("#f2f2f2", "#fafafa", "#e6e6e6", "#d4d4d4", "#1a1a1a", "#5e5e5e", "#e0e0e0", "#f5f5f5")),
-            new Style("Floresta", "#22c55e",
+            new Style(k("Floresta"), "#22c55e",
                     new Palette("#0f1512", "#16201b", "#1e2b24", "#29392f", "#e6f0ea", "#97a99e", "#131c17", "#121a15"),
                     new Palette("#f1f5f2", "#ffffff", "#e3ece6", "#d0ddd4", "#14201a", "#536a5c", "#dde7e0", "#f5f8f6")));
 

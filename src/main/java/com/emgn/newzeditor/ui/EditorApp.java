@@ -1,5 +1,9 @@
 package com.emgn.newzeditor.ui;
 
+import static com.emgn.newzeditor.Idioma.k;
+import static com.emgn.newzeditor.Idioma.n;
+import static com.emgn.newzeditor.Idioma.t;
+
 import com.emgn.newzeditor.Main;
 import com.emgn.newzeditor.io.MediaLocator;
 import com.emgn.newzeditor.io.MediaPaths;
@@ -115,7 +119,7 @@ public final class EditorApp extends Application {
     // prévia
     final MediaView mediaView = new MediaView();
     final Label captionOverlay = new Label();
-    final Label emptyHint = new Label("Arraste um vídeo para cá\nou clique em Importar na biblioteca");
+    final Label emptyHint = new Label(t("Arraste um vídeo para cá\nou clique em Importar na biblioteca"));
     PreviewPlayer player;
     /** Faixas extras (música, vídeo por cima) tocando junto com a principal. */
     LayerPlayer layers;
@@ -127,14 +131,14 @@ public final class EditorApp extends Application {
             () -> javafx.application.Platform.runLater(this::redrawTimeline));
     final TimelineView timelineView = new TimelineView();
     final Button playButton = new Button();
-    final Label timeLabel = new Label("0:00.000 / 0:00.000");
+    final Label timeLabel = new Label(t("0:00.000 / 0:00.000"));
     final Label sourceLabel = new Label("");
 
     // barra e rodapé
     final Label fileLabel = new Label("");
-    final Label statusLabel = new Label("Abra um projeto (.newz.json)");
+    final Label statusLabel = new Label(t("Abra um projeto (.newz.json)"));
     final HBox footer = new HBox(8);
-    final Label problemSummary = new Label("Sem problemas");
+    final Label problemSummary = new Label(t("Sem problemas"));
     final StackPane problemIcon = new StackPane();
     final VBox problemsBox = new VBox();
     boolean problemsOpen;
@@ -213,7 +217,7 @@ public final class EditorApp extends Application {
         scene.addEventFilter(KeyEvent.KEY_PRESSED, this::shortcuts);
         applyTheme();
         stage.setScene(scene);
-        stage.setTitle("NewzEditor");
+        stage.setTitle(t("NewzEditor"));
         stage.getIcons().add(new javafx.scene.image.Image(getClass().getResource("/logo-icone.png").toExternalForm()));
         stage.setMinWidth(900);
         stage.setMinHeight(560);
@@ -221,7 +225,7 @@ public final class EditorApp extends Application {
         if (!Double.isNaN(x) && !Double.isNaN(y)) { stage.setX(x); stage.setY(y); }
         stage.setMaximized(PREFS.getBoolean("janelaMax", false));
         stage.setOnCloseRequest(e -> {
-            if (!confirmDiscard("Fechar o NewzEditor?")) { e.consume(); return; }
+            if (!confirmDiscard(t("Fechar o NewzEditor?"))) { e.consume(); return; }
             rememberWindow();
             shutdown();
         });
@@ -248,7 +252,7 @@ public final class EditorApp extends Application {
 
     void showHome() {
         if (shell.getChildren().contains(home)) { home.refresh(); return; }
-        if (!confirmDiscard("Voltar ao início?")) return;
+        if (!confirmDiscard(t("Voltar ao início?"))) return;
         player.pause();
         if (layers != null) layers.pauseAll();
         if (watcher != null) { watcher.close(); watcher = null; }
@@ -259,7 +263,7 @@ public final class EditorApp extends Application {
         undo.clear();
         redo.clear();
         shell.getChildren().setAll(home.refresh());
-        stage.setTitle("NewzEditor");
+        stage.setTitle(t("NewzEditor"));
     }
 
     void showEditor() {
@@ -294,16 +298,16 @@ public final class EditorApp extends Application {
     }
 
     void newProjectDialog() {
-        javafx.scene.control.TextInputDialog d = new javafx.scene.control.TextInputDialog("Meu vídeo");
-        d.setTitle("Novo projeto");
-        d.setHeaderText("Nome do projeto");
+        javafx.scene.control.TextInputDialog d = new javafx.scene.control.TextInputDialog(t("Meu vídeo"));
+        d.setTitle(t("Novo projeto"));
+        d.setHeaderText(t("Nome do projeto"));
         d.setContentText(null);
         styleDialog(d);
         d.showAndWait().ifPresent(name -> {
             try {
                 open(com.emgn.newzeditor.io.ProjectStore.create(projectsFolder(), name));
             } catch (IOException e) {
-                alert(Alert.AlertType.ERROR, "Não consegui criar o projeto", e.getMessage());
+                alert(Alert.AlertType.ERROR, t("Não consegui criar o projeto"), e.getMessage());
             }
         });
     }
@@ -316,15 +320,15 @@ public final class EditorApp extends Application {
             open(f);
             addMediaFiles(media);
         } catch (IOException e) {
-            alert(Alert.AlertType.ERROR, "Não consegui criar o projeto", e.getMessage());
+            alert(Alert.AlertType.ERROR, t("Não consegui criar o projeto"), e.getMessage());
         }
     }
 
     List<Node> themeControls() {
-        Button themeB = iconButton(Icons.THEME, "Tema escuro / claro", () -> { theme.setDark(!theme.dark()); applyTheme(); });
+        Button themeB = iconButton(Icons.THEME, t("Tema escuro / claro"), () -> { theme.setDark(!theme.dark()); applyTheme(); });
         MenuButton colors = new MenuButton(null, Icons.icon(Icons.PALETTE));
-        colors.setTooltip(new Tooltip("Estilo e cor de destaque"));
-        javafx.scene.control.CustomMenuItem styleTitle = new javafx.scene.control.CustomMenuItem(new Label("Estilo"), false);
+        colors.setTooltip(new Tooltip(t("Estilo e cor de destaque")));
+        javafx.scene.control.CustomMenuItem styleTitle = new javafx.scene.control.CustomMenuItem(new Label(t("Estilo")), false);
         styleTitle.getStyleClass().add("titulo-menu");
         colors.getItems().add(styleTitle);
         for (Theme.Style s : Theme.STYLES) {
@@ -332,16 +336,16 @@ public final class EditorApp extends Application {
             javafx.scene.layout.StackPane chip = new javafx.scene.layout.StackPane(new Circle(5, Color.web(s.accent())));
             chip.setStyle("-fx-background-color: " + s.dark().superficie() + "; -fx-background-radius: 4; -fx-border-color: " + s.dark().borda() + "; -fx-border-radius: 4;");
             chip.setPrefSize(22, 16);
-            MenuItem mi = new MenuItem(s.name(), chip);
-            mi.setOnAction(e -> { theme.setStyle(s); applyTheme(); setStatus("Estilo: " + s.name() + " (a cor de destaque pode ser trocada aqui embaixo)"); });
+            MenuItem mi = new MenuItem(t(s.name()), chip);
+            mi.setOnAction(e -> { theme.setStyle(s); applyTheme(); setStatus(t("Estilo: {0} (a cor de destaque pode ser trocada aqui embaixo)", t(s.name()))); });
             colors.getItems().add(mi);
         }
         colors.getItems().add(new javafx.scene.control.SeparatorMenuItem());
-        javafx.scene.control.CustomMenuItem accentTitle = new javafx.scene.control.CustomMenuItem(new Label("Cor de destaque"), false);
+        javafx.scene.control.CustomMenuItem accentTitle = new javafx.scene.control.CustomMenuItem(new Label(t("Cor de destaque")), false);
         accentTitle.getStyleClass().add("titulo-menu");
         colors.getItems().add(accentTitle);
         for (Theme.Accent a : Theme.ACCENTS) {
-            MenuItem mi = new MenuItem(a.name(), new Circle(7, Color.web(a.hex())));
+            MenuItem mi = new MenuItem(t(a.name()), new Circle(7, Color.web(a.hex())));
             mi.setOnAction(e -> { theme.setAccent(a); applyTheme(); });
             colors.getItems().add(mi);
         }
@@ -383,8 +387,8 @@ public final class EditorApp extends Application {
             List<Path> media = files.stream().filter(EditorApp::isMediaFile).toList();
             // o diálogo não pode abrir dentro do evento de soltar
             javafx.application.Platform.runLater(() -> {
-                if (projectFile != null) { if (confirmDiscard("Abrir o projeto arrastado?")) open(projectFile); }
-                else if (media.isEmpty()) setStatus("Arraste vídeos, áudios ou um projeto .newz.json");
+                if (projectFile != null) { if (confirmDiscard(t("Abrir o projeto arrastado?"))) open(projectFile); }
+                else if (media.isEmpty()) setStatus(t("Arraste vídeos, áudios ou um projeto .newz.json"));
                 else if (project == null) newProjectFromMedia(media);
                 else addMediaFiles(media);
             });
@@ -400,17 +404,17 @@ public final class EditorApp extends Application {
         TextFlow brand = new TextFlow(name, dot);
         fileLabel.getStyleClass().add("arquivo");
 
-        Button homeB = keyButton(Icons.HOME, "Voltar ao início: seus projetos", this::showHome, "Fechar projeto (voltar ao início)");
-        Button save = keyButton(Icons.SAVE, "Salvar", this::save, "Salvar");
-        Button undoB = keyButton(Icons.UNDO, "Desfazer", this::undo, "Desfazer");
-        Button redoB = keyButton(Icons.REDO, "Refazer", this::redo, "Refazer");
+        Button homeB = keyButton(Icons.HOME, t("Voltar ao início: seus projetos"), this::showHome, "Fechar projeto (voltar ao início)");
+        Button save = keyButton(Icons.SAVE, t("Salvar"), this::save, "Salvar");
+        Button undoB = keyButton(Icons.UNDO, t("Desfazer"), this::undo, "Desfazer");
+        Button redoB = keyButton(Icons.REDO, t("Refazer"), this::redo, "Refazer");
 
-        Button export = new Button("Exportar MP4", Icons.icon(Icons.EXPORT));
+        Button export = new Button(t("Exportar MP4"), Icons.icon(Icons.EXPORT));
         export.getStyleClass().add("primario");
-        export.setTooltip(keys.tip("Gera um MP4 igual à prévia", "Exportar MP4"));
+        export.setTooltip(keys.tip(t("Gera um MP4 igual à prévia"), "Exportar MP4"));
         export.setOnAction(e -> ExportDialog.chooseAndExport(this));
 
-        Button ai = iconButton(Icons.COPY, "Copiar pedido para IA: regras, mídias e JSON atual, para colar no Claude ou no GPT", this::copyAiPrompt);
+        Button ai = iconButton(Icons.COPY, t("Copiar pedido para IA: regras, mídias e JSON atual, para colar no Claude ou no GPT"), this::copyAiPrompt);
         savedLabel.getStyleClass().add("salvo");
         HBox titleBox = new HBox(8, fileLabel, savedLabel);
         titleBox.setAlignment(Pos.CENTER);
@@ -427,35 +431,37 @@ public final class EditorApp extends Application {
     }
 
     private javafx.scene.control.MenuBar buildMenuBar() {
-        javafx.scene.control.Menu fileMenu = new javafx.scene.control.Menu("Arquivo");
+        javafx.scene.control.Menu fileMenu = new javafx.scene.control.Menu(t("Arquivo"));
         fileMenu.getItems().addAll(
                 keys.menuItem("Novo projeto"), keys.menuItem("Abrir projeto"), keys.menuItem("Salvar"),
                 new javafx.scene.control.SeparatorMenuItem(),
                 keys.menuItem("Exportar MP4"),
-                Shortcuts.menuItem("Copiar pedido para IA", "", this::copyAiPrompt),
-                Shortcuts.menuItem("Mostrar na pasta", "", () -> { if (file != null) showInFolder(file); }),
+                Shortcuts.menuItem(t("Copiar pedido para IA"), "", this::copyAiPrompt),
+                Shortcuts.menuItem(t("Mostrar na pasta"), "", () -> { if (file != null) showInFolder(file); }),
                 keys.menuItem("Recarregar do disco"),
                 new javafx.scene.control.SeparatorMenuItem(),
                 keys.menuItem("Fechar projeto (voltar ao início)"));
-        javafx.scene.control.Menu edit = new javafx.scene.control.Menu("Editar");
+        javafx.scene.control.Menu edit = new javafx.scene.control.Menu(t("Editar"));
         edit.getItems().addAll(
                 keys.menuItem("Desfazer"), keys.menuItem("Refazer"),
                 new javafx.scene.control.SeparatorMenuItem(),
-                keys.menuItem("Dividir no cursor"), keys.menuItem("Entrada do trecho = cursor"), keys.menuItem("Saída do trecho = cursor"),
+                keys.menuItem("Dividir no cursor"), keys.menuItem("Dividir só o trecho escolhido"), keys.menuItem("Entrada do trecho = cursor"), keys.menuItem("Saída do trecho = cursor"),
                 keys.menuItem("Nova legenda no cursor"), keys.menuItem("Apagar o selecionado"),
                 keys.menuItem("Mover trecho para antes"), keys.menuItem("Mover trecho para depois"),
                 new javafx.scene.control.SeparatorMenuItem(),
                 keys.menuItem("Importar mídia"),
-                Shortcuts.menuItem("Vídeo com vários áudios: perguntar de novo", "", () -> {
+                Shortcuts.menuItem(t("Vídeo com vários áudios: perguntar de novo"), "", () -> {
                     PREFS.remove("separarAudios");
-                    setStatus("No próximo vídeo com vários áudios, o editor pergunta se quer separar");
+                    setStatus(t("No próximo vídeo com vários áudios, o editor pergunta se quer separar"));
                 }));
-        javafx.scene.control.Menu view = new javafx.scene.control.Menu("Exibir");
+        javafx.scene.control.Menu view = new javafx.scene.control.Menu(t("Exibir"));
         view.getItems().addAll(
                 keys.menuItem("Mostrar/esconder biblioteca"), keys.menuItem("Mostrar/esconder detalhes"),
                 keys.menuItem("Mostrar/esconder problemas"),
                 new javafx.scene.control.SeparatorMenuItem(),
-                keys.menuItem("Tema escuro/claro"), keys.menuItem("Atalhos do teclado"));
+                keys.menuItem("Tema escuro/claro"), keys.menuItem("Atalhos do teclado"),
+                new javafx.scene.control.SeparatorMenuItem(),
+                Shortcuts.menuItem(t("Configurações"), "", this::showSettings));
         javafx.scene.control.MenuBar bar = new javafx.scene.control.MenuBar(fileMenu, edit, view);
         for (javafx.scene.control.Menu m : bar.getMenus())
             m.setOnShown(e -> { if (m.getParentPopup() != null && m.getParentPopup().getScene() != null) theme.apply(m.getParentPopup().getScene().getRoot()); });
@@ -463,8 +469,22 @@ public final class EditorApp extends Application {
         return bar;
     }
 
+    /** Configurações numa janela (no início, onde não há o painel da direita). */
+    void settingsDialog() {
+        Dialog<Void> d = new Dialog<>();
+        d.initOwner(stage);
+        d.setTitle(t("Configurações"));
+        Node n = new SettingsPanel(this).node();
+        ((javafx.scene.layout.Region) n).setPrefSize(460, 560);
+        d.getDialogPane().setContent(n);
+        d.getDialogPane().getButtonTypes().add(new ButtonType(t("Fechar"), ButtonBar.ButtonData.CANCEL_CLOSE));
+        d.getDialogPane().getStylesheets().setAll(stage.getScene().getStylesheets());
+        d.getDialogPane().setStyle(stage.getScene().getRoot().getStyle());
+        d.showAndWait();
+    }
+
     Button helpButton() {
-        return keyButton(Icons.KEYBOARD, "Atalhos do teclado: ver e trocar as teclas", this::toggleHelp, "Atalhos do teclado");
+        return keyButton(Icons.KEYBOARD, t("Atalhos do teclado: ver e trocar as teclas"), this::toggleHelp, "Atalhos do teclado");
     }
 
     /** Coloca biblioteca | prévia | detalhes lado a lado, respeitando o que você escondeu. */
@@ -511,33 +531,33 @@ public final class EditorApp extends Application {
     }
 
     private Node buildLibrary() {
-        Button importB = new Button("Importar", Icons.icon(Icons.ADD));
+        Button importB = new Button(t("Importar"), Icons.icon(Icons.ADD));
         importB.getStyleClass().add("secundario");
-        importB.setTooltip(keys.tip("Importar mídia: entra como trecho inteiro no fim da timeline", "Importar mídia"));
+        importB.setTooltip(keys.tip(t("Importar mídia: entra como trecho inteiro no fim da timeline"), "Importar mídia"));
         importB.setOnAction(e -> addMedia());
         importB.setFocusTraversable(false);
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox head = new HBox(6, section("MÍDIAS"), spacer, importB);
+        HBox head = new HBox(6, section(t("MÍDIAS")), spacer, importB);
         head.setAlignment(Pos.CENTER_LEFT);
         VBox.setVgrow(mediaList, Priority.ALWAYS);
-        mediaList.setPlaceholder(hint("Nenhuma mídia. Importe ou arraste um vídeo para a janela."));
+        mediaList.setPlaceholder(hint(t("Nenhuma mídia. Importe ou arraste um vídeo para a janela.")));
         mediaList.setCellFactory(lv -> new MediaCell());
         HBox tools = new HBox(2,
-                iconButton(Icons.LINK, "Relocalizar: escolher onde o arquivo está agora", this::relocateSelected),
-                iconButton(Icons.SEARCH, "Procurar automaticamente pelo nome", this::autoLocateMissing));
-        Button music = new Button("Música");
-        music.setTooltip(new Tooltip("Pôr a mídia escolhida como música, a partir do cursor (faixa de áudio)"));
+                iconButton(Icons.LINK, t("Relocalizar: escolher onde o arquivo está agora"), this::relocateSelected),
+                iconButton(Icons.SEARCH, t("Procurar automaticamente pelo nome"), this::autoLocateMissing));
+        Button music = new Button(t("Música"));
+        music.setTooltip(new Tooltip(t("Pôr a mídia escolhida como música, a partir do cursor (faixa de áudio)")));
         music.setOnAction(e -> placeOnTrack(selectedMedia(), Project.TrackKind.AUDIO));
-        Button over = new Button("Por cima");
-        over.setTooltip(new Tooltip("Pôr a mídia escolhida por cima do vídeo, a partir do cursor (faixa de vídeo)"));
+        Button over = new Button(t("Por cima"));
+        over.setTooltip(new Tooltip(t("Pôr a mídia escolhida por cima do vídeo, a partir do cursor (faixa de vídeo)")));
         over.setOnAction(e -> placeOnTrack(selectedMedia(), Project.TrackKind.VIDEO));
         for (Button b : List.of(music, over)) { b.setFocusTraversable(false); b.getStyleClass().add("secundario"); }
         HBox place = new HBox(6, music, over);
         place.setVisible(false);
         place.setManaged(false); // ficam na barra de ícones da esquerda
         VBox box = new VBox(10, head, mediaList, tools, place,
-                hint("Os arquivos de mídia nunca são alterados."));
+                hint(t("Os arquivos de mídia nunca são alterados.")));
         box.setPadding(new Insets(12));
         box.setMinWidth(170);
         box.getStyleClass().add("lateral");
@@ -546,32 +566,32 @@ public final class EditorApp extends Application {
 
     private Node buildTimelinePane() {
         // esquerda: ferramentas · meio: tocar e tempo · direita: faixa e zoom (como nos editores de vídeo do Windows)
-        Button zoomOut = iconText("−", "Afastar", "Afastar (zoom −)"), zoomIn = iconText("+", "Aproximar (Ctrl+roda do mouse também)", "Aproximar (zoom +)");
-        Button fitB = iconText("Tudo", "Ajustar à tela: mostra a montagem inteira", "Ajustar à tela");
+        Button zoomOut = iconText("−", t("Afastar"), "Afastar (zoom −)"), zoomIn = iconText("+", t("Aproximar (Ctrl+roda do mouse também)"), "Aproximar (zoom +)");
+        Button fitB = iconText(t("Tudo"), t("Ajustar à tela: mostra a montagem inteira"), "Ajustar à tela");
         zoomOut.setOnAction(e -> timelineView.zoom(1 / 1.5));
         zoomIn.setOnAction(e -> timelineView.zoom(1.5));
         fitB.setOnAction(e -> timelineView.fit());
-        javafx.scene.control.MenuButton addTrackB = new javafx.scene.control.MenuButton("Faixa", Icons.icon(Icons.ADD));
-        addTrackB.setTooltip(new Tooltip("Nova faixa. Botão direito no nome de uma faixa: volume, renomear e mais"));
-        MenuItem addAudio = new MenuItem("Nova faixa de áudio (música)");
+        javafx.scene.control.MenuButton addTrackB = new javafx.scene.control.MenuButton(t("Faixa"), Icons.icon(Icons.ADD));
+        addTrackB.setTooltip(new Tooltip(t("Nova faixa. Botão direito no nome de uma faixa: volume, renomear e mais")));
+        MenuItem addAudio = new MenuItem(t("Nova faixa de áudio (música)"));
         addAudio.setOnAction(e -> addTrack(Project.TrackKind.AUDIO));
-        MenuItem addVideo = new MenuItem("Nova faixa de vídeo (por cima)");
+        MenuItem addVideo = new MenuItem(t("Nova faixa de vídeo (por cima)"));
         addVideo.setOnAction(e -> addTrack(Project.TrackKind.VIDEO));
         addTrackB.getItems().addAll(addAudio, addVideo);
         addTrackB.setOnShown(e -> { if (addTrackB.getContextMenu() != null) theme.apply(addTrackB.getContextMenu().getScene().getRoot()); });
 
         HBox tools = new HBox(2,
-                keyButton(Icons.CUT, "Dividir no cursor", this::splitAtCursor, "Dividir no cursor"),
-                keyButton(Icons.DELETE, "Apagar o selecionado", this::deleteSelected, "Apagar o selecionado"));
+                keyButton(Icons.CUT, t("Dividir no cursor"), this::splitAtCursor, "Dividir no cursor"),
+                keyButton(Icons.DELETE, t("Apagar o selecionado"), this::deleteSelected, "Apagar o selecionado"));
         tools.setAlignment(Pos.CENTER_LEFT);
 
         playButton.getStyleClass().add("tocar");
         playButton.setOnAction(e -> player.togglePlay());
-        playButton.setTooltip(keys.tip("Tocar / pausar", "Tocar / pausar"));
+        playButton.setTooltip(keys.tip(t("Tocar / pausar"), "Tocar / pausar"));
         updatePlayIcon();
-        Button toStart = keyButton(Icons.TO_START, "Ir para o início", () -> seekTo(0), "Início");
-        Button prevCut = keyButton(Icons.PREV_CUT, "Corte anterior", () -> jumpCut(-1), "Corte anterior");
-        Button nextCut = keyButton(Icons.NEXT_CUT, "Próximo corte", () -> jumpCut(1), "Próximo corte");
+        Button toStart = keyButton(Icons.TO_START, t("Ir para o início"), () -> seekTo(0), "Início");
+        Button prevCut = keyButton(Icons.PREV_CUT, t("Corte anterior"), () -> jumpCut(-1), "Corte anterior");
+        Button nextCut = keyButton(Icons.NEXT_CUT, t("Próximo corte"), () -> jumpCut(1), "Próximo corte");
         timeLabel.getStyleClass().add("tempo");
         sourceLabel.getStyleClass().add("dica");
         HBox transport = new HBox(6, toStart, prevCut, playButton, nextCut, gap(6), timeLabel);
@@ -618,11 +638,11 @@ public final class EditorApp extends Application {
     }
 
     private Node buildLeftRail() {
-        mediaRailB = railButton(Icons.MOVIE, "Mídia", "Sua mídia: mostrar ou esconder a biblioteca", () -> togglePane("verBiblioteca"));
-        Button music = railButton(Icons.MUSIC, "Música", "Pôr a mídia escolhida como música, a partir do cursor", () -> placeFromRail(Project.TrackKind.AUDIO));
-        Button over = railButton(Icons.LAYERS, "Por cima", "Pôr a mídia escolhida por cima do vídeo, a partir do cursor", () -> placeFromRail(Project.TrackKind.VIDEO));
-        Button text = railButton(Icons.TEXT, "Texto", "Nova legenda no cursor", () -> { showDetails(1); addCaptionAtCursor(); });
-        Button rec = railButton(Icons.RECORD, "Gravar", "Gravador de tela e live: em breve", () -> {});
+        mediaRailB = railButton(Icons.MOVIE, t("Mídia"), t("Sua mídia: mostrar ou esconder a biblioteca"), () -> togglePane("verBiblioteca"));
+        Button music = railButton(Icons.MUSIC, t("Música"), t("Pôr a mídia escolhida como música, a partir do cursor"), () -> placeFromRail(Project.TrackKind.AUDIO));
+        Button over = railButton(Icons.LAYERS, t("Por cima"), t("Pôr a mídia escolhida por cima do vídeo, a partir do cursor"), () -> placeFromRail(Project.TrackKind.VIDEO));
+        Button text = railButton(Icons.TEXT, t("Texto"), t("Nova legenda no cursor"), () -> { showDetails(1); addCaptionAtCursor(); });
+        Button rec = railButton(Icons.RECORD, t("Gravar"), t("Gravador de tela e live: em breve"), () -> {});
         rec.setDisable(true);
         leftRail.addAll(List.of(mediaRailB, music, over, text, rec));
         VBox rail = new VBox(4);
@@ -636,21 +656,27 @@ public final class EditorApp extends Application {
     private void placeFromRail(Project.TrackKind kind) {
         if (selectedMedia() == null) {
             if (!PREFS.getBoolean("verBiblioteca", true)) togglePane("verBiblioteca");
-            setStatus("Escolha uma mídia na biblioteca e clique de novo em " + (kind == Project.TrackKind.AUDIO ? "Música" : "Por cima"));
+            setStatus(t("Escolha uma mídia na biblioteca e clique de novo em {0}", kind == Project.TrackKind.AUDIO ? t("Música") : t("Por cima")));
             return;
         }
         placeOnTrack(selectedMedia(), kind);
     }
 
     private Node buildRightRail() {
-        String[][] items = {{Icons.LIST, "Trechos"}, {Icons.CAPTIONS, "Legendas"}, {Icons.CODE, "JSON"}, {Icons.HISTORY, "Mudanças"}, {Icons.SPARK, "Claude"}};
+        String[][] items = {{Icons.LIST, t("Trechos")}, {Icons.CAPTIONS, t("Legendas")}, {Icons.CODE, "JSON"}, {Icons.HISTORY, t("Mudanças")}, {Icons.SPARK, "Claude"}};
         for (int i = 0; i < items.length; i++) {
             int tab = i;
-            rightRail.add(railButton(items[i][0], items[i][1], items[i][1] + ": clique de novo para esconder o painel", () -> railTab(tab)));
+            rightRail.add(railButton(items[i][0], items[i][1], t("{0}: clique de novo para esconder o painel", items[i][1]), () -> railTab(tab)));
         }
         tabs.getSelectionModel().selectedIndexProperty().addListener((o, a, b) -> updateRails());
+        // Configurações embaixo, separada dos painéis do projeto
+        Button settingsB = railButton(Icons.SETTINGS, t("Config."), t("Configurações: idioma, aparência e mais"), () -> railTab(SETTINGS_TAB));
+        rightRail.add(settingsB);
+        Region railSpace = new Region();
+        VBox.setVgrow(railSpace, Priority.ALWAYS);
         VBox rail = new VBox(4);
-        rail.getChildren().addAll(rightRail);
+        rail.getChildren().addAll(rightRail.subList(0, rightRail.size() - 1));
+        rail.getChildren().addAll(railSpace, settingsB);
         rail.setPadding(new Insets(8, 4, 8, 4));
         rail.getStyleClass().add("trilho");
         updateRails();
@@ -677,6 +703,13 @@ public final class EditorApp extends Application {
             rightRail.get(i).pseudoClassStateChanged(ATIVO, det && tabs.getSelectionModel().getSelectedIndex() == i);
     }
 
+    /** Aba das configurações (a última do painel da direita). */
+    static final int SETTINGS_TAB = 5;
+    final SettingsPanel settings = new SettingsPanel(this);
+
+    /** Abre as configurações (também pelo menu e pelo início). */
+    void showSettings() { showDetails(SETTINGS_TAB); }
+
     private static final javafx.css.PseudoClass ATIVO = javafx.css.PseudoClass.getPseudoClass("ativo");
 
     private Node buildPreview() {
@@ -697,6 +730,7 @@ public final class EditorApp extends Application {
         VBox.setVgrow(video, Priority.ALWAYS);
 
         timelineView.setOnSeek(ms -> player.seek(ms));
+        timelineView.setOnScrub(ms -> player.scrub(ms));
         timelineView.setOnClipClicked(id -> { tabs.getSelectionModel().select(0); selectClip(id); });
         timelineView.setOnCaptionClicked(id -> { tabs.getSelectionModel().select(1); selectCaption(id); });
         timelineView.setOnTrackToggle(this::toggleTrack);
@@ -715,11 +749,12 @@ public final class EditorApp extends Application {
     private Node buildSide() {
         tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
         tabs.getTabs().addAll(
-                new Tab("Trechos", buildClipPanel()),
-                new Tab("Legendas", buildCaptionPanel()),
-                new Tab("JSON", buildJsonPanel()),
-                new Tab("Mudanças", buildChangePanel()),
-                new Tab("Claude", claude.node()));
+                new Tab(t("Trechos"), buildClipPanel()),
+                new Tab(t("Legendas"), buildCaptionPanel()),
+                new Tab(t("JSON"), buildJsonPanel()),
+                new Tab(t("Mudanças"), buildChangePanel()),
+                new Tab(t("Claude"), claude.node()),
+                new Tab(t("Configurações"), settings.node()));
         tabs.getSelectionModel().select(Math.min(PREFS.getInt("aba", 0), tabs.getTabs().size() - 1));
         tabs.getSelectionModel().selectedIndexProperty().addListener((o, a, b) -> PREFS.putInt("aba", b.intValue()));
         tabs.setMinWidth(300);
@@ -731,22 +766,22 @@ public final class EditorApp extends Application {
         clipList.setPrefHeight(170);
         clipList.getSelectionModel().selectedIndexProperty().addListener((o, a, b) -> { if (clipList.isFocused()) lastSelection = "clip"; fillClipForm(); });
         GridPane form = grid();
-        form.addRow(0, new Label("Entrada"), clipIn, unit("ms no original"));
-        form.addRow(1, new Label("Saída"), clipOut, unit("ms no original"));
-        form.addRow(2, new Label("Nome"), clipLabel);
-        form.addRow(3, new Label("Na timeline"), clipStart, unit("ms (música, vídeo por cima)"));
-        form.addRow(4, new Label("Volume"), clipVol, unit("% (100 = original)"));
-        clipStart.setTooltip(new Tooltip("Onde o trecho começa na timeline. Na faixa principal a posição é a ordem da lista."));
+        form.addRow(0, new Label(t("Entrada")), clipIn, unit(t("ms no original")));
+        form.addRow(1, new Label(t("Saída")), clipOut, unit(t("ms no original")));
+        form.addRow(2, new Label(t("Nome")), clipLabel);
+        form.addRow(3, new Label(t("Na timeline")), clipStart, unit(t("ms (música, vídeo por cima)")));
+        form.addRow(4, new Label(t("Volume")), clipVol, unit(t("% (100 = original)")));
+        clipStart.setTooltip(new Tooltip(t("Onde o trecho começa na timeline. Na faixa principal a posição é a ordem da lista.")));
         autoApply(this::applyClipForm, clipIn, clipOut, clipLabel, clipStart, clipVol);
         HBox tools = new HBox(2,
-                keyButton(Icons.MARK_IN, "Entrada do trecho = cursor: corta o começo", () -> clipFromCursor(true), "Entrada do trecho = cursor"),
-                keyButton(Icons.MARK_OUT, "Saída do trecho = cursor: corta o fim", () -> clipFromCursor(false), "Saída do trecho = cursor"),
-                keyButton(Icons.CUT, "Dividir no cursor", this::splitAtCursor, "Dividir no cursor"),
-                keyButton(Icons.UP, "Mover para antes", () -> moveClip(-1), "Mover trecho para antes"),
-                keyButton(Icons.DOWN, "Mover para depois", () -> moveClip(1), "Mover trecho para depois"),
-                keyButton(Icons.DELETE, "Excluir trecho: a mídia não é apagada", this::deleteClip, "Apagar o selecionado"));
-        VBox box = new VBox(10, section("TRECHOS NA ORDEM DA TIMELINE"), clipList, tools, form,
-                hint("Enter ou sair do campo aplica."));
+                keyButton(Icons.MARK_IN, t("Entrada do trecho = cursor: corta o começo"), () -> clipFromCursor(true), "Entrada do trecho = cursor"),
+                keyButton(Icons.MARK_OUT, t("Saída do trecho = cursor: corta o fim"), () -> clipFromCursor(false), "Saída do trecho = cursor"),
+                keyButton(Icons.CUT, t("Dividir no cursor"), this::splitAtCursor, "Dividir no cursor"),
+                keyButton(Icons.UP, t("Mover para antes"), () -> moveClip(-1), "Mover trecho para antes"),
+                keyButton(Icons.DOWN, t("Mover para depois"), () -> moveClip(1), "Mover trecho para depois"),
+                keyButton(Icons.DELETE, t("Excluir trecho: a mídia não é apagada"), this::deleteClip, "Apagar o selecionado"));
+        VBox box = new VBox(10, section(t("TRECHOS NA ORDEM DA TIMELINE")), clipList, tools, form,
+                hint(t("Enter ou sair do campo aplica.")));
         box.setPadding(new Insets(12));
         return scroll(box);
     }
@@ -757,9 +792,9 @@ public final class EditorApp extends Application {
         capText.setPrefRowCount(3);
         capText.setWrapText(true);
         GridPane form = grid();
-        form.addRow(0, new Label("Trecho"), capClip);
-        form.addRow(1, new Label("Início"), capStart, unit("ms no trecho"));
-        form.addRow(2, new Label("Fim"), capEnd, unit("ms no trecho"));
+        form.addRow(0, new Label(t("Trecho")), capClip);
+        form.addRow(1, new Label(t("Início")), capStart, unit(t("ms no trecho")));
+        form.addRow(2, new Label(t("Fim")), capEnd, unit(t("ms no trecho")));
         form.add(capText, 0, 3, 3, 1);
         autoApply(this::applyCaptionForm, capStart, capEnd, capText);
         capClip.setOnAction(e -> { if (!filling) applyCaptionForm(); });
@@ -767,11 +802,11 @@ public final class EditorApp extends Application {
             if (e.getCode() == KeyCode.ENTER && !e.isShiftDown()) { applyCaptionForm(); e.consume(); }
         });
         HBox tools = new HBox(2,
-                keyButton(Icons.ADD, "Nova legenda de 2 s no cursor", this::addCaptionAtCursor, "Nova legenda no cursor"),
-                iconButton(Icons.AT_CURSOR, "Legenda começa no cursor (mantém a duração)", this::captionStartAtCursor),
-                keyButton(Icons.DELETE, "Excluir legenda", this::deleteCaption, "Apagar o selecionado"));
-        VBox box = new VBox(10, section("LEGENDAS"), captionList, tools, form,
-                hint("Tempos contados do início do trecho. Enter aplica; Shift+Enter quebra a linha."));
+                keyButton(Icons.ADD, t("Nova legenda de 2 s no cursor"), this::addCaptionAtCursor, "Nova legenda no cursor"),
+                iconButton(Icons.AT_CURSOR, t("Legenda começa no cursor (mantém a duração)"), this::captionStartAtCursor),
+                keyButton(Icons.DELETE, t("Excluir legenda"), this::deleteCaption, "Apagar o selecionado"));
+        VBox box = new VBox(10, section(t("LEGENDAS")), captionList, tools, form,
+                hint(t("Tempos contados do início do trecho. Enter aplica; Shift+Enter quebra a linha.")));
         box.setPadding(new Insets(12));
         return scroll(box);
     }
@@ -780,34 +815,34 @@ public final class EditorApp extends Application {
         jsonArea.getStyleClass().add("codigo");
         jsonArea.setWrapText(false);
         jsonArea.textProperty().addListener((o, a, b) -> {
-            if (jsonArea.isFocused()) { jsonTouched = true; jsonHint.setText("Mudanças não aplicadas"); }
+            if (jsonArea.isFocused()) { jsonTouched = true; jsonHint.setText(t("Mudanças não aplicadas")); }
         });
         VBox.setVgrow(jsonArea, Priority.ALWAYS);
-        Button apply = new Button("Aplicar JSON");
+        Button apply = new Button(t("Aplicar JSON"));
         apply.getStyleClass().add("secundario");
         apply.setOnAction(e -> applyJson());
-        Button reset = new Button("Descartar");
+        Button reset = new Button(t("Descartar"));
         reset.setOnAction(e -> { jsonTouched = false; refreshJson(); });
         jsonHint.getStyleClass().add("dica");
         HBox row = new HBox(6, apply, reset, jsonHint);
         row.setAlignment(Pos.CENTER_LEFT);
-        VBox box = new VBox(10, section("O MESMO JSON QUE A IA ESCREVE"), jsonArea, row);
+        VBox box = new VBox(10, section(t("O MESMO JSON QUE A IA ESCREVE")), jsonArea, row);
         box.setPadding(new Insets(12));
         return box;
     }
 
     private Node buildChangePanel() {
         VBox.setVgrow(changeLog, Priority.ALWAYS);
-        Button clear = new Button("Limpar");
+        Button clear = new Button(t("Limpar"));
         clear.setOnAction(e -> changeLog.getItems().clear());
-        VBox box = new VBox(10, section("O QUE MUDOU, POR VOCÊ OU FORA DO EDITOR"), changeLog, clear);
+        VBox box = new VBox(10, section(t("O QUE MUDOU, POR VOCÊ OU FORA DO EDITOR")), changeLog, clear);
         box.setPadding(new Insets(12));
         return box;
     }
 
     private Node buildFooter() {
         problemList.setPrefHeight(110);
-        problemList.setPlaceholder(new Label("Sem problemas"));
+        problemList.setPlaceholder(new Label(t("Sem problemas")));
         problemList.setCellFactory(lv -> new ListCell<>() {
             @Override protected void updateItem(Problem p, boolean empty) {
                 super.updateItem(p, empty);
@@ -836,7 +871,7 @@ public final class EditorApp extends Application {
         footer.getStyleClass().add("rodape");
         footer.setCursor(javafx.scene.Cursor.HAND);
         footer.setOnMouseClicked(e -> setProblemsOpen(!problemsOpen));
-        Tooltip.install(footer, new Tooltip("Clique para mostrar ou esconder a lista de problemas"));
+        Tooltip.install(footer, new Tooltip(t("Clique para mostrar ou esconder a lista de problemas")));
         updateProblemSummary();
         return new VBox(problemsBox, footer);
     }
@@ -855,10 +890,10 @@ public final class EditorApp extends Application {
         problemIcon.setScaleY(0.7);
         footer.getStyleClass().remove("com-erro");
         if (errors > 0) footer.getStyleClass().add("com-erro");
-        problemSummary.setText(errors + warnings == 0 ? "Sem problemas"
-                : (errors > 0 ? errors + (errors == 1 ? " erro" : " erros") : "")
+        problemSummary.setText(errors + warnings == 0 ? t("Sem problemas")
+                : (errors > 0 ? n(errors, "{0} erro", "{0} erros") : "")
                 + (errors > 0 && warnings > 0 ? " · " : "")
-                + (warnings > 0 ? warnings + (warnings == 1 ? " aviso" : " avisos") : ""));
+                + (warnings > 0 ? n(warnings, "{0} aviso", "{0} avisos") : ""));
         if (errors > 0) setProblemsOpen(true);
         else if (errors + warnings == 0) setProblemsOpen(false);
     }
@@ -902,12 +937,12 @@ public final class EditorApp extends Application {
     // ---------------------------------------------------------------- abrir / recarregar
 
     void chooseAndOpen() {
-        if (!confirmDiscard("Abrir outro projeto?")) return;
+        if (!confirmDiscard(t("Abrir outro projeto?"))) return;
         FileChooser fc = new FileChooser();
-        fc.setTitle("Abrir projeto NewzEditor");
+        fc.setTitle(t("Abrir projeto NewzEditor"));
         fc.getExtensionFilters().addAll(
-                new FileChooser.ExtensionFilter("Projeto NewzEditor", "*.newz.json", "*.json"),
-                new FileChooser.ExtensionFilter("Todos os arquivos", "*.*"));
+                new FileChooser.ExtensionFilter(t("Projeto NewzEditor"), "*.newz.json", "*.json"),
+                new FileChooser.ExtensionFilter(t("Todos os arquivos"), "*.*"));
         File last = new File(PREFS.get("ultimaPasta", System.getProperty("user.home")));
         if (last.isDirectory()) fc.setInitialDirectory(last);
         File f = fc.showOpenDialog(stage);
@@ -921,13 +956,13 @@ public final class EditorApp extends Application {
         try {
             text = readText(f);
         } catch (IOException e) {
-            alert(Alert.AlertType.ERROR, "Não consegui ler o arquivo", e.getMessage());
+            alert(Alert.AlertType.ERROR, t("Não consegui ler o arquivo"), e.getMessage());
             return;
         }
         List<Problem> parse = new ArrayList<>();
         Project p = ProjectFile.parse(text, parse);
         if (p == null) {
-            alert(Alert.AlertType.ERROR, "O projeto não pôde ser aberto",
+            alert(Alert.AlertType.ERROR, t("O projeto não pôde ser aberto"),
                     String.join("\n", parse.stream().map(Problem::toString).toList()));
             return;
         }
@@ -945,9 +980,8 @@ public final class EditorApp extends Application {
         showEditor();
         startWatching();
         claude.setProject(file);
-        setStatus((sameFile ? "Recarregado" : "Aberto") + " às " + LocalTime.now().format(HOUR)
-                + " · mudanças feitas fora do editor aparecem sozinhas");
-        log(sameFile ? "Recarregado do disco" : "Aberto: " + f.getFileName(), before == null ? List.of() : ProjectDiff.describe(before, p));
+        setStatus(t(sameFile ? "Recarregado às {0} · mudanças feitas fora do editor aparecem sozinhas" : "Aberto às {0} · mudanças feitas fora do editor aparecem sozinhas", LocalTime.now().format(HOUR)));
+        log(sameFile ? t("Recarregado do disco") : t("Aberto: {0}", f.getFileName()), before == null ? List.of() : ProjectDiff.describe(before, p));
         refreshAll(parse);
         if (!sameFile) player.seek(0);
         offerMissingMediaSearch();
@@ -959,7 +993,7 @@ public final class EditorApp extends Application {
             watcher = new ProjectWatcher(file, this::onExternalChange);
         } catch (IOException e) {
             watcher = null;
-            setStatus("Aviso: não vou perceber mudanças feitas fora do editor (" + e.getMessage() + ")");
+            setStatus(t("Aviso: não vou perceber mudanças feitas fora do editor ({0})", e.getMessage()));
         }
     }
 
@@ -972,7 +1006,7 @@ public final class EditorApp extends Application {
         List<Problem> parse = new ArrayList<>();
         Project incoming = ProjectFile.parse(text, parse);
         if (incoming == null) {
-            setStatus("O arquivo foi alterado fora do editor, mas o JSON tem erro. Mantive a versão aberta.");
+            setStatus(t("O arquivo foi alterado fora do editor, mas o JSON tem erro. Mantive a versão aberta."));
             problems = parse;
             problemList.setItems(FXCollections.observableArrayList(parse));
             updateProblemSummary();
@@ -981,16 +1015,16 @@ public final class EditorApp extends Application {
         List<String> diff = ProjectDiff.describe(project, incoming);
         if (dirty) {
             Alert a = new Alert(Alert.AlertType.CONFIRMATION);
-            a.setTitle("Projeto alterado fora do editor");
-            a.setHeaderText("O arquivo mudou no disco (talvez o Claude tenha editado), e você tem mudanças não salvas.");
-            a.setContentText("Mudanças no arquivo:\n• " + String.join("\n• ", diff));
-            ButtonType load = new ButtonType("Usar a versão do disco", ButtonBar.ButtonData.OK_DONE);
-            ButtonType keep = new ButtonType("Manter as minhas", ButtonBar.ButtonData.CANCEL_CLOSE);
+            a.setTitle(t("Projeto alterado fora do editor"));
+            a.setHeaderText(t("O arquivo mudou no disco (talvez o Claude tenha editado), e você tem mudanças não salvas."));
+            a.setContentText(t("Mudanças no arquivo:") + "\n• " + String.join("\n• ", diff));
+            ButtonType load = new ButtonType(t("Usar a versão do disco"), ButtonBar.ButtonData.OK_DONE);
+            ButtonType keep = new ButtonType(t("Manter as minhas"), ButtonBar.ButtonData.CANCEL_CLOSE);
             a.getButtonTypes().setAll(load, keep);
             styleDialog(a);
             if (a.showAndWait().orElse(keep) != load) {
                 diskText = text; // não perguntar de novo pela mesma versão
-                log("Mudança externa ignorada (você manteve as suas)", diff);
+                log(t("Mudança externa ignorada (você manteve as suas)"), diff);
                 return;
             }
         }
@@ -1001,12 +1035,12 @@ public final class EditorApp extends Application {
         undo.clear();
         redo.clear();
         jsonTouched = false;
-        log("Alterado fora do editor", diff);
-        claude.projectChanged(incoming.createdBy == null || incoming.createdBy.isBlank() ? "outro programa" : incoming.createdBy, diff);
+        log(t("Alterado fora do editor"), diff);
+        claude.projectChanged(incoming.createdBy == null || incoming.createdBy.isBlank() ? t("outro programa") : incoming.createdBy, diff);
         tabs.getSelectionModel().select(claude.active() ? 4 : 3);
         refreshAll(parse);
         player.seek(pos);
-        setStatus("Recarregado: o arquivo foi alterado fora do editor às " + LocalTime.now().format(HOUR));
+        setStatus(t("Recarregado: o arquivo foi alterado fora do editor às {0}", LocalTime.now().format(HOUR)));
     }
 
     // ---------------------------------------------------------------- atualizar a tela
@@ -1062,7 +1096,7 @@ public final class EditorApp extends Application {
         for (Project.Media m : project.media) {
             Path f = MediaPaths.portabilityIssue(m.path) == null ? MediaPaths.resolve(file.getParent(), m.path) : null;
             boolean ok = f != null && Files.isRegularFile(f);
-            mediaItems.add((ok ? "✓  " : "✗  não encontrada · ") + m.path
+            mediaItems.add((ok ? "✓  " : "✗  " + t("não encontrada") + " · ") + m.path
                     + (m.durationMs != null ? "   " + Main.fmt(m.durationMs) : ""));
         }
         mediaList.setItems(FXCollections.observableArrayList(mediaItems));
@@ -1084,7 +1118,7 @@ public final class EditorApp extends Application {
     private void updateTitle() {
         String name = file == null ? "" : file.getFileName().toString();
         fileLabel.setText(project != null && project.title != null ? project.title : name);
-        savedLabel.setText(dirty ? "não salvo" : "salvo");
+        savedLabel.setText(dirty ? t("não salvo") : t("salvo"));
         savedLabel.getStyleClass().remove("nao-salvo");
         if (dirty) savedLabel.getStyleClass().add("nao-salvo");
         stage.setTitle((dirty ? "• " : "") + "NewzEditor — " + name);
@@ -1095,9 +1129,10 @@ public final class EditorApp extends Application {
         Timeline tl = new Timeline(project);
         timeLabel.setText(Main.fmt(ms) + " / " + Main.fmt(tl.totalMs()));
         timelineView.setPosition(ms);
-        if (layers != null) layers.update(ms, player.isPlaying());
+        // arrastando a agulha: música e vídeo por cima buscam junto com o vídeo principal (não a cada evento)
+        if (layers != null && !player.scrubHeld()) layers.update(ms, player.isPlaying());
         Timeline.Position pos = tl.locate(ms);
-        sourceLabel.setText(pos == null ? "" : project.clips.get(pos.clipIndex()).id + " · original " + Main.fmt(pos.sourceMs()));
+        sourceLabel.setText(pos == null ? "" : project.clips.get(pos.clipIndex()).id + " · " + t("original {0}", Main.fmt(pos.sourceMs())));
         String text = captionTextAt(ms);
         captionOverlay.setText(text == null ? "" : text);
         captionOverlay.setVisible(text != null);
@@ -1126,22 +1161,22 @@ public final class EditorApp extends Application {
         change.run();
         dirty = true;
         jsonTouched = false;
-        log("Você: " + what, ProjectDiff.describe(before, project));
+        log(t("Você: {0}", what), ProjectDiff.describe(before, project));
         refreshAll(List.of());
     }
 
     void undo() {
         if (project == null) return;
-        if (undo.isEmpty()) { setStatus("Nada para desfazer"); return; }
+        if (undo.isEmpty()) { setStatus(t("Nada para desfazer")); return; }
         redo.push(ProjectFile.toJson(project));
-        restore(undo.pop(), "Desfeito");
+        restore(undo.pop(), t("Desfeito"));
     }
 
     void redo() {
         if (project == null) return;
-        if (redo.isEmpty()) { setStatus("Nada para refazer"); return; }
+        if (redo.isEmpty()) { setStatus(t("Nada para refazer")); return; }
         undo.push(ProjectFile.toJson(project));
-        restore(redo.pop(), "Refeito");
+        restore(redo.pop(), t("Refeito"));
     }
 
     private void restore(String json, String what) {
@@ -1151,7 +1186,7 @@ public final class EditorApp extends Application {
         jsonTouched = false;
         log(what, ProjectDiff.describe(before, project));
         refreshAll(List.of());
-        setStatus(what + " · " + (undo.size()) + " para desfazer, " + redo.size() + " para refazer");
+        setStatus(t("{0} · {1} para desfazer, {2} para refazer", what, undo.size(), redo.size()));
     }
 
     private Project.Clip selectedClip() {
@@ -1163,7 +1198,7 @@ public final class EditorApp extends Application {
     private boolean locked(Project.Clip c) {
         Project.Track t = c == null ? null : project.trackOf(c);
         if (t == null || !t.locked) return false;
-        setStatus("A faixa " + t.id.toUpperCase(java.util.Locale.ROOT) + " está travada (cadeado no cabeçalho da timeline)");
+        setStatus(t("A faixa {0} está travada (cadeado no cabeçalho da timeline)", t.id.toUpperCase(java.util.Locale.ROOT)));
         return true;
     }
 
@@ -1202,7 +1237,7 @@ public final class EditorApp extends Application {
         boolean extra = c != null && c.timelineStartMs != null;
         clipStart.setText(extra ? String.valueOf(c.timelineStartMs) : "");
         clipStart.setDisable(!extra);
-        clipStart.setPromptText(c != null && !extra ? "ordem da lista" : "");
+        clipStart.setPromptText(c != null && !extra ? t("ordem da lista") : "");
         clipVol.setText(c == null ? "" : String.valueOf(Math.round((c.volume == null ? 1 : c.volume) * 100)));
         if (c != null && project.trackOf(c) != null) timelineView.selectTrack(project.trackOf(c).id);
     }
@@ -1212,18 +1247,18 @@ public final class EditorApp extends Application {
         if (filling || project == null) return;
         Project.Clip c = project.clip(formClipId);
         if (c == null) return;
-        Long in = parseMs(clipIn, "Entrada"), out = parseMs(clipOut, "Saída");
+        Long in = parseMs(clipIn, t("Entrada")), out = parseMs(clipOut, t("Saída"));
         if (in == null || out == null) return;
         String label = clipLabel.getText().isBlank() ? null : clipLabel.getText().trim();
         Long start = c.timelineStartMs;
-        if (c.timelineStartMs != null) { start = parseMs(clipStart, "Na timeline"); if (start == null) return; }
+        if (c.timelineStartMs != null) { start = parseMs(clipStart, t("Na timeline")); if (start == null) return; }
         Double vol;
         try {
             double pct = Double.parseDouble(clipVol.getText().trim().replace(',', '.').replace("%", ""));
-            if (pct < 0 || pct > 200) { setStatus("Volume: de 0 a 200 %"); return; }
+            if (pct < 0 || pct > 200) { setStatus(t("Volume: de 0 a 200 %")); return; }
             vol = Math.abs(pct - 100) < 0.01 ? null : pct / 100.0;
         } catch (NumberFormatException e) {
-            if (!clipVol.getText().isBlank()) { setStatus("Volume: use um número de 0 a 200 (%)"); return; }
+            if (!clipVol.getText().isBlank()) { setStatus(t("Volume: use um número de 0 a 200 (%)")); return; }
             vol = null;
         }
         Long fStart = start;
@@ -1231,7 +1266,7 @@ public final class EditorApp extends Application {
         if (in == c.sourceInMs && out == c.sourceOutMs && Objects.equals(label, c.label)
                 && Objects.equals(fStart, c.timelineStartMs) && Objects.equals(fVol, c.volume)) return;
         if (locked(c)) { fillClipForm(); return; }
-        edit("ajustou o trecho " + c.id, () -> { c.sourceInMs = in; c.sourceOutMs = out; c.label = label; c.timelineStartMs = fStart; c.volume = fVol; });
+        edit(t("ajustou o trecho {0}", c.id), () -> { c.sourceInMs = in; c.sourceOutMs = out; c.label = label; c.timelineStartMs = fStart; c.volume = fVol; });
     }
 
     /** I / O: corta o começo ou o fim do trecho que está sob o cursor. */
@@ -1241,50 +1276,53 @@ public final class EditorApp extends Application {
         if (pos == null) return;
         Project.Clip c = project.clips.get(pos.clipIndex());
         long src = pos.sourceMs();
-        if (src <= c.sourceInMs || src >= c.sourceOutMs) { setStatus("Coloque o cursor no meio de um trecho"); return; }
+        if (src <= c.sourceInMs || src >= c.sourceOutMs) { setStatus(t("Coloque o cursor no meio de um trecho")); return; }
         if (locked(c)) return;
         selectClip(c.id);
-        edit((entrada ? "entrada" : "saída") + " do trecho " + c.id + " no cursor", () -> {
+        edit(t(entrada ? "entrada do trecho {0} no cursor" : "saída do trecho {0} no cursor", c.id), () -> {
             if (entrada) c.sourceInMs = src; else c.sourceOutMs = src;
         });
         selectClip(c.id);
         // depois de cortar o começo, o cursor fica no novo início do trecho
         if (entrada) seekTo(new Timeline(project).clipStartMs(project.clipIndex(c.id)));
-        setStatus((entrada ? "Começo" : "Fim") + " do trecho " + c.id + " cortado no cursor · Ctrl+Z desfaz");
+        setStatus(t(entrada ? "Começo do trecho {0} cortado no cursor" : "Fim do trecho {0} cortado no cursor", c.id) + undoHint());
     }
 
-    private void splitAtCursor() {
-        if (project == null) return;
-        Timeline tl = new Timeline(project);
-        Timeline.Position pos = tl.locate(player.positionMs());
-        if (pos == null) return;
-        Project.Clip c = project.clips.get(pos.clipIndex());
-        if (pos.sourceMs() <= c.sourceInMs || pos.sourceMs() >= c.sourceOutMs) { setStatus("Coloque o cursor no meio de um trecho"); return; }
+    /** Divide no cursor todos os trechos debaixo dele, em todas as faixas destravadas (vídeo, música, áudios separados). */
+    private void splitAtCursor() { split(null); }
+
+    /** Divide só o trecho escolhido. */
+    private void splitSelectedAtCursor() {
+        Project.Clip c = selectedClip();
+        if (c == null) { setStatus(t("Escolha um trecho primeiro")); return; }
         if (locked(c)) return;
-        String newId = nextId("c", project.allClips().stream().map(x -> x.id).toList());
-        long cut = pos.sourceMs();
-        long cutInClip = cut - c.sourceInMs;
-        edit("dividiu o trecho " + c.id, () -> {
-            Project.Clip n = new Project.Clip();
-            n.id = newId; n.mediaId = c.mediaId; n.sourceInMs = cut; n.sourceOutMs = c.sourceOutMs;
-            c.sourceOutMs = cut;
-            project.clips.add(pos.clipIndex() + 1, n);
-            // legendas que começam depois do corte passam para o novo trecho, no mesmo instante
-            for (Project.Caption cap : project.captions)
-                if (cap.clipId.equals(c.id) && cap.startMs >= cutInClip) {
-                    cap.clipId = newId; cap.startMs -= cutInClip; cap.endMs -= cutInClip;
-                }
-        });
-        selectClip(newId);
+        split(c.id);
+    }
+
+    private void split(String onlyId) {
+        if (project == null) return;
+        long ms = player.positionMs();
+        // confere numa cópia: se nada estiver debaixo do cursor, não cria passo de desfazer
+        List<String> would = ClipEdit.split(ProjectFile.copy(project), ms, onlyId);
+        if (would.isEmpty()) {
+            boolean anyLocked = project.tracks.stream().anyMatch(t -> t.locked);
+            setStatus(t("Coloque o cursor no meio de um trecho") + (anyLocked ? t(" (faixas travadas não são cortadas)") : ""));
+            return;
+        }
+        List<String> made = new ArrayList<>();
+        edit(n(would.size(), "dividiu o trecho no cursor", "dividiu {0} trechos no cursor"),
+                () -> made.addAll(ClipEdit.split(project, ms, onlyId)));
+        if (!made.isEmpty()) selectClip(made.get(0));
+        setStatus((made.size() == 1 ? t("Dividido em {0}", Main.fmt(ms)) : t("{0} faixas divididas em {1} (para não cortar uma faixa, trave com o cadeado)", made.size(), Main.fmt(ms))) + undoHint());
     }
 
     private void deleteClip() {
         Project.Clip c = selectedClip();
         if (c == null || locked(c)) return;
         long caps = project.captions.stream().filter(x -> x.clipId.equals(c.id)).count();
-        if (caps > 0 && !ask("Excluir o trecho " + c.id + "?", "As " + caps + " legenda(s) desse trecho também serão removidas.")) return;
+        if (caps > 0 && !ask(t("Excluir o trecho {0}?", c.id), t("As {0} legenda(s) desse trecho também serão removidas.", caps))) return;
         Project.Track from = project.trackOf(c);
-        edit("excluiu o trecho " + c.id, () -> {
+        edit(t("excluiu o trecho {0}", c.id), () -> {
             from.clips.remove(c);
             project.captions.removeIf(x -> x.clipId.equals(c.id));
         });
@@ -1295,7 +1333,7 @@ public final class EditorApp extends Application {
         if (project == null) return;
         Project test = ProjectFile.copy(project);
         String err = ClipEdit.apply(test, op);
-        if (err != null) { setStatus("Não deu: " + err); return; }
+        if (err != null) { setStatus(t("Não deu: {0}", err)); return; }
         if (ProjectFile.toJson(test).equals(ProjectFile.toJson(project))) return; // soltou no mesmo lugar
         edit(ClipEdit.describe(op), () -> ClipEdit.apply(project, op));
         boolean caption = op.kind() == ClipEdit.Kind.CAP_MOVE || op.kind() == ClipEdit.Kind.CAP_IN || op.kind() == ClipEdit.Kind.CAP_OUT;
@@ -1307,16 +1345,16 @@ public final class EditorApp extends Application {
     /** " · Ctrl+Z desfaz", com a tecla que estiver configurada. */
     private String undoHint() {
         String k = keys.find("Desfazer").keys();
-        return k.isBlank() ? "" : " · " + k + " desfaz";
+        return k.isBlank() ? "" : " · " + t("{0} desfaz", k);
     }
 
     private void moveClip(int dir) {
         Project.Clip c = selectedClip();
         if (c == null || locked(c)) return;
-        if (project.clipIndex(c.id) < 0) { setStatus("Só os trechos da faixa principal mudam de ordem; nas outras faixas, mude \"Na timeline\""); return; }
+        if (project.clipIndex(c.id) < 0) { setStatus(t("Só os trechos da faixa principal mudam de ordem; nas outras faixas, mude \"Na timeline\"")); return; }
         int i = project.clips.indexOf(c), j = i + dir;
         if (j < 0 || j >= project.clips.size()) return;
-        edit("moveu o trecho " + c.id, () -> { project.clips.remove(i); project.clips.add(j, c); });
+        edit(t("moveu o trecho {0}", c.id), () -> { project.clips.remove(i); project.clips.add(j, c); });
         clipList.getSelectionModel().select(j);
     }
 
@@ -1338,12 +1376,12 @@ public final class EditorApp extends Application {
         if (filling || project == null) return;
         Project.Caption c = caption(formCaptionId);
         if (c == null) return;
-        Long s = parseMs(capStart, "Início"), e = parseMs(capEnd, "Fim");
+        Long s = parseMs(capStart, t("Início")), e = parseMs(capEnd, t("Fim"));
         if (s == null || e == null) return;
         String clip = capClip.getValue(), text = capText.getText();
-        if (clip == null || text.isBlank()) { setStatus("Escolha o trecho e escreva o texto"); return; }
+        if (clip == null || text.isBlank()) { setStatus(t("Escolha o trecho e escreva o texto")); return; }
         if (s == c.startMs && e == c.endMs && clip.equals(c.clipId) && text.equals(c.text)) return;
-        edit("ajustou a legenda " + c.id, () -> { c.clipId = clip; c.startMs = s; c.endMs = e; c.text = text; });
+        edit(t("ajustou a legenda {0}", c.id), () -> { c.clipId = clip; c.startMs = s; c.endMs = e; c.text = text; });
     }
 
     private void captionStartAtCursor() {
@@ -1355,7 +1393,7 @@ public final class EditorApp extends Application {
         String clipId = project.clips.get(pos.clipIndex()).id;
         long start = player.positionMs() - tl.clipStartMs(pos.clipIndex());
         long dur = c.endMs - c.startMs;
-        edit("legenda " + c.id + " no cursor", () -> { c.clipId = clipId; c.startMs = start; c.endMs = start + dur; });
+        edit(t("legenda {0} no cursor", c.id), () -> { c.clipId = clipId; c.startMs = start; c.endMs = start + dur; });
     }
 
     private void addCaptionAtCursor() {
@@ -1366,9 +1404,9 @@ public final class EditorApp extends Application {
         long start = Math.min(player.positionMs(), tl.totalMs() - 1) - tl.clipStartMs(pos.clipIndex());
         long end = Math.min(start + 2000, tl.totalMs() - tl.clipStartMs(pos.clipIndex()));
         String id = nextId("t", project.captions.stream().map(x -> x.id).toList());
-        edit("criou a legenda " + id, () -> {
+        edit(t("criou a legenda {0}", id), () -> {
             Project.Caption c = new Project.Caption();
-            c.id = id; c.clipId = clipId; c.startMs = Math.max(0, start); c.endMs = Math.max(start + 1, end); c.text = "Nova legenda";
+            c.id = id; c.clipId = clipId; c.startMs = Math.max(0, start); c.endMs = Math.max(start + 1, end); c.text = t("Nova legenda");
             project.captions.add(c);
         });
         tabs.getSelectionModel().select(1);
@@ -1380,7 +1418,7 @@ public final class EditorApp extends Application {
     private void deleteCaption() {
         Project.Caption c = selectedCaption();
         if (c == null) return;
-        edit("excluiu a legenda " + c.id, () -> project.captions.remove(c));
+        edit(t("excluiu a legenda {0}", c.id), () -> project.captions.remove(c));
     }
 
     private void applyJson() {
@@ -1390,11 +1428,11 @@ public final class EditorApp extends Application {
             problems = parse;
             problemList.setItems(FXCollections.observableArrayList(parse));
             updateProblemSummary();
-            setStatus("O JSON tem erro: nada foi aplicado. Veja a lista de problemas.");
+            setStatus(t("O JSON tem erro: nada foi aplicado. Veja a lista de problemas."));
             return;
         }
         jsonTouched = false;
-        edit("editou o JSON", () -> {
+        edit(t("editou o JSON"), () -> {
             project.title = p.title; project.createdBy = p.createdBy; project.notes = p.notes;
             project.output = p.output;
             project.media.clear(); project.media.addAll(p.media);
@@ -1415,7 +1453,7 @@ public final class EditorApp extends Application {
         if (project == null || i < 0) return;
         Project.Media m = project.media.get(i);
         FileChooser fc = new FileChooser();
-        fc.setTitle("Onde está " + m.path + "?");
+        fc.setTitle(t("Onde está {0}?", m.path));
         fc.setInitialDirectory(file.getParent().toFile());
         File f = fc.showOpenDialog(stage);
         if (f != null) relocate(m, f.toPath());
@@ -1427,7 +1465,7 @@ public final class EditorApp extends Application {
             long size;
             try { size = Files.size(real); } catch (IOException e) { size = -1; }
             long finalSize = size;
-            edit("relocalizou a mídia " + m.id, () -> {
+            edit(t("relocalizou a mídia {0}", m.id), () -> {
                 m.path = path;
                 if (dur.isPresent()) m.durationMs = dur.getAsLong();
                 if (finalSize >= 0) m.sizeBytes = finalSize;
@@ -1448,23 +1486,23 @@ public final class EditorApp extends Application {
             try {
                 done.accept(ProjectStore.importMedia(dir, f, mode), f);
             } catch (IOException e) {
-                alert(Alert.AlertType.ERROR, "Não consegui usar o arquivo", e.getMessage());
+                alert(Alert.AlertType.ERROR, t("Não consegui usar o arquivo"), e.getMessage());
             }
             return;
         }
         Path projectAtStart = file;
-        setStatus("Copiando " + f.getFileName() + " para midia/…");
+        setStatus(t("Copiando {0} para midia/…", f.getFileName()));
         Thread t = new Thread(() -> {
             try {
                 String path = ProjectStore.importMedia(dir, f, mode);
                 Path copied = MediaPaths.resolve(dir, path);
                 javafx.application.Platform.runLater(() -> {
                     if (!projectAtStart.equals(file)) return; // trocou de projeto no meio da cópia
-                    setStatus("Copiado para " + path + " (o original não foi alterado)");
+                    setStatus(t("Copiado para {0} (o original não foi alterado)", path));
                     done.accept(path, copied);
                 });
             } catch (IOException e) {
-                javafx.application.Platform.runLater(() -> alert(Alert.AlertType.ERROR, "Não consegui copiar o arquivo", e.getMessage()));
+                javafx.application.Platform.runLater(() -> alert(Alert.AlertType.ERROR, t("Não consegui copiar o arquivo"), e.getMessage()));
             }
         }, "newz-copia");
         t.setDaemon(true);
@@ -1477,21 +1515,20 @@ public final class EditorApp extends Application {
         String saved = PREFS.get("modoImportar", "");
         if (!saved.isEmpty()) return ProjectStore.ImportMode.valueOf(saved);
         Alert a = new Alert(Alert.AlertType.CONFIRMATION);
-        a.setTitle("Arquivo fora do projeto");
-        a.setHeaderText("Esse arquivo está fora da pasta do projeto");
-        javafx.scene.control.CheckBox remember = new javafx.scene.control.CheckBox("Lembrar minha escolha");
+        a.setTitle(t("Arquivo fora do projeto"));
+        a.setHeaderText(t("Esse arquivo está fora da pasta do projeto"));
+        javafx.scene.control.CheckBox remember = new javafx.scene.control.CheckBox(t("Lembrar minha escolha"));
         Label path = new Label(f.toString());
         path.getStyleClass().add("dica");
         path.setWrapText(true);
-        Label why = new Label("Copiar deixa o projeto completo: dá para mover a pasta ou levar para outro PC. "
-                + "Usar de onde está não ocupa espaço, mas o projeto só funciona neste computador. O original nunca é alterado.");
+        Label why = new Label(t("Copiar deixa o projeto completo: dá para mover a pasta ou levar para outro PC. Usar de onde está não ocupa espaço, mas o projeto só funciona neste computador. O original nunca é alterado."));
         why.setWrapText(true);
         VBox box = new VBox(10, path, why, remember);
         box.setPrefWidth(460);
         a.getDialogPane().setContent(box);
-        ButtonType copy = new ButtonType("Copiar para o projeto", ButtonBar.ButtonData.OK_DONE);
-        ButtonType keep = new ButtonType("Usar de onde está", ButtonBar.ButtonData.OTHER);
-        ButtonType cancel = new ButtonType("Cancelar", ButtonBar.ButtonData.CANCEL_CLOSE);
+        ButtonType copy = new ButtonType(t("Copiar para o projeto"), ButtonBar.ButtonData.OK_DONE);
+        ButtonType keep = new ButtonType(t("Usar de onde está"), ButtonBar.ButtonData.OTHER);
+        ButtonType cancel = new ButtonType(t("Cancelar"), ButtonBar.ButtonData.CANCEL_CLOSE);
         a.getButtonTypes().setAll(copy, keep, cancel);
         styleDialog(a);
         ButtonType r = a.showAndWait().orElse(cancel);
@@ -1513,14 +1550,14 @@ public final class EditorApp extends Application {
             if (Files.isRegularFile(MediaPaths.resolve(file.getParent(), m.path))) continue;
             List<Path> found = MediaLocator.find(file.getParent(), m.path, m.sizeBytes);
             if (found.isEmpty()) {
-                alert(Alert.AlertType.INFORMATION, "Mídia não encontrada: " + m.path,
-                        "Não achei esse arquivo perto do projeto. Na biblioteca (à esquerda), use Relocalizar para escolher onde ele está.");
+                alert(Alert.AlertType.INFORMATION, t("Mídia não encontrada: {0}", m.path),
+                        t("Não achei esse arquivo perto do projeto. Na biblioteca (à esquerda), use Relocalizar para escolher onde ele está."));
                 showLibrary();
                 continue;
             }
             Path pick = found.get(0);
-            if (ask("Mídia " + m.id + " mudou de pasta", "Era: " + m.path + "\nAchei: " + pick
-                    + (found.size() > 1 ? "\n(" + found.size() + " arquivos com esse nome; usando o primeiro)" : "") + "\n\nUsar este arquivo?"))
+            if (ask(t("Mídia {0} mudou de pasta", m.id), t("Era: {0}\nAchei: {1}", m.path, pick)
+                    + (found.size() > 1 ? "\n" + t("({0} arquivos com esse nome; usando o primeiro)", found.size()) : "") + "\n\n" + t("Usar este arquivo?")))
                 relocate(m, pick);
         }
     }
@@ -1528,12 +1565,12 @@ public final class EditorApp extends Application {
     private void addMedia() {
         if (project == null) return;
         FileChooser fc = new FileChooser();
-        fc.setTitle("Adicionar mídia");
+        fc.setTitle(t("Adicionar mídia"));
         File last = new File(PREFS.get("ultimaPastaMidia", file.getParent().toString()));
         fc.setInitialDirectory(last.isDirectory() ? last : file.getParent().toFile());
         fc.getExtensionFilters().addAll(
-                new FileChooser.ExtensionFilter("Vídeo e áudio", "*.mp4", "*.m4v", "*.mov", "*.m4a", "*.mp3", "*.wav", "*.aac"),
-                new FileChooser.ExtensionFilter("Todos os arquivos", "*.*"));
+                new FileChooser.ExtensionFilter(t("Vídeo e áudio"), "*.mp4", "*.m4v", "*.mov", "*.m4a", "*.mp3", "*.wav", "*.aac"),
+                new FileChooser.ExtensionFilter(t("Todos os arquivos"), "*.*"));
         List<File> files = fc.showOpenMultipleDialog(stage);
         if (files == null || files.isEmpty()) return;
         if (!AutoTest.running) PREFS.put("ultimaPastaMidia", files.get(0).getParent());
@@ -1548,7 +1585,7 @@ public final class EditorApp extends Application {
 
     private void addMediaEntry(String path, Path real) {
         OptionalLong dur = probe.durationMs(real);
-        if (dur.isEmpty()) { alert(Alert.AlertType.WARNING, "Não consegui ler a duração", "O ffprobe não leu " + real.getFileName() + "."); return; }
+        if (dur.isEmpty()) { alert(Alert.AlertType.WARNING, t("Não consegui ler a duração"), t("O ffprobe não leu {0}.", real.getFileName())); return; }
         long size;
         try { size = Files.size(real); } catch (IOException e) { size = -1; }
         long finalSize = size;
@@ -1556,7 +1593,7 @@ public final class EditorApp extends Application {
         String cid = nextId("c", project.allClips().stream().map(x -> x.id).toList());
         if (isAudioOnly(path)) {
             // só áudio (MP3, WAV…): vira música numa faixa de áudio, a partir do cursor
-            edit("adicionou " + real.getFileName(), () -> {
+            edit(t("adicionou {0}", real.getFileName()), () -> {
                 Project.Media m = new Project.Media();
                 m.id = mid; m.path = path; m.durationMs = dur.getAsLong();
                 if (finalSize >= 0) m.sizeBytes = finalSize;
@@ -1565,7 +1602,7 @@ public final class EditorApp extends Application {
             placeOnTrack(project.media(mid), Project.TrackKind.AUDIO);
             return;
         }
-        edit("adicionou " + real.getFileName(), () -> {
+        edit(t("adicionou {0}", real.getFileName()), () -> {
             Project.Media m = new Project.Media();
             m.id = mid; m.path = path; m.durationMs = dur.getAsLong();
             if (finalSize >= 0) m.sizeBytes = finalSize;
@@ -1595,27 +1632,26 @@ public final class EditorApp extends Application {
         else if (!saved.isEmpty()) split = saved.equals("sim");
         else {
             Alert a = new Alert(Alert.AlertType.CONFIRMATION);
-            a.setTitle("Vídeo com " + n + " áudios");
-            a.setHeaderText(video.getFileName() + " tem " + n + " faixas de áudio");
-            Label why = new Label("Separar põe cada áudio numa faixa da timeline, para ajustar o volume, deixar mudo ou cortar cada um. "
-                    + "O 1º áudio continua junto com o vídeo; os outros viram arquivos .m4a em midia/. O vídeo original não muda.\n\n"
-                    + "Sem separar, só o 1º áudio toca.");
+            a.setTitle(t("Vídeo com {0} áudios", n));
+            a.setHeaderText(t("{0} tem {1} faixas de áudio", video.getFileName(), n));
+            Label why = new Label(t("Separar põe cada áudio numa faixa da timeline, para ajustar o volume, deixar mudo ou cortar cada um. O 1º áudio continua junto com o vídeo; os outros viram arquivos .m4a em midia/. O vídeo original não muda.") + "\n\n"
+                    + t("Sem separar, só o 1º áudio toca."));
             why.setWrapText(true);
-            javafx.scene.control.CheckBox remember = new javafx.scene.control.CheckBox("Lembrar minha resposta (dá para mudar em Editar)");
+            javafx.scene.control.CheckBox remember = new javafx.scene.control.CheckBox(t("Lembrar minha resposta (dá para mudar em Configurações)"));
             VBox box = new VBox(12, why, remember);
             box.setPrefWidth(460);
             a.getDialogPane().setContent(box);
-            ButtonType yes = new ButtonType("Separar em faixas", ButtonBar.ButtonData.OK_DONE);
-            ButtonType no = new ButtonType("Não separar", ButtonBar.ButtonData.CANCEL_CLOSE);
+            ButtonType yes = new ButtonType(t("Separar em faixas"), ButtonBar.ButtonData.OK_DONE);
+            ButtonType no = new ButtonType(t("Não separar"), ButtonBar.ButtonData.CANCEL_CLOSE);
             a.getButtonTypes().setAll(yes, no);
             styleDialog(a);
             split = a.showAndWait().orElse(no) == yes;
             if (remember.isSelected()) PREFS.put("separarAudios", split ? "sim" : "nao");
         }
-        if (!split) { setStatus(video.getFileName() + " tem " + n + " áudios; só o 1º toca (não separado)"); return; }
+        if (!split) { setStatus(t("{0} tem {1} áudios; só o 1º toca (não separado)", video.getFileName(), n)); return; }
 
         Path dir = file.getParent(), projectAtStart = file;
-        setStatus("Separando " + (n - 1) + " áudio(s) de " + video.getFileName() + "…");
+        setStatus(t("Separando {0} áudio(s) de {1}…", n - 1, video.getFileName()));
         Thread t = new Thread(() -> {
             try {
                 List<Path> files = com.emgn.newzeditor.io.AudioSplitter.extract(video, dir.resolve(ProjectStore.MEDIA_DIR), info);
@@ -1626,7 +1662,7 @@ public final class EditorApp extends Application {
                     addSplitAudio(clipId, video, files, durs, info.audioTitles());
                 });
             } catch (IOException e) {
-                javafx.application.Platform.runLater(() -> alert(Alert.AlertType.ERROR, "Não consegui separar os áudios", e.getMessage()));
+                javafx.application.Platform.runLater(() -> alert(Alert.AlertType.ERROR, t("Não consegui separar os áudios"), e.getMessage()));
             }
         }, "newz-audios");
         t.setDaemon(true);
@@ -1637,7 +1673,7 @@ public final class EditorApp extends Application {
         Project.Clip vc = project.clip(clipId);
         long start = new Timeline(project).clipStartMs(clipId);
         List<String> tracks = new ArrayList<>();
-        edit("separou " + files.size() + " áudio(s) de " + video.getFileName(), () -> {
+        edit(t("separou {0} áudio(s) de {1}", files.size(), video.getFileName()), () -> {
             for (int i = 0; i < files.size(); i++) {
                 if (durs.get(i) <= 0) continue;
                 Project.Media m = new Project.Media();
@@ -1648,7 +1684,7 @@ public final class EditorApp extends Application {
                 project.media.add(m);
                 Project.Track t = ClipEdit.newTrack(project, Project.TrackKind.AUDIO, null);
                 String title = i + 1 < titles.size() ? titles.get(i + 1) : "";
-                t.label = title.isBlank() ? "Áudio " + (i + 2) : title;
+                t.label = title.isBlank() ? t("Áudio {0}", i + 2) : title;
                 Project.Clip c = new Project.Clip();
                 c.id = nextId("c", project.allClips().stream().map(x -> x.id).toList());
                 c.mediaId = m.id;
@@ -1659,14 +1695,14 @@ public final class EditorApp extends Application {
                 tracks.add(t.id.toUpperCase(java.util.Locale.ROOT));
             }
         });
-        setStatus("Áudios separados em " + String.join(", ", tracks) + " (alinhados ao trecho " + clipId + "; ao mover o vídeo, mova os áudios junto)" + undoHint());
+        setStatus(t("Áudios separados em {0} (alinhados ao trecho {1}; ao mover o vídeo, mova os áudios junto)", String.join(", ", tracks), clipId) + undoHint());
     }
 
     // ---------------------------------------------------------------- salvar
 
     boolean save() {
         if (project == null) return false;
-        if (jsonTouched && !ask("Há mudanças no JSON não aplicadas", "Salvar sem elas?")) return false;
+        if (jsonTouched && !ask(t("Há mudanças no JSON não aplicadas"), t("Salvar sem elas?"))) return false;
         String prevAuthor = project.createdBy;
         project.createdBy = "editor";
         try {
@@ -1679,19 +1715,19 @@ public final class EditorApp extends Application {
                 updateProblemSummary();
                 Problem first = result.stream().filter(Problem::isError).findFirst().orElseThrow();
                 problemList.getSelectionModel().select(first);
-                alert(Alert.AlertType.WARNING, "Não salvei: há intervalos com problema",
+                alert(Alert.AlertType.WARNING, t("Não salvei: há intervalos com problema"),
                         String.join("\n", result.stream().filter(Problem::isError).map(Problem::toString).toList()));
                 return false;
             }
             diskText = readText(file);
             dirty = false;
-            log("Salvo", List.of());
+            log(t("Salvo"), List.of());
             refreshAll(List.of());
-            setStatus("Salvo às " + LocalTime.now().format(HOUR));
+            setStatus(t("Salvo às {0}", LocalTime.now().format(HOUR)));
             return true;
         } catch (IOException e) {
             project.createdBy = prevAuthor;
-            alert(Alert.AlertType.ERROR, "Erro ao salvar", e.getMessage());
+            alert(Alert.AlertType.ERROR, t("Erro ao salvar"), e.getMessage());
             return false;
         }
     }
@@ -1699,7 +1735,7 @@ public final class EditorApp extends Application {
     // ---------------------------------------------------------------- integração com IA
 
     private void copyAiPrompt() {
-        if (project == null) { setStatus("Abra um projeto primeiro"); return; }
+        if (project == null) { setStatus(t("Abra um projeto primeiro")); return; }
         StringBuilder sb = new StringBuilder(AiPrompt.rules());
         sb.append("\nMINHAS MÍDIAS (caminho e duração)\n");
         for (Project.Media m : project.media) {
@@ -1713,7 +1749,7 @@ public final class EditorApp extends Application {
         ClipboardContent cc = new ClipboardContent();
         cc.putString(sb.toString());
         Clipboard.getSystemClipboard().setContent(cc);
-        setStatus("Pedido copiado: cole no Claude ou no GPT e troque \"MEU PEDIDO\"");
+        setStatus(t("Pedido copiado: cole no Claude ou no GPT e troque \"MEU PEDIDO\""));
     }
 
     // ---------------------------------------------------------------- utilidades
@@ -1729,48 +1765,49 @@ public final class EditorApp extends Application {
     /** Todas as teclas. A mesma lista aparece nos menus e na tela de atalhos (F1). */
     private void registerShortcuts() {
         java.util.function.BooleanSupplier always = () -> true, ed = this::inEditor;
-        String play = "Tocar e navegar", edit = "Editar", tl = "Timeline", proj = "Projeto", win = "Janela";
-        keys.add(play, "Tocar / pausar", false, ed, () -> player.togglePlay(), "Space");
-        keys.add(play, "Tocar", false, ed, () -> { if (!player.isPlaying()) player.togglePlay(); }, "L");
-        keys.add(play, "Pausar", false, ed, () -> player.pause(), "K");
-        keys.add(play, "Voltar 1 segundo", false, ed, () -> seekTo(player.positionMs() - 1000), "J", "Shift+Left");
-        keys.add(play, "Avançar 1 segundo", false, ed, () -> seekTo(player.positionMs() + 1000), "Shift+Right");
-        keys.add(play, "1 quadro para trás", false, ed, () -> stepFrame(-1), "Left");
-        keys.add(play, "1 quadro para frente", false, ed, () -> stepFrame(1), "Right");
-        keys.add(play, "Corte anterior", false, ed, () -> jumpCut(-1), "Up");
-        keys.add(play, "Próximo corte", false, ed, () -> jumpCut(1), "Down");
-        keys.add(play, "Início", false, ed, () -> seekTo(0), "Home");
-        keys.add(play, "Fim", false, ed, () -> seekTo(new Timeline(project).mainTotalMs()), "End");
+        String play = k("Tocar e navegar"), edit = k("Editar"), tl = k("Timeline"), proj = k("Projeto"), win = k("Janela");
+        keys.add(play, k("Tocar / pausar"), false, ed, () -> player.togglePlay(), "Space");
+        keys.add(play, k("Tocar"), false, ed, () -> { if (!player.isPlaying()) player.togglePlay(); }, "L");
+        keys.add(play, k("Pausar"), false, ed, () -> player.pause(), "K");
+        keys.add(play, k("Voltar 1 segundo"), false, ed, () -> seekTo(player.positionMs() - 1000), "J", "Shift+Left");
+        keys.add(play, k("Avançar 1 segundo"), false, ed, () -> seekTo(player.positionMs() + 1000), "Shift+Right");
+        keys.add(play, k("1 quadro para trás"), false, ed, () -> stepFrame(-1), "Left");
+        keys.add(play, k("1 quadro para frente"), false, ed, () -> stepFrame(1), "Right");
+        keys.add(play, k("Corte anterior"), false, ed, () -> jumpCut(-1), "Up");
+        keys.add(play, k("Próximo corte"), false, ed, () -> jumpCut(1), "Down");
+        keys.add(play, k("Início"), false, ed, () -> seekTo(0), "Home");
+        keys.add(play, k("Fim"), false, ed, () -> seekTo(new Timeline(project).mainTotalMs()), "End");
 
-        keys.add(edit, "Dividir no cursor", false, ed, this::splitAtCursor, "S");
-        keys.add(edit, "Entrada do trecho = cursor", false, ed, () -> clipFromCursor(true), "I");
-        keys.add(edit, "Saída do trecho = cursor", false, ed, () -> clipFromCursor(false), "O");
-        keys.add(edit, "Nova legenda no cursor", false, ed, this::addCaptionAtCursor, "T");
-        keys.add(edit, "Apagar o selecionado", false, ed, this::deleteSelected, "Delete", "Backspace");
-        keys.add(edit, "Mover trecho para antes", false, ed, () -> moveClip(-1), "Alt+Up");
-        keys.add(edit, "Mover trecho para depois", false, ed, () -> moveClip(1), "Alt+Down");
-        keys.add(edit, "Desfazer", true, ed, this::undo, "Shortcut+Z");
-        keys.add(edit, "Refazer", true, ed, this::redo, "Shortcut+Shift+Z", "Shortcut+Y");
-        keys.add(edit, "Importar mídia", true, ed, this::addMedia, "Shortcut+I");
+        keys.add(edit, k("Dividir no cursor"), false, ed, this::splitAtCursor, "S");
+        keys.add(edit, k("Dividir só o trecho escolhido"), false, ed, this::splitSelectedAtCursor, "Alt+S");
+        keys.add(edit, k("Entrada do trecho = cursor"), false, ed, () -> clipFromCursor(true), "I");
+        keys.add(edit, k("Saída do trecho = cursor"), false, ed, () -> clipFromCursor(false), "O");
+        keys.add(edit, k("Nova legenda no cursor"), false, ed, this::addCaptionAtCursor, "T");
+        keys.add(edit, k("Apagar o selecionado"), false, ed, this::deleteSelected, "Delete", "Backspace");
+        keys.add(edit, k("Mover trecho para antes"), false, ed, () -> moveClip(-1), "Alt+Up");
+        keys.add(edit, k("Mover trecho para depois"), false, ed, () -> moveClip(1), "Alt+Down");
+        keys.add(edit, k("Desfazer"), true, ed, this::undo, "Shortcut+Z");
+        keys.add(edit, k("Refazer"), true, ed, this::redo, "Shortcut+Shift+Z", "Shortcut+Y");
+        keys.add(edit, k("Importar mídia"), true, ed, this::addMedia, "Shortcut+I");
 
-        keys.add(tl, "Aproximar (zoom +)", false, ed, () -> timelineView.zoom(1.5), "Equals", "Add");
-        keys.add(tl, "Afastar (zoom −)", false, ed, () -> timelineView.zoom(1 / 1.5), "Minus", "Subtract");
-        keys.add(tl, "Ajustar à tela", false, ed, () -> timelineView.fit(), "Shift+Z");
-        keys.add(tl, "Mudo na faixa selecionada", false, ed, () -> toggleTrack("mudo"), "M");
-        keys.add(tl, "Solo na faixa selecionada", false, ed, () -> toggleTrack("solo"), "Shift+S");
+        keys.add(tl, k("Aproximar (zoom +)"), false, ed, () -> timelineView.zoom(1.5), "Equals", "Add");
+        keys.add(tl, k("Afastar (zoom −)"), false, ed, () -> timelineView.zoom(1 / 1.5), "Minus", "Subtract");
+        keys.add(tl, k("Ajustar à tela"), false, ed, () -> timelineView.fit(), "Shift+Z");
+        keys.add(tl, k("Mudo na faixa selecionada"), false, ed, () -> toggleTrack("mudo"), "M");
+        keys.add(tl, k("Solo na faixa selecionada"), false, ed, () -> toggleTrack("solo"), "Shift+S");
 
-        keys.add(proj, "Novo projeto", true, always, this::newProjectDialog, "Shortcut+N");
-        keys.add(proj, "Abrir projeto", true, always, this::chooseAndOpen, "Shortcut+O");
-        keys.add(proj, "Salvar", true, ed, this::save, "Shortcut+S");
-        keys.add(proj, "Exportar MP4", true, ed, () -> ExportDialog.chooseAndExport(this), "Shortcut+E");
-        keys.add(proj, "Recarregar do disco", true, ed, () -> { if (confirmDiscard("Recarregar do disco?")) open(file); }, "F5");
-        keys.add(proj, "Fechar projeto (voltar ao início)", true, ed, this::showHome, "Shortcut+W");
+        keys.add(proj, k("Novo projeto"), true, always, this::newProjectDialog, "Shortcut+N");
+        keys.add(proj, k("Abrir projeto"), true, always, this::chooseAndOpen, "Shortcut+O");
+        keys.add(proj, k("Salvar"), true, ed, this::save, "Shortcut+S");
+        keys.add(proj, k("Exportar MP4"), true, ed, () -> ExportDialog.chooseAndExport(this), "Shortcut+E");
+        keys.add(proj, k("Recarregar do disco"), true, ed, () -> { if (confirmDiscard(t("Recarregar do disco?"))) open(file); }, "F5");
+        keys.add(proj, k("Fechar projeto (voltar ao início)"), true, ed, this::showHome, "Shortcut+W");
 
-        keys.add(win, "Atalhos do teclado", true, always, this::toggleHelp, "F1");
-        keys.add(win, "Mostrar/esconder biblioteca", true, ed, () -> togglePane("verBiblioteca"), "Shortcut+1");
-        keys.add(win, "Mostrar/esconder detalhes", true, ed, () -> togglePane("verDetalhes"), "Shortcut+2");
-        keys.add(win, "Mostrar/esconder problemas", true, ed, () -> setProblemsOpen(!problemsOpen), "Shortcut+3");
-        keys.add(win, "Tema escuro/claro", true, always, () -> { theme.setDark(!theme.dark()); applyTheme(); }, "Shortcut+Shift+L");
+        keys.add(win, k("Atalhos do teclado"), true, always, this::toggleHelp, "F1");
+        keys.add(win, k("Mostrar/esconder biblioteca"), true, ed, () -> togglePane("verBiblioteca"), "Shortcut+1");
+        keys.add(win, k("Mostrar/esconder detalhes"), true, ed, () -> togglePane("verDetalhes"), "Shortcut+2");
+        keys.add(win, k("Mostrar/esconder problemas"), true, ed, () -> setProblemsOpen(!problemsOpen), "Shortcut+3");
+        keys.add(win, k("Tema escuro/claro"), true, always, () -> { theme.setDark(!theme.dark()); applyTheme(); }, "Shortcut+Shift+L");
         keys.setOnChanged(() -> setStatus(keys.lastMessage()));
     }
     void showLibrary() {
@@ -1805,18 +1842,17 @@ public final class EditorApp extends Application {
         switch (what) {
             case "solo" -> {
                 if (!soloTracks.remove(t.id)) soloTracks.add(t.id);
-                setStatus(soloTracks.isEmpty() ? "Solo desligado: todas as faixas tocam"
-                        : "Solo: só toca " + String.join(", ", soloTracks.stream().map(s -> s.toUpperCase(java.util.Locale.ROOT)).sorted().toList())
-                        + " (o solo não vai para o arquivo)");
+                setStatus(soloTracks.isEmpty() ? t("Solo desligado: todas as faixas tocam")
+                        : t("Solo: só toca {0} (o solo não vai para o arquivo)", String.join(", ", soloTracks.stream().map(s -> s.toUpperCase(java.util.Locale.ROOT)).sorted().toList())));
                 timelineView.redraw();
                 layers.update(player.positionMs(), player.isPlaying());
             }
-            case "mudo" -> edit((t.muted ? "tirou o mudo da faixa " : "deixou muda a faixa ") + name, () -> t.muted = !t.muted);
+            case "mudo" -> edit(t(t.muted ? "tirou o mudo da faixa {0}" : "deixou muda a faixa {0}", name), () -> t.muted = !t.muted);
             case "escondida" -> {
                 if (t.kind != Project.TrackKind.VIDEO) return;
-                edit((t.hidden ? "mostrou a faixa " : "escondeu a faixa ") + name, () -> t.hidden = !t.hidden);
+                edit(t(t.hidden ? "mostrou a faixa {0}" : "escondeu a faixa {0}", name), () -> t.hidden = !t.hidden);
             }
-            case "travada" -> edit((t.locked ? "destravou a faixa " : "travou a faixa ") + name, () -> t.locked = !t.locked);
+            case "travada" -> edit(t(t.locked ? "destravou a faixa {0}" : "travou a faixa {0}", name), () -> t.locked = !t.locked);
             default -> { }
         }
     }
@@ -1831,18 +1867,18 @@ public final class EditorApp extends Application {
         Label volText = new Label();
         volText.textProperty().bind(vol.valueProperty().asString("%.0f %%"));
         volText.setMinWidth(46);
-        HBox volRow = new HBox(8, new Label("Volume"), vol, volText);
+        HBox volRow = new HBox(8, new Label(t("Volume")), vol, volText);
         volRow.setAlignment(Pos.CENTER_LEFT);
         javafx.scene.control.CustomMenuItem volItem = new javafx.scene.control.CustomMenuItem(volRow, false);
         vol.setOnMouseReleased(e -> setTrackVolume(t, vol.getValue()));
         vol.setOnKeyReleased(e -> setTrackVolume(t, vol.getValue()));
         menu.getItems().add(volItem);
-        menu.getItems().add(Shortcuts.menuItem("Volume 100 %", "", () -> setTrackVolume(t, 100)));
+        menu.getItems().add(Shortcuts.menuItem(t("Volume 100 %"), "", () -> setTrackVolume(t, 100)));
         menu.getItems().add(new javafx.scene.control.SeparatorMenuItem());
-        menu.getItems().add(Shortcuts.menuItem("Renomear faixa…", "", () -> renameTrack(t)));
-        menu.getItems().add(Shortcuts.menuItem("Nova faixa de áudio", "", () -> addTrack(Project.TrackKind.AUDIO)));
-        menu.getItems().add(Shortcuts.menuItem("Nova faixa de vídeo (por cima)", "", () -> addTrack(Project.TrackKind.VIDEO)));
-        if (!t.main) menu.getItems().add(Shortcuts.menuItem("Apagar faixa", "", () -> deleteTrack(t)));
+        menu.getItems().add(Shortcuts.menuItem(t("Renomear faixa…"), "", () -> renameTrack(t)));
+        menu.getItems().add(Shortcuts.menuItem(t("Nova faixa de áudio"), "", () -> addTrack(Project.TrackKind.AUDIO)));
+        menu.getItems().add(Shortcuts.menuItem(t("Nova faixa de vídeo (por cima)"), "", () -> addTrack(Project.TrackKind.VIDEO)));
+        if (!t.main) menu.getItems().add(Shortcuts.menuItem(t("Apagar faixa"), "", () -> deleteTrack(t)));
         menu.setOnShown(e -> { if (menu.getScene() != null) theme.apply(menu.getScene().getRoot()); });
         menu.show(stage, sx, sy);
     }
@@ -1850,18 +1886,18 @@ public final class EditorApp extends Application {
     void setTrackVolume(Project.Track t, double pct) {
         Double v = Math.abs(pct - 100) < 0.5 ? null : Math.round(pct) / 100.0;
         if (Objects.equals(v, t.volume)) return;
-        edit("volume da faixa " + t.id.toUpperCase(java.util.Locale.ROOT) + " em " + Math.round(pct) + " %", () -> t.volume = v);
+        edit(t("volume da faixa {0} em {1} %", t.id.toUpperCase(java.util.Locale.ROOT), Math.round(pct)), () -> t.volume = v);
     }
 
     private void renameTrack(Project.Track t) {
         javafx.scene.control.TextInputDialog d = new javafx.scene.control.TextInputDialog(t.label == null ? "" : t.label);
-        d.setTitle("Renomear faixa");
-        d.setHeaderText("Nome da faixa " + t.id.toUpperCase(java.util.Locale.ROOT));
+        d.setTitle(t("Renomear faixa"));
+        d.setHeaderText(t("Nome da faixa {0}", t.id.toUpperCase(java.util.Locale.ROOT)));
         d.setContentText(null);
         styleDialog(d);
         d.showAndWait().ifPresent(name -> {
             String v = name.isBlank() ? null : name.trim();
-            if (!Objects.equals(v, t.label)) edit("renomeou a faixa " + t.id, () -> t.label = v);
+            if (!Objects.equals(v, t.label)) edit(t("renomeou a faixa {0}", t.id), () -> t.label = v);
         });
     }
 
@@ -1869,11 +1905,11 @@ public final class EditorApp extends Application {
     String addTrack(Project.TrackKind kind) {
         if (project == null) return null;
         String id = nextId(kind == Project.TrackKind.AUDIO ? "a" : "v", project.tracks.stream().map(x -> x.id).toList());
-        edit("criou a faixa " + id.toUpperCase(java.util.Locale.ROOT), () -> {
+        edit(t("criou a faixa {0}", id.toUpperCase(java.util.Locale.ROOT)), () -> {
             Project.Track t = new Project.Track();
             t.id = id;
             t.kind = kind;
-            t.label = kind == Project.TrackKind.AUDIO ? "Música" : "Vídeo por cima";
+            t.label = kind == Project.TrackKind.AUDIO ? t("Música") : t("Vídeo por cima");
             project.tracks.add(t);
         });
         timelineView.selectTrack(id);
@@ -1883,9 +1919,9 @@ public final class EditorApp extends Application {
     private void deleteTrack(Project.Track t) {
         if (t.main) return;
         long caps = project.captions.stream().filter(c -> t.clips.stream().anyMatch(x -> x.id.equals(c.clipId))).count();
-        if (!t.clips.isEmpty() && !ask("Apagar a faixa " + t.id.toUpperCase(java.util.Locale.ROOT) + "?",
-                t.clips.size() + " trecho(s)" + (caps > 0 ? " e " + caps + " legenda(s)" : "") + " saem junto. As mídias não são apagadas.")) return;
-        edit("apagou a faixa " + t.id.toUpperCase(java.util.Locale.ROOT), () -> {
+        if (!t.clips.isEmpty() && !ask(t("Apagar a faixa {0}?", t.id.toUpperCase(java.util.Locale.ROOT)),
+                (caps > 0 ? t("{0} trecho(s) e {1} legenda(s) saem junto.", t.clips.size(), caps) : t("{0} trecho(s) saem junto.", t.clips.size())) + " " + t("As mídias não são apagadas."))) return;
+        edit(t("apagou a faixa {0}", t.id.toUpperCase(java.util.Locale.ROOT)), () -> {
             project.tracks.remove(t);
             project.captions.removeIf(c -> t.clips.stream().anyMatch(x -> x.id.equals(c.clipId)));
         });
@@ -1902,7 +1938,7 @@ public final class EditorApp extends Application {
             Path f = MediaPaths.resolve(file.getParent(), m.path);
             dur = Files.isRegularFile(f) ? probe.durationMs(f).orElse(-1) : -1;
         }
-        if (dur <= 0) { setStatus("Não sei a duração de " + m.path); return null; }
+        if (dur <= 0) { setStatus(t("Não sei a duração de {0}", m.path)); return null; }
         long start = player.positionMs(), len = dur;
         Project.Track target = null;
         for (Project.Track t : project.extraTracks()) {
@@ -1915,13 +1951,13 @@ public final class EditorApp extends Application {
                 : nextId(kind == Project.TrackKind.AUDIO ? "a" : "v", project.tracks.stream().map(x -> x.id).toList());
         boolean create = target == null;
         String cid = nextId("c", project.allClips().stream().map(x -> x.id).toList());
-        String what = (kind == Project.TrackKind.AUDIO ? "pôs como música " : "pôs por cima ") + m.path + " em " + Main.fmt(start);
+        String what = t(kind == Project.TrackKind.AUDIO ? "pôs como música {0} em {1}" : "pôs por cima {0} em {1}", m.path, Main.fmt(start));
         edit(what, () -> {
             Project.Track t = create ? new Project.Track() : project.track(trackId);
             if (create) {
                 t.id = trackId;
                 t.kind = kind;
-                t.label = kind == Project.TrackKind.AUDIO ? "Música" : "Vídeo por cima";
+                t.label = kind == Project.TrackKind.AUDIO ? t("Música") : t("Vídeo por cima");
                 project.tracks.add(t);
             }
             Project.Clip c = new Project.Clip();
@@ -1932,8 +1968,8 @@ public final class EditorApp extends Application {
         timelineView.selectTrack(trackId);
         selectClip(cid);
         if (start + len > new Timeline(project).mainTotalMs())
-            setStatus("Entrou em " + trackId.toUpperCase(java.util.Locale.ROOT) + ". Aviso: passa do fim do vídeo principal; essa parte não toca na prévia.");
-        else setStatus("Entrou em " + trackId.toUpperCase(java.util.Locale.ROOT) + " a partir de " + Main.fmt(start) + " · Ctrl+Z desfaz");
+            setStatus(t("Entrou em {0}. Aviso: passa do fim do vídeo principal; essa parte não toca na prévia.", trackId.toUpperCase(java.util.Locale.ROOT)));
+        else setStatus(t("Entrou em {0} a partir de {1}", trackId.toUpperCase(java.util.Locale.ROOT), Main.fmt(start)) + undoHint());
         return cid;
     }
 
@@ -1986,12 +2022,12 @@ public final class EditorApp extends Application {
         if ("caption".equals(lastSelection) && selectedCaption() != null) {
             String id = selectedCaption().id;
             deleteCaption();
-            setStatus("Legenda " + id + " apagada · Ctrl+Z desfaz");
+            setStatus(t("Legenda {0} apagada", id) + undoHint());
         } else if (selectedClip() != null) {
             String id = selectedClip().id;
             int before = project.clips.size();
             deleteClip();
-            if (project.clips.size() < before) setStatus("Trecho " + id + " apagado · Ctrl+Z desfaz");
+            if (project.clips.size() < before) setStatus(t("Trecho {0} apagado", id) + undoHint());
         }
     }
 
@@ -2003,15 +2039,15 @@ public final class EditorApp extends Application {
 
     void setStatus(String s) { statusLabel.setText(s); }
 
-    private boolean confirmDiscard(String header) {
+    boolean confirmDiscard(String header) {
         if (!dirty) return true;
         Alert a = new Alert(Alert.AlertType.CONFIRMATION);
-        a.setTitle("Mudanças não salvas");
+        a.setTitle(t("Mudanças não salvas"));
         a.setHeaderText(header);
-        a.setContentText("Há mudanças não salvas neste projeto.");
-        ButtonType saveB = new ButtonType("Salvar", ButtonBar.ButtonData.YES);
-        ButtonType discard = new ButtonType("Descartar", ButtonBar.ButtonData.NO);
-        ButtonType cancel = new ButtonType("Cancelar", ButtonBar.ButtonData.CANCEL_CLOSE);
+        a.setContentText(t("Há mudanças não salvas neste projeto."));
+        ButtonType saveB = new ButtonType(t("Salvar"), ButtonBar.ButtonData.YES);
+        ButtonType discard = new ButtonType(t("Descartar"), ButtonBar.ButtonData.NO);
+        ButtonType cancel = new ButtonType(t("Cancelar"), ButtonBar.ButtonData.CANCEL_CLOSE);
         a.getButtonTypes().setAll(saveB, discard, cancel);
         styleDialog(a);
         ButtonType r = a.showAndWait().orElse(cancel);
@@ -2046,7 +2082,7 @@ public final class EditorApp extends Application {
         try {
             return Long.parseLong(f.getText().trim());
         } catch (NumberFormatException e) {
-            setStatus(name + ": use milissegundos inteiros (ex.: 4000)");
+            setStatus(t("{0}: use milissegundos inteiros (ex.: 4000)", name));
             return null;
         }
     }
@@ -2085,7 +2121,7 @@ public final class EditorApp extends Application {
         return b;
     }
 
-    private static Button iconButton(String icon, String tip, Runnable r) {
+    static Button iconButton(String icon, String tip, Runnable r) {
         Button b = new Button(null, Icons.icon(icon));
         b.setTooltip(new Tooltip(tip));
         b.setOnAction(e -> r.run());
@@ -2197,7 +2233,7 @@ public final class EditorApp extends Application {
             String name = m.path.replaceFirst("^.*/", "");
             Label title = new Label(name);
             title.getStyleClass().add("nome-midia");
-            Label where = new Label(ok ? m.path.substring(0, Math.max(0, m.path.length() - name.length())) : "não encontrada · " + m.path);
+            Label where = new Label(ok ? m.path.substring(0, Math.max(0, m.path.length() - name.length())) : t("não encontrada") + " · " + m.path);
             where.getStyleClass().add(ok ? "dica" : "erro-midia");
             VBox text = new VBox(2, title, where);
             text.setAlignment(Pos.CENTER_LEFT);

@@ -71,7 +71,8 @@ Os divisores lembram o tamanho. Ctrl+1 e Ctrl+2 escondem ou mostram a biblioteca
 | ← → | 1 quadro para trás / para frente (com Shift, 1 segundo) |
 | ↑ ↓ | Corte anterior / próximo corte |
 | Home / End | Início / fim da montagem |
-| S | Dividir o trecho no cursor |
+| S | Dividir no cursor: corta todas as faixas debaixo do cursor (vídeo, música, áudios separados). Faixa com cadeado fica inteira. |
+| Alt+S | Dividir só o trecho escolhido |
 | I / O | Cortar o começo / o fim do trecho no cursor |
 | T | Nova legenda no cursor |
 | Delete | Apagar o trecho ou a legenda que você escolheu |
@@ -117,11 +118,21 @@ Com o GPT: use **Copiar pedido para IA**, cole no GPT, troque "MEU PEDIDO" e sal
 
 ### Vídeo com vários áudios
 
-Gravação com 2 ou mais áudios (por exemplo, microfone e som do PC separados): ao importar, o editor pergunta se quer **separar cada áudio numa faixa** da timeline, com a opção "Lembrar minha resposta". Para ele perguntar de novo, use **Editar › Vídeo com vários áudios: perguntar de novo**. O 1º áudio continua junto com o vídeo. Os outros viram arquivos `.m4a` em `midia/`, com o nome da faixa quando a gravação tiver um. O vídeo original não muda. Os áudios separados não andam junto com o vídeo: se mover o vídeo, mova os áudios também.
+Gravação com 2 ou mais áudios (por exemplo, microfone e som do PC separados): ao importar, o editor pergunta se quer **separar cada áudio numa faixa** da timeline, com a opção "Lembrar minha resposta". Para ele perguntar de novo, use **Configurações › Ao importar** (ou **Editar › Vídeo com vários áudios: perguntar de novo**). O 1º áudio continua junto com o vídeo. Os outros viram arquivos `.m4a` em `midia/`, com o nome da faixa quando a gravação tiver um. O vídeo original não muda. Os áudios separados não andam junto com o vídeo: se mover o vídeo, mova os áudios também.
 
 ### Estilos
 
 O botão da paleta, no topo, tem **estilos prontos** (Padrão, Estúdio roxo, Meia-noite, Grafite, Floresta), cada um com versão escura e clara, e a **cor de destaque**. A escolha fica lembrada.
+
+### Idiomas e Configurações
+
+Ícone de **engrenagem** embaixo, na barra da direita (no início, no topo; ou **Exibir › Configurações**):
+- **Idioma:** português, inglês ou espanhol. Na primeira vez, o editor usa o idioma do Windows (se não for nenhum desses, português). O idioma novo vale ao abrir o editor de novo; o botão **Reabrir agora** fecha e abre com o mesmo projeto.
+- **Aparência:** tema escuro ou claro, estilo e cor de destaque.
+- **Ao importar:** vídeo com vários áudios (perguntar, separar sempre ou nunca) e arquivo de outra pasta (perguntar, copiar ou usar de onde está).
+- **Teclado e pastas:** atalhos (o mesmo do F1) e onde ficam os projetos novos.
+
+Ainda em português: as mensagens técnicas da lista de problemas e o pedido copiado para a IA.
 
 ### Painel Claude
 

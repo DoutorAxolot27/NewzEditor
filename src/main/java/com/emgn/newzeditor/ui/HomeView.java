@@ -1,5 +1,9 @@
 package com.emgn.newzeditor.ui;
 
+import static com.emgn.newzeditor.Idioma.k;
+import static com.emgn.newzeditor.Idioma.n;
+import static com.emgn.newzeditor.Idioma.t;
+
 import com.emgn.newzeditor.Main;
 import com.emgn.newzeditor.io.ProjectStore;
 import javafx.application.Platform;
@@ -49,7 +53,7 @@ final class HomeView extends BorderPane {
 
     private final EditorApp app;
     private final FlowPane grid = new FlowPane(16, 16);
-    private final Label empty = new Label("Nenhum projeto ainda. Clique em Novo projeto ou arraste um vídeo para cá.");
+    private final Label empty = new Label(t("Nenhum projeto ainda. Clique em Novo projeto ou arraste um vídeo para cá."));
     private final Label folderLabel = new Label();
 
     HomeView(EditorApp app) {
@@ -68,22 +72,23 @@ final class HomeView extends BorderPane {
         top.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
         top.getChildren().addAll(app.themeControls());
         top.getChildren().add(app.helpButton());
+        top.getChildren().add(EditorApp.iconButton(Icons.SETTINGS, t("Configurações: idioma, aparência e mais"), app::settingsDialog));
         top.setAlignment(Pos.CENTER_LEFT);
         top.setPadding(new Insets(8, 12, 8, 14));
         top.getStyleClass().add("barra");
         setTop(top);
 
-        Label title = new Label("Projetos");
+        Label title = new Label(t("Projetos"));
         title.getStyleClass().add("titulo-inicio");
-        Button create = new Button("Novo projeto", Icons.icon(Icons.NEW));
+        Button create = new Button(t("Novo projeto"), Icons.icon(Icons.NEW));
         create.getStyleClass().add("primario");
         create.setOnAction(e -> app.newProjectDialog());
-        Button other = new Button("Abrir outro…", Icons.icon(Icons.OPEN));
+        Button other = new Button(t("Abrir outro…"), Icons.icon(Icons.OPEN));
         other.getStyleClass().add("secundario");
         other.setOnAction(e -> app.chooseAndOpen());
         folderLabel.getStyleClass().add("dica");
-        create.setTooltip(app.keys.tip("Novo projeto", "Novo projeto"));
-        other.setTooltip(app.keys.tip("Abrir um projeto de qualquer pasta", "Abrir projeto"));
+        create.setTooltip(app.keys.tip(t("Novo projeto"), "Novo projeto"));
+        other.setTooltip(app.keys.tip(t("Abrir um projeto de qualquer pasta"), "Abrir projeto"));
         HBox actions = new HBox(8, create, other, folderLabel);
         actions.setAlignment(Pos.CENTER_LEFT);
 
@@ -114,7 +119,7 @@ final class HomeView extends BorderPane {
         for (ProjectStore.Entry e : entries) grid.getChildren().add(card(e));
         empty.setVisible(entries.isEmpty());
         empty.setManaged(entries.isEmpty());
-        folderLabel.setText("Novos projetos ficam em " + app.projectsFolder());
+        folderLabel.setText(t("Novos projetos ficam em {0}", app.projectsFolder()));
         return this;
     }
 
@@ -143,8 +148,8 @@ final class HomeView extends BorderPane {
         title.getStyleClass().add("titulo-cartao");
         title.setMaxWidth(CARD_W - 16);
         Label info = new Label(e.readable()
-                ? (e.clips() == 0 ? "vazio" : e.clips() + (e.clips() == 1 ? " trecho" : " trechos")) + " · " + when(e)
-                : "não abre: JSON com erro · " + when(e));
+                ? (e.clips() == 0 ? t("vazio") : n(e.clips(), "{0} trecho", "{0} trechos")) + " · " + when(e)
+                : t("não abre: JSON com erro") + " · " + when(e));
         info.getStyleClass().add("dica");
         VBox text = new VBox(2, title, info);
         text.setPadding(new Insets(8, 10, 10, 10));
@@ -157,9 +162,9 @@ final class HomeView extends BorderPane {
         card.setOnMouseClicked(ev -> {
             if (ev.getButton() == javafx.scene.input.MouseButton.PRIMARY) app.open(e.file());
         });
-        MenuItem show = new MenuItem("Mostrar na pasta");
+        MenuItem show = new MenuItem(t("Mostrar na pasta"));
         show.setOnAction(ev -> app.showInFolder(e.file()));
-        MenuItem forget = new MenuItem("Tirar da lista de recentes");
+        MenuItem forget = new MenuItem(t("Tirar da lista de recentes"));
         forget.setOnAction(ev -> { app.forgetRecent(e.file()); refresh(); });
         ContextMenu menu = new ContextMenu(show, forget);
         card.setOnContextMenuRequested(ev -> menu.show(card, ev.getScreenX(), ev.getScreenY()));
@@ -170,8 +175,8 @@ final class HomeView extends BorderPane {
         LocalDate d = e.modified().atZone(ZoneId.systemDefault()).toLocalDate();
         LocalDate today = LocalDate.now();
         String hour = e.modified().atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm"));
-        if (d.equals(today)) return "hoje " + hour;
-        if (d.equals(today.minusDays(1))) return "ontem " + hour;
+        if (d.equals(today)) return t("hoje {0}", hour);
+        if (d.equals(today.minusDays(1))) return t("ontem {0}", hour);
         return d.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
     }
 

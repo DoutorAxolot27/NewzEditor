@@ -20,3 +20,4 @@ testes/*-resultado.txt
 # configurações locais
 .claude/settings.local.json
 *.log
+testes/autoteste-resultado-*.txt
