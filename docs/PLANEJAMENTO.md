@@ -45,6 +45,7 @@
 | **D6** (mais) | Mover para qualquer faixa como num editor livre: sair e entrar na principal, trocar de faixa, faixa nova criada sozinha (em cima de outro trecho, acima ou abaixo de tudo); cortes param no vizinho | feito |
 | extra | Vídeo com vários áudios: pergunta (com "lembrar minha resposta") e separa cada áudio numa faixa (arquivos .m4a em midia/, o vídeo não muda) | feito |
 | extra | Estilos prontos (Padrão, Estúdio roxo, Meia-noite, Grafite, Floresta), escuro e claro, no botão da paleta | feito |
+| extra | Aparência no jeito do Clipchamp: barras de ícones dos dois lados, prévia em cima da timeline, controles de tocar na barra da timeline, painéis arredondados, trechos arredondados com contorno branco ao escolher; "Estúdio roxo" vira o estilo padrão | feito |
 
 ---
 

@@ -41,7 +41,14 @@ Precisa de: Java 17 e ffmpeg/ffprobe no PATH (já instalados neste PC).
 
 ## Usando
 
-A janela tem 4 áreas, com divisores que lembram o tamanho: **biblioteca** (esquerda), **prévia** (centro), **detalhes** (direita) e **timeline** (embaixo). Ctrl+1 e Ctrl+2 escondem ou mostram a biblioteca e os detalhes.
+A janela segue o jeito dos editores de vídeo do Windows (como o Clipchamp):
+
+- **Barra de ícones à esquerda:** Mídia (mostra ou esconde a biblioteca), Música, Por cima, Texto (nova legenda) e Gravar (em breve).
+- **Biblioteca** ao lado dela.
+- No meio, a **prévia** em cima da **timeline**. Os controles de tocar ficam no meio da barra da timeline, com dividir e apagar à esquerda e faixa e zoom à direita.
+- **Painel de detalhes** à direita, aberto pelos ícones Trechos, Legendas, JSON e Mudanças. Clicar no ícone que já está aberto esconde o painel.
+
+Os divisores lembram o tamanho. Ctrl+1 e Ctrl+2 escondem ou mostram a biblioteca e os detalhes. O estilo padrão é o "Estúdio roxo"; os outros estão no botão da paleta.
 
 | Onde | O que faz |
 | --- | --- |

@@ -741,11 +741,11 @@ public final class TimelineView extends Pane {
             double x0 = msToX(s), x1 = msToX(e);
             if (x1 < HEAD_W || x0 > w) continue;
             g.setFill(problemIds.contains(c.id) ? theme.error() : theme.caption());
-            g.fillRoundRect(x0, top + 2, Math.max(2, x1 - x0), hgt - 4, 5, 5);
+            g.fillRoundRect(x0, top + 2, Math.max(2, x1 - x0), hgt - 4, 12, 12);
             if (c.id.equals(selectedCaption)) {
                 g.setStroke(theme.playhead());
                 g.setLineWidth(2);
-                g.strokeRoundRect(x0, top + 2, Math.max(2, x1 - x0), hgt - 4, 5, 5);
+                g.strokeRoundRect(x0, top + 2, Math.max(2, x1 - x0), hgt - 4, 12, 12);
                 g.setLineWidth(1);
             }
             g.save();
@@ -825,12 +825,11 @@ public final class TimelineView extends Pane {
         double cw = Math.max(2, x1 - x0 - 2);
         Color fill = problemIds.contains(c.id) ? theme.error() : clipColor(t, c, i);
         g.setFill(fill);
-        g.fillRoundRect(x0 + 1, top, cw, hgt, 6, 6);
+        double rad = Math.min(CLIP_R, cw / 2);
+        g.fillRoundRect(x0 + 1, top, cw, hgt, rad * 2, rad * 2);
 
         g.save();
-        g.beginPath();
-        g.rect(x0 + 1, top, cw, hgt);
-        g.clip();
+        roundedClip(g, x0 + 1, top, cw, hgt, rad); // miniaturas e onda com os cantos arredondados
         Path file = mediaFile(c);
         Project.Media m = project.media(c.mediaId);
         boolean image = m != null && MediaPaths.isImage(m.path);
@@ -865,11 +864,30 @@ public final class TimelineView extends Pane {
         g.restore();
 
         if (c.id.equals(selectedClip)) {
-            g.setStroke(theme.accentColor());
-            g.setLineWidth(2);
-            g.strokeRoundRect(x0 + 1, top, cw, hgt, 6, 6);
+            // escolhido: contorno claro e grosso, como nos editores de vídeo do Windows
+            g.setStroke(theme.playhead());
+            g.setLineWidth(2.5);
+            g.strokeRoundRect(x0 + 2, top + 1, cw - 2, hgt - 2, rad * 2, rad * 2);
             g.setLineWidth(1);
         }
+    }
+
+    private static final double CLIP_R = 8;
+
+    /** Recorte com cantos arredondados (o GraphicsContext não tem roundRect como caminho). */
+    private static void roundedClip(GraphicsContext g, double x, double y, double w, double h, double r) {
+        g.beginPath();
+        g.moveTo(x + r, y);
+        g.lineTo(x + w - r, y);
+        g.arcTo(x + w, y, x + w, y + r, r);
+        g.lineTo(x + w, y + h - r);
+        g.arcTo(x + w, y + h, x + w - r, y + h, r);
+        g.lineTo(x + r, y + h);
+        g.arcTo(x, y + h, x, y + h - r, r);
+        g.lineTo(x, y + r);
+        g.arcTo(x, y, x + r, y, r);
+        g.closePath();
+        g.clip();
     }
 
     private Path mediaFile(Project.Clip c) {

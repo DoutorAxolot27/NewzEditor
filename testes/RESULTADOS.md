@@ -1,5 +1,17 @@
 # Resultados dos testes
 
+## 05/12/2026: aparência no jeito do Clipchamp
+
+- **O que mudou:**
+  - barras de ícones à esquerda (Mídia, Música, Por cima, Texto, Gravar em breve) e à direita (Trechos, Legendas, JSON, Mudanças);
+  - prévia em cima da timeline, com os controles de tocar no meio da barra da timeline;
+  - painéis e trechos arredondados; o trecho escolhido ganha contorno branco;
+  - "Estúdio roxo" virou o estilo padrão quando você ainda não escolheu nenhum.
+- **Testes automáticos:** 38 de 38 passaram.
+- **Autoteste com a janela:** 2 de 2 passaram. Antes disso, uma rodada falhou só no teste do estilo, porque a cor de fundo do "Estúdio roxo" mudou de propósito (#1b1b26 → #1a1a20); o valor esperado foi atualizado.
+- **Não testado:** cliques do mouse nos ícones das barras.
+
+
 ## 04/12/2026 (noite, 3): mover para qualquer faixa, faixa nova sozinha, vídeo com vários áudios e estilos
 
 ### Testes automáticos: `.\gradlew.bat test`: 38 de 38 passaram
@@ -19,7 +31,7 @@
 - Arrastar o vídeo por cima para a principal faz ele entrar no começo: [c4, c1, c2].
 - Vídeo gerado com 2 áudios, o 2º chamado "Microfone": vira a faixa de áudio "Microfone", começando junto com o vídeo (7,8 s). O arquivo `.m4a` fica em `midia/` e o vídeo original continua lá. Ctrl+Z 2× tira tudo.
   - Na 1ª rodada o nome não apareceu: o ffmpeg guarda o nome na tag `name`, e não em `title`. Agora são lidas `title`, `name` e `handler_name`, ignorando nomes genéricos como "SoundHandler".
-- Estilo "Estúdio roxo": fundo #1b1b26 e destaque #7c5cff. Print `testes/visual-estudio-roxo.png`.
+- Estilo "Estúdio roxo": fundo #1a1a20 e destaque #7c5cff. Print `testes/visual-estudio-roxo.png`.
 - Prints: `testes/prova-faixa-nova.png` e `testes/prova-dois-audios.png`.
 
 Não testado: a janela da pergunta "separar os áudios?" clicada de verdade (o autoteste responde sozinho), gravações reais do OBS e vídeos longos.

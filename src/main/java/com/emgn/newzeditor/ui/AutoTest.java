@@ -794,7 +794,7 @@ final class AutoTest {
                         app.theme.setStyle(Theme.STYLES.get(1));
                         app.applyTheme();
                         after(700, () -> {
-                            check(background().equals(javafx.scene.paint.Color.web("#1b1b26")) && app.theme.accent().hex().equals("#7c5cff"),
+                            check(background().equals(javafx.scene.paint.Color.web("#1a1a20")) && app.theme.accent().hex().equals("#7c5cff"),
                                     "estilo Estúdio roxo aplicado (fundo " + background() + ", destaque " + app.theme.accent().hex() + ")");
                             shot("visual-estudio-roxo.png");
                             after(400, () -> {

@@ -34,7 +34,7 @@ public final class Theme {
                     new Palette("#f4f4f4", "#fbfbfb", "#e9eaeb", "#d9dbde", "#1b1d21", "#5f6670", "#e2e4e7", "#f3f4f5")),
             // roxo e azulado, painéis destacados do fundo, como os editores de vídeo do Windows
             new Style("Estúdio roxo", "#7c5cff",
-                    new Palette("#1b1b26", "#252533", "#2f2f40", "#3a3a4d", "#ececf4", "#a3a3b8", "#20202c", "#1f1f2a"),
+                    new Palette("#1a1a20", "#25252c", "#2f2f37", "#3a3a44", "#ededf2", "#a2a2ae", "#212128", "#1e1e24"),
                     new Palette("#f3f2f8", "#ffffff", "#ebe9f5", "#dcd9ea", "#1d1b29", "#5d5a72", "#e7e5f1", "#f7f6fb")),
             new Style("Meia-noite", "#00b6ff",
                     new Palette("#0b1220", "#111a2b", "#18233a", "#22304b", "#e6edf7", "#93a3bb", "#0f1828", "#0d1524"),
@@ -54,10 +54,11 @@ public final class Theme {
     public Theme(Preferences prefs) {
         this.prefs = prefs;
         this.dark = prefs.getBoolean("temaEscuro", true);
-        String hex = prefs.get("corDestaque", ACCENTS.get(0).hex());
-        this.accent = ACCENTS.stream().filter(a -> a.hex().equals(hex)).findFirst().orElse(ACCENTS.get(0));
-        String st = prefs.get("estilo", STYLES.get(0).name());
-        this.style = STYLES.stream().filter(s -> s.name().equals(st)).findFirst().orElse(STYLES.get(0));
+        // sem escolha guardada: começa no "Estúdio roxo" (o jeito dos editores de vídeo do Windows), com a cor dele
+        String st = prefs.get("estilo", null);
+        this.style = STYLES.stream().filter(s -> s.name().equals(st)).findFirst().orElse(STYLES.get(1));
+        String hex = st == null ? style.accent() : prefs.get("corDestaque", style.accent());
+        this.accent = ACCENTS.stream().filter(a -> a.hex().equalsIgnoreCase(hex)).findFirst().orElse(ACCENTS.get(0));
     }
 
     public boolean dark() { return dark; }

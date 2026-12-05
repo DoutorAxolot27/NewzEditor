@@ -252,3 +252,32 @@
 
 /* títulos dentro de menus (ex.: "Estilo", "Cor de destaque") */
 .titulo-menu .label { -fx-text-fill: -texto-2; -fx-font-size: 11px; -fx-font-weight: bold; }
+
+/* ---------- jeito dos editores de vídeo do Windows: barras de ícones, painéis arredondados ---------- */
+.trilho { -fx-background-color: -fundo; -fx-min-width: 70; -fx-pref-width: 70; }
+.button.trilho-botao {
+    -fx-background-color: transparent;
+    -fx-background-radius: 8;
+    -fx-padding: 8 4 7 4;
+    -fx-min-width: 62; -fx-pref-width: 62;
+}
+.button.trilho-botao .icone { -fx-fill: -texto-2; }
+.trilho-texto { -fx-text-fill: -texto-2; -fx-font-size: 10.5px; }
+.button.trilho-botao:hover { -fx-background-color: -superficie-2; }
+.button.trilho-botao:hover .icone { -fx-fill: -texto; }
+.button.trilho-botao:ativo { -fx-background-color: -superficie; }
+.button.trilho-botao:ativo .icone { -fx-fill: -destaque; }
+.button.trilho-botao:ativo .trilho-texto { -fx-text-fill: -texto; }
+
+.tab-pane.sem-abas > .tab-header-area { -fx-padding: 0; -fx-pref-height: 0; -fx-max-height: 0; -fx-min-height: 0; -fx-opacity: 0; }
+
+.lateral, .area-timeline { -fx-background-radius: 10; }
+.tab-pane.lateral > .tab-content-area { -fx-background-radius: 10; }
+.area-previa { -fx-background-color: -fundo; }
+.area-previa > .video { -fx-background-radius: 8; }
+.split-pane:horizontal > .split-pane-divider { -fx-background-color: -fundo; -fx-padding: 0 3 0 3; }
+.split-pane:vertical > .split-pane-divider { -fx-background-color: -fundo; -fx-padding: 3 0 3 0; }
+.split-pane { -fx-padding: 0 0 6 0; }
+.button.tocar { -fx-min-width: 36; -fx-min-height: 36; -fx-max-width: 36; -fx-max-height: 36; }
+.barra { -fx-background-color: -fundo; -fx-border-color: transparent; }
+.rodape { -fx-background-color: -fundo; -fx-border-color: transparent; }

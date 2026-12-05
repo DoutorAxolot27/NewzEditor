@@ -181,13 +181,16 @@ public final class EditorApp extends Application {
         detailsPane = buildSide();
         SplitPane.setResizableWithParent(libraryPane, false);
         SplitPane.setResizableWithParent(detailsPane, false);
-        layoutTopRow();
+        // como nos editores de vídeo do Windows: ícones | biblioteca | (prévia em cima da timeline) | detalhes | ícones
         Node timelinePane = buildTimelinePane();
         SplitPane.setResizableWithParent(timelinePane, false);
         vsplit.setOrientation(javafx.geometry.Orientation.VERTICAL);
-        vsplit.getItems().setAll(hsplit, timelinePane);
+        vsplit.getItems().setAll(previewPane, timelinePane);
         vsplit.getDividers().get(0).positionProperty().addListener((o, a, b) -> { if (layoutReady) PREFS.putDouble("divTimeline", b.doubleValue()); });
-        root.setCenter(vsplit);
+        layoutTopRow();
+        root.setLeft(buildLeftRail());
+        root.setRight(buildRightRail());
+        root.setCenter(hsplit);
         root.setBottom(buildFooter());
         home = new HomeView(this);
         shell.getChildren().setAll(root);
@@ -457,7 +460,7 @@ public final class EditorApp extends Application {
         boolean lib = PREFS.getBoolean("verBiblioteca", true), det = PREFS.getBoolean("verDetalhes", true);
         List<Node> items = new ArrayList<>();
         if (lib) items.add(libraryPane);
-        items.add(previewPane);
+        items.add(vsplit);
         if (det) items.add(detailsPane);
         hsplit.getItems().setAll(items);
         applyDividers();
@@ -486,6 +489,7 @@ public final class EditorApp extends Application {
     void togglePane(String pref) {
         PREFS.putBoolean(pref, !PREFS.getBoolean(pref, true));
         layoutTopRow();
+        updateRails();
     }
 
     void toggleHelp() {
@@ -517,6 +521,8 @@ public final class EditorApp extends Application {
         over.setOnAction(e -> placeOnTrack(selectedMedia(), Project.TrackKind.VIDEO));
         for (Button b : List.of(music, over)) { b.setFocusTraversable(false); b.getStyleClass().add("secundario"); }
         HBox place = new HBox(6, music, over);
+        place.setVisible(false);
+        place.setManaged(false); // ficam na barra de ícones da esquerda
         VBox box = new VBox(10, head, mediaList, tools, place,
                 hint("Os arquivos de mídia nunca são alterados."));
         box.setPadding(new Insets(12));
@@ -526,33 +532,139 @@ public final class EditorApp extends Application {
     }
 
     private Node buildTimelinePane() {
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        Button zoomOut = new Button("−"), zoomIn = new Button("+"), fitB = new Button("Tudo");
-        zoomOut.setTooltip(keys.tip("Afastar", "Afastar (zoom −)"));
-        zoomIn.setTooltip(keys.tip("Aproximar (Ctrl+roda do mouse também)", "Aproximar (zoom +)"));
-        fitB.setTooltip(keys.tip("Ajustar à tela: mostra a montagem inteira", "Ajustar à tela"));
+        // esquerda: ferramentas · meio: tocar e tempo · direita: faixa e zoom (como nos editores de vídeo do Windows)
+        Button zoomOut = iconText("−", "Afastar", "Afastar (zoom −)"), zoomIn = iconText("+", "Aproximar (Ctrl+roda do mouse também)", "Aproximar (zoom +)");
+        Button fitB = iconText("Tudo", "Ajustar à tela: mostra a montagem inteira", "Ajustar à tela");
         zoomOut.setOnAction(e -> timelineView.zoom(1 / 1.5));
         zoomIn.setOnAction(e -> timelineView.zoom(1.5));
         fitB.setOnAction(e -> timelineView.fit());
         javafx.scene.control.MenuButton addTrackB = new javafx.scene.control.MenuButton("Faixa", Icons.icon(Icons.ADD));
+        addTrackB.setTooltip(new Tooltip("Nova faixa. Botão direito no nome de uma faixa: volume, renomear e mais"));
         MenuItem addAudio = new MenuItem("Nova faixa de áudio (música)");
         addAudio.setOnAction(e -> addTrack(Project.TrackKind.AUDIO));
         MenuItem addVideo = new MenuItem("Nova faixa de vídeo (por cima)");
         addVideo.setOnAction(e -> addTrack(Project.TrackKind.VIDEO));
         addTrackB.getItems().addAll(addAudio, addVideo);
         addTrackB.setOnShown(e -> { if (addTrackB.getContextMenu() != null) theme.apply(addTrackB.getContextMenu().getScene().getRoot()); });
+
+        HBox tools = new HBox(2,
+                keyButton(Icons.CUT, "Dividir no cursor", this::splitAtCursor, "Dividir no cursor"),
+                keyButton(Icons.DELETE, "Apagar o selecionado", this::deleteSelected, "Apagar o selecionado"));
+        tools.setAlignment(Pos.CENTER_LEFT);
+
+        playButton.getStyleClass().add("tocar");
+        playButton.setOnAction(e -> player.togglePlay());
+        playButton.setTooltip(keys.tip("Tocar / pausar", "Tocar / pausar"));
+        updatePlayIcon();
+        Button toStart = keyButton(Icons.TO_START, "Ir para o início", () -> seekTo(0), "Início");
+        Button prevCut = keyButton(Icons.PREV_CUT, "Corte anterior", () -> jumpCut(-1), "Corte anterior");
+        Button nextCut = keyButton(Icons.NEXT_CUT, "Próximo corte", () -> jumpCut(1), "Próximo corte");
+        timeLabel.getStyleClass().add("tempo");
+        sourceLabel.getStyleClass().add("dica");
+        HBox transport = new HBox(6, toStart, prevCut, playButton, nextCut, gap(6), timeLabel);
+        transport.setAlignment(Pos.CENTER);
+        transport.setMaxWidth(Region.USE_PREF_SIZE);
+
+        HBox right = new HBox(4, sourceLabel, gap(8), addTrackB, gap(4), zoomOut, zoomIn, fitB);
+        right.setAlignment(Pos.CENTER_RIGHT);
         for (Node n : List.of(zoomOut, zoomIn, fitB, addTrackB)) n.setFocusTraversable(false);
-        HBox head = new HBox(6, section("TIMELINE"), spacer,
-                hint("Botão direito no nome da faixa: volume e mais · F1: teclas"), gap(8), addTrackB, gap(4), zoomOut, zoomIn, fitB);
-        head.setAlignment(Pos.CENTER_LEFT);
-        head.setPadding(new Insets(8, 12, 0, 12));
+
+        BorderPane head = new BorderPane(transport, null, right, null, tools);
+        BorderPane.setAlignment(transport, Pos.CENTER);
+        head.setPadding(new Insets(6, 10, 4, 10));
         VBox.setVgrow(timelineView, Priority.ALWAYS);
         VBox box = new VBox(head, timelineView);
-        box.setMinHeight(130);
+        box.setMinHeight(150);
         box.getStyleClass().add("area-timeline");
         return box;
     }
+
+    private Button iconText(String text, String tip, String shortcut) {
+        Button b = new Button(text);
+        b.setTooltip(keys.tip(tip, shortcut));
+        return b;
+    }
+
+
+    // ---------------------------------------------------------------- barras de ícones (esquerda e direita)
+
+    private final List<Button> leftRail = new ArrayList<>(), rightRail = new ArrayList<>();
+    private Button mediaRailB;
+
+    private Button railButton(String icon, String text, String tip, Runnable r) {
+        Label l = new Label(text);
+        l.getStyleClass().add("trilho-texto");
+        VBox g = new VBox(3, Icons.icon(icon), l);
+        g.setAlignment(Pos.CENTER);
+        Button b = new Button(null, g);
+        b.getStyleClass().add("trilho-botao");
+        b.setTooltip(new Tooltip(tip));
+        b.setOnAction(e -> r.run());
+        b.setFocusTraversable(false);
+        return b;
+    }
+
+    private Node buildLeftRail() {
+        mediaRailB = railButton(Icons.MOVIE, "Mídia", "Sua mídia: mostrar ou esconder a biblioteca", () -> togglePane("verBiblioteca"));
+        Button music = railButton(Icons.MUSIC, "Música", "Pôr a mídia escolhida como música, a partir do cursor", () -> placeFromRail(Project.TrackKind.AUDIO));
+        Button over = railButton(Icons.LAYERS, "Por cima", "Pôr a mídia escolhida por cima do vídeo, a partir do cursor", () -> placeFromRail(Project.TrackKind.VIDEO));
+        Button text = railButton(Icons.TEXT, "Texto", "Nova legenda no cursor", () -> { showDetails(1); addCaptionAtCursor(); });
+        Button rec = railButton(Icons.RECORD, "Gravar", "Gravador de tela e live: em breve", () -> {});
+        rec.setDisable(true);
+        leftRail.addAll(List.of(mediaRailB, music, over, text, rec));
+        VBox rail = new VBox(4);
+        rail.getChildren().addAll(leftRail);
+        rail.setPadding(new Insets(8, 4, 8, 4));
+        rail.getStyleClass().add("trilho");
+        updateRails();
+        return rail;
+    }
+
+    private void placeFromRail(Project.TrackKind kind) {
+        if (selectedMedia() == null) {
+            if (!PREFS.getBoolean("verBiblioteca", true)) togglePane("verBiblioteca");
+            setStatus("Escolha uma mídia na biblioteca e clique de novo em " + (kind == Project.TrackKind.AUDIO ? "Música" : "Por cima"));
+            return;
+        }
+        placeOnTrack(selectedMedia(), kind);
+    }
+
+    private Node buildRightRail() {
+        String[][] items = {{Icons.LIST, "Trechos"}, {Icons.CAPTIONS, "Legendas"}, {Icons.CODE, "JSON"}, {Icons.HISTORY, "Mudanças"}};
+        for (int i = 0; i < items.length; i++) {
+            int tab = i;
+            rightRail.add(railButton(items[i][0], items[i][1], items[i][1] + ": clique de novo para esconder o painel", () -> railTab(tab)));
+        }
+        tabs.getSelectionModel().selectedIndexProperty().addListener((o, a, b) -> updateRails());
+        VBox rail = new VBox(4);
+        rail.getChildren().addAll(rightRail);
+        rail.setPadding(new Insets(8, 4, 8, 4));
+        rail.getStyleClass().add("trilho");
+        updateRails();
+        return rail;
+    }
+
+    /** Ícone da direita: abre o painel naquela aba; clicar na aba que já está aberta esconde o painel. */
+    private void railTab(int tab) {
+        boolean open = PREFS.getBoolean("verDetalhes", true);
+        if (open && tabs.getSelectionModel().getSelectedIndex() == tab) togglePane("verDetalhes");
+        else showDetails(tab);
+    }
+
+    private void showDetails(int tab) {
+        if (!PREFS.getBoolean("verDetalhes", true)) togglePane("verDetalhes");
+        tabs.getSelectionModel().select(tab);
+        updateRails();
+    }
+
+    private void updateRails() {
+        boolean lib = PREFS.getBoolean("verBiblioteca", true), det = PREFS.getBoolean("verDetalhes", true);
+        if (mediaRailB != null) mediaRailB.pseudoClassStateChanged(ATIVO, lib);
+        for (int i = 0; i < rightRail.size(); i++)
+            rightRail.get(i).pseudoClassStateChanged(ATIVO, det && tabs.getSelectionModel().getSelectedIndex() == i);
+    }
+
+    private static final javafx.css.PseudoClass ATIVO = javafx.css.PseudoClass.getPseudoClass("ativo");
 
     private Node buildPreview() {
         emptyHint.getStyleClass().add("vazio");
@@ -571,19 +683,6 @@ public final class EditorApp extends Application {
         StackPane.setMargin(captionOverlay, new Insets(0, 40, 28, 40));
         VBox.setVgrow(video, Priority.ALWAYS);
 
-        playButton.getStyleClass().add("tocar");
-        playButton.setOnAction(e -> player.togglePlay());
-        playButton.setTooltip(keys.tip("Tocar / pausar", "Tocar / pausar"));
-        updatePlayIcon();
-        Button toStart = keyButton(Icons.TO_START, "Ir para o início", () -> seekTo(0), "Início");
-        Button prevCut = keyButton(Icons.PREV_CUT, "Corte anterior", () -> jumpCut(-1), "Corte anterior");
-        Button nextCut = keyButton(Icons.NEXT_CUT, "Próximo corte", () -> jumpCut(1), "Próximo corte");
-        timeLabel.getStyleClass().add("tempo");
-        sourceLabel.getStyleClass().add("dica");
-        HBox transport = new HBox(6, toStart, prevCut, playButton, nextCut, gap(6), timeLabel, sourceLabel);
-        transport.setAlignment(Pos.CENTER_LEFT);
-        transport.setPadding(new Insets(8, 12, 8, 12));
-
         timelineView.setOnSeek(ms -> player.seek(ms));
         timelineView.setOnClipClicked(id -> { tabs.getSelectionModel().select(0); selectClip(id); });
         timelineView.setOnCaptionClicked(id -> { tabs.getSelectionModel().select(1); selectCaption(id); });
@@ -592,7 +691,10 @@ public final class EditorApp extends Application {
         timelineView.setOnEdit(this::dragEdit);
         timelineView.setOnDragInfo(this::setStatus);
 
-        VBox center = new VBox(video, transport);
+        // a prévia fica solta no fundo, como nos editores de vídeo do Windows; os controles ficam na barra da timeline
+        StackPane center = new StackPane(video);
+        center.setPadding(new Insets(10, 10, 6, 10));
+        center.getStyleClass().add("area-previa");
         center.setMinWidth(360);
         return center;
     }
@@ -607,7 +709,7 @@ public final class EditorApp extends Application {
         tabs.getSelectionModel().select(Math.min(PREFS.getInt("aba", 0), tabs.getTabs().size() - 1));
         tabs.getSelectionModel().selectedIndexProperty().addListener((o, a, b) -> PREFS.putInt("aba", b.intValue()));
         tabs.setMinWidth(300);
-        tabs.getStyleClass().add("lateral");
+        tabs.getStyleClass().addAll("lateral", "sem-abas"); // as abas são escolhidas pelos ícones da direita
         return tabs;
     }
 
