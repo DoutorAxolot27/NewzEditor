@@ -840,7 +840,7 @@ final class AutoTest {
         app.theme.setStyle(Theme.STYLES.get(0));
         app.player.seek(4600);
         app.theme.setDark(false);
-        app.theme.setAccent(Theme.ACCENTS.get(2));
+        app.theme.setAccent(Theme.ACCENTS.get(4));
         app.applyTheme();
         app.tabs.getSelectionModel().select(1);
         after(700, () -> {
@@ -859,19 +859,66 @@ final class AutoTest {
                         app.theme.setStyle(Theme.STYLES.get(1));
                         app.applyTheme();
                         after(700, () -> {
-                            check(background().equals(javafx.scene.paint.Color.web("#1a1a20")) && app.theme.accent().hex().equals("#7c5cff"),
+                            check(background().equals(javafx.scene.paint.Color.web("#1a1a20")) && app.theme.accent().hex().equals("#8675e0"),
                                     "estilo Estúdio roxo aplicado (fundo " + background() + ", destaque " + app.theme.accent().hex() + ")");
                             shot("visual-estudio-roxo.png");
                             after(400, () -> {
-                                app.theme.setStyle(wasStyle);
-                                app.theme.setDark(wasDark);
-                                app.theme.setAccent(wasAccent);
+                                // estilos APSO (amarelo + ciano) e EMGN (verde + azul sobre preto)
+                                app.theme.setStyle(Theme.STYLES.get(2));
                                 app.applyTheme();
-                                line("   Sua escolha de tema foi restaurada.");
-                                phaseH();
+                                after(700, () -> {
+                                    check(app.theme.accent().hex().equals("#e2c15f") && app.theme.caption().equals(javafx.scene.paint.Color.web("#5bbcc4")),
+                                            "estilo APSO: amarelo com legendas em ciano");
+                                    shot("visual-apso.png");
+                                    after(400, () -> {
+                                        app.theme.setStyle(Theme.STYLES.get(3));
+                                        app.applyTheme();
+                                        after(700, () -> {
+                                            check(background().equals(javafx.scene.paint.Color.web("#0e0f10")) && app.theme.accent().hex().equals("#4c9a5f"),
+                                                    "estilo EMGN: verde sobre preto");
+                                            shot("visual-emgn.png");
+                                            after(400, () -> {
+                                                app.theme.setDark(false);
+                                                app.applyTheme();
+                                                after(700, () -> {
+                                                    shot("visual-emgn-claro.png");
+                                                    restoreTheme(wasStyle, wasDark, wasAccent);
+                                                });
+                                            });
+                                        });
+                                    });
+                                });
                             });
                         });
                     });
+                });
+            });
+        });
+    }
+
+    private void restoreTheme(Theme.Style wasStyle, boolean wasDark, Theme.Accent wasAccent) {
+        after(400, () -> {
+            app.theme.setStyle(wasStyle);
+            app.theme.setDark(wasDark);
+            app.theme.setAccent(wasAccent);
+            app.applyTheme();
+            line("   Sua escolha de tema foi restaurada.");
+            // faixas mais altas: régua/atalho dobra a altura e a timeline cresce para caber
+            TimelineView tv = app.timelineView;
+            double wasScale = tv.rowScale(), h0 = tv.getHeight();
+            tv.setRowScale(1.0);
+            double normal = tv.mainRowHeightForTest();
+            tv.setRowScale(2.0);
+            tv.zoom(4); // com zoom aparece a barra de rolagem (trilho visível desde o começo dos trechos)
+            after(700, () -> {
+                check(tv.mainRowHeightForTest() >= normal * 1.9 && app.rowHeight.getValue() == 2.0,
+                        "faixas no dobro da altura (" + Math.round(normal) + " → " + Math.round(tv.mainRowHeightForTest()) + " px, régua " + app.rowHeight.getValue() + ")");
+                check(tv.getHeight() >= h0, "a timeline não encolheu (" + Math.round(h0) + " → " + Math.round(tv.getHeight()) + " px)");
+                shot("visual-faixas-altas.png");
+                after(400, () -> {
+                    tv.setRowScale(wasScale);
+                    tv.fit();
+                    phaseH();
                 });
             });
         });

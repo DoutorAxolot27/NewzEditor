@@ -6,6 +6,7 @@ import javafx.scene.Parent;
 import javafx.scene.paint.Color;
 
 import java.util.List;
+import java.util.Map;
 import java.util.prefs.Preferences;
 
 /**
@@ -20,31 +21,48 @@ public final class Theme {
     public record Palette(String fundo, String superficie, String superficie2, String borda, String texto, String texto2,
                           String header, String lane) {}
 
-    public record Style(String name, String accent, Palette dark, Palette light) {}
+    /** second: segunda cor do estilo (legendas e vídeo por cima); null = usa o destaque e um roxo suave. */
+    public record Style(String name, String accent, String second, Palette dark, Palette light) {}
 
+    // cores suaves (pouca saturação): cansam menos a vista do que as cores puras
     public static final List<Accent> ACCENTS = List.of(
-            new Accent(k("Azul EMGN"), "#00b6ff"),
-            new Accent(k("Verde EMGN"), "#159915"),
-            new Accent(k("Roxo APSO"), "#8b5cf6"),
-            new Accent(k("Rosa APSO"), "#ec4899"),
-            new Accent(k("Violeta"), "#7c5cff"),
-            new Accent(k("Laranja"), "#f97316"));
+            new Accent(k("Azul EMGN"), "#3fa7d6"),
+            new Accent(k("Verde EMGN"), "#4c9a5f"),
+            new Accent(k("Amarelo APSO"), "#e2c15f"),
+            new Accent(k("Ciano APSO"), "#5bbcc4"),
+            new Accent(k("Roxo APSO"), "#8b78d8"),
+            new Accent(k("Rosa APSO"), "#cf7aa3"),
+            new Accent(k("Violeta"), "#8675e0"),
+            new Accent(k("Laranja"), "#d98b52"));
+
+    /** Cores antigas (fortes) guardadas nas preferências → a versão suave de cada uma. */
+    private static final Map<String, String> OLD_ACCENTS = Map.of(
+            "#00b6ff", "#3fa7d6", "#159915", "#4c9a5f", "#8b5cf6", "#8b78d8",
+            "#ec4899", "#cf7aa3", "#7c5cff", "#8675e0", "#f97316", "#d98b52", "#22c55e", "#4c9a5f");
 
     public static final List<Style> STYLES = List.of(
-            new Style(k("Padrão"), "#00b6ff",
+            new Style(k("Padrão"), "#3fa7d6", null,
                     new Palette("#141619", "#1c1f23", "#252a30", "#2e3339", "#e8eaed", "#9aa0a8", "#1a1d21", "#17191d"),
                     new Palette("#f4f4f4", "#fbfbfb", "#e9eaeb", "#d9dbde", "#1b1d21", "#5f6670", "#e2e4e7", "#f3f4f5")),
             // roxo e azulado, painéis destacados do fundo, como os editores de vídeo do Windows
-            new Style(k("Estúdio roxo"), "#7c5cff",
+            new Style(k("Estúdio roxo"), "#8675e0", null,
                     new Palette("#1a1a20", "#25252c", "#2f2f37", "#3a3a44", "#ededf2", "#a2a2ae", "#212128", "#1e1e24"),
                     new Palette("#f3f2f8", "#ffffff", "#ebe9f5", "#dcd9ea", "#1d1b29", "#5d5a72", "#e7e5f1", "#f7f6fb")),
-            new Style(k("Meia-noite"), "#00b6ff",
+            // APSO: amarelo com ciano, sobre cinza neutro
+            new Style(k("APSO"), "#e2c15f", "#5bbcc4",
+                    new Palette("#15181a", "#1e2225", "#272c30", "#33393e", "#ecebe6", "#a3a69f", "#1a1e21", "#181b1e"),
+                    new Palette("#f6f5ef", "#fffefa", "#ecebe2", "#dcdad0", "#1e1f1c", "#63655d", "#e8e7df", "#f9f8f3")),
+            // EMGN: verde e azul sobre preto e cinza escuro
+            new Style(k("EMGN"), "#4c9a5f", "#3fa7d6",
+                    new Palette("#0e0f10", "#1a1c1d", "#242628", "#303335", "#e9ecea", "#9ba19d", "#151718", "#121314"),
+                    new Palette("#eef0ef", "#fafbfa", "#e2e5e3", "#cfd3d0", "#151817", "#59605c", "#dde1de", "#f3f5f4")),
+            new Style(k("Meia-noite"), "#3fa7d6", null,
                     new Palette("#0b1220", "#111a2b", "#18233a", "#22304b", "#e6edf7", "#93a3bb", "#0f1828", "#0d1524"),
                     new Palette("#eef3f9", "#ffffff", "#e1e9f3", "#cfdaea", "#0f1a2b", "#526581", "#dbe4ef", "#f4f7fb")),
-            new Style(k("Grafite"), "#f97316",
+            new Style(k("Grafite"), "#d98b52", null,
                     new Palette("#121212", "#1b1b1b", "#242424", "#303030", "#ececec", "#a0a0a0", "#181818", "#161616"),
                     new Palette("#f2f2f2", "#fafafa", "#e6e6e6", "#d4d4d4", "#1a1a1a", "#5e5e5e", "#e0e0e0", "#f5f5f5")),
-            new Style(k("Floresta"), "#22c55e",
+            new Style(k("Floresta"), "#4c9a5f", null,
                     new Palette("#0f1512", "#16201b", "#1e2b24", "#29392f", "#e6f0ea", "#97a99e", "#131c17", "#121a15"),
                     new Palette("#f1f5f2", "#ffffff", "#e3ece6", "#d0ddd4", "#14201a", "#536a5c", "#dde7e0", "#f5f8f6")));
 
@@ -59,7 +77,8 @@ public final class Theme {
         // sem escolha guardada: começa no "Estúdio roxo" (o jeito dos editores de vídeo do Windows), com a cor dele
         String st = prefs.get("estilo", null);
         this.style = STYLES.stream().filter(s -> s.name().equals(st)).findFirst().orElse(STYLES.get(1));
-        String hex = st == null ? style.accent() : prefs.get("corDestaque", style.accent());
+        String saved = st == null ? style.accent() : prefs.get("corDestaque", style.accent()).toLowerCase();
+        String hex = OLD_ACCENTS.getOrDefault(saved, saved);
         this.accent = ACCENTS.stream().filter(a -> a.hex().equalsIgnoreCase(hex)).findFirst().orElse(ACCENTS.get(0));
     }
 
@@ -100,12 +119,16 @@ public final class Theme {
     public Color ruler() { return Color.web(pal().texto2()); }
     public Color rulerTick() { return Color.web(pal().borda()); }
     public Color clipFill(int i) {
-        return surface().interpolate(accentColor(), i % 2 == 0 ? (dark ? 0.32 : 0.22) : (dark ? 0.24 : 0.16));
+        return surface().interpolate(accentColor(), i % 2 == 0 ? (dark ? 0.27 : 0.19) : (dark ? 0.20 : 0.13));
     }
+    /** Segunda cor do estilo (APSO: ciano, EMGN: azul); sem ela, a cor de destaque. */
+    public Color secondColor() { return style.second() == null ? accentColor() : Color.web(style.second()); }
+    /** Tinta do vídeo por cima: a segunda cor do estilo, ou um roxo suave. */
+    public Color overlayTint() { return Color.web(style.second() == null ? "#9a86cf" : style.second()); }
     public Color clipText() { return Color.web(pal().texto()); }
     public Color clipSubtext() { return Color.web(pal().texto()).interpolate(Color.web(pal().texto2()), 0.6); }
-    public Color caption() { return accentColor(); }
-    public Color captionText() { return textOn(accentColor()); }
+    public Color caption() { return secondColor(); }
+    public Color captionText() { return textOn(secondColor()); }
     public Color error() { return Color.web("#d64550"); }
     public Color playhead() { return Color.web(dark ? "#ffffff" : "#16181b"); }
 

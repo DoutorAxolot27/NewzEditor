@@ -1,7 +1,7 @@
 /* NewzEditor: tema escuro/claro + cor de destaque (-destaque, definida pelo app) */
 
 .root {
-    -destaque: #00b6ff;
+    -destaque: #8675e0;
     -destaque-texto: #0b0d10;
     /* cores padrão (escuro) para janelinhas que não recebem o tema: menus e dicas */
     -fundo: #141619;
@@ -235,6 +235,10 @@
 .scroll-bar { -fx-background-color: transparent; }
 .scroll-bar .thumb { -fx-background-color: -borda; -fx-background-radius: 4; }
 .scroll-bar .increment-button, .scroll-bar .decrement-button { -fx-padding: 0; -fx-opacity: 0; }
+/* barra da timeline: trilho visível (começa onde começam os trechos) e alça mais forte */
+.scroll-bar.barra-timeline > .track { -fx-background-color: -superficie-2; -fx-background-radius: 5; }
+.scroll-bar.barra-timeline > .thumb { -fx-background-color: -texto-2; -fx-background-radius: 5; -fx-opacity: 0.55; }
+.scroll-bar.barra-timeline > .thumb:hover, .scroll-bar.barra-timeline > .thumb:pressed { -fx-opacity: 0.85; }
 
 .progress-bar > .bar { -fx-background-color: -destaque; -fx-background-radius: 4; -fx-background-insets: 0; }
 .progress-bar > .track { -fx-background-color: -superficie-2; -fx-background-radius: 4; }

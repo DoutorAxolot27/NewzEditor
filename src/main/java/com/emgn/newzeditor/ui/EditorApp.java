@@ -130,6 +130,7 @@ public final class EditorApp extends Application {
     final com.emgn.newzeditor.io.MediaCache mediaCache = new com.emgn.newzeditor.io.MediaCache(
             () -> javafx.application.Platform.runLater(this::redrawTimeline));
     final TimelineView timelineView = new TimelineView();
+    final javafx.scene.control.Slider rowHeight = new javafx.scene.control.Slider();
     final Button playButton = new Button();
     final Label timeLabel = new Label(t("0:00.000 / 0:00.000"));
     final Label sourceLabel = new Label("");
@@ -175,6 +176,8 @@ public final class EditorApp extends Application {
         player.setVolumeFor(c -> mainVolume(c));
         timelineView.setTheme(theme);
         timelineView.setCache(mediaCache);
+        timelineView.setRowScale(PREFS.getDouble("alturaFaixas", 1.0));
+        timelineView.setOnRowScale(this::rowScaleChanged);
 
         boolean autotest = !getParameters().getRaw().isEmpty() && getParameters().getRaw().get(0).equals("--autoteste");
         keys = new Shortcuts(autotest ? null : PREFS.node("atalhos"));
@@ -515,7 +518,7 @@ public final class EditorApp extends Application {
         else if (lib) hsplit.setDividerPositions(l);
         else if (det) hsplit.setDividerPositions(r);
         double t = PREFS.getDouble("divTimeline", 0.68);
-        if (vsplit.getDividers().size() == 1) vsplit.setDividerPositions(t < 0.3 || t > 0.9 ? 0.68 : t);
+        if (vsplit.getDividers().size() == 1) vsplit.setDividerPositions(t < 0.2 || t > 0.9 ? 0.68 : t);
     }
 
     void togglePane(String pref) {
@@ -598,9 +601,21 @@ public final class EditorApp extends Application {
         transport.setAlignment(Pos.CENTER);
         transport.setMaxWidth(Region.USE_PREF_SIZE);
 
-        HBox right = new HBox(4, sourceLabel, gap(8), addTrackB, gap(4), zoomOut, zoomIn, fitB);
+        // altura das faixas: régua deslizante (também Alt+roda do mouse e atalhos)
+        rowHeight.setMin(TimelineView.MIN_ROW_SCALE);
+        rowHeight.setMax(TimelineView.MAX_ROW_SCALE);
+        rowHeight.setPrefWidth(80);
+        rowHeight.setValue(timelineView.rowScale());
+        rowHeight.setTooltip(keys.tip(t("Altura das faixas (Alt+roda do mouse também)"), "Faixas mais altas"));
+        rowHeight.valueProperty().addListener((o, a, b) -> timelineView.setRowScale(b.doubleValue()));
+        Label heightIcon = new Label("↕");
+        heightIcon.getStyleClass().add("dica");
+        HBox heightBox = new HBox(4, heightIcon, rowHeight);
+        heightBox.setAlignment(Pos.CENTER);
+
+        HBox right = new HBox(4, sourceLabel, gap(8), addTrackB, gap(8), heightBox, gap(8), zoomOut, zoomIn, fitB);
         right.setAlignment(Pos.CENTER_RIGHT);
-        for (Node n : List.of(zoomOut, zoomIn, fitB, addTrackB)) n.setFocusTraversable(false);
+        for (Node n : List.of(zoomOut, zoomIn, fitB, addTrackB, rowHeight)) n.setFocusTraversable(false);
 
         BorderPane head = new BorderPane(transport, null, right, null, tools);
         BorderPane.setAlignment(transport, Pos.CENTER);
@@ -610,6 +625,20 @@ public final class EditorApp extends Application {
         box.setMinHeight(150);
         box.getStyleClass().add("area-timeline");
         return box;
+    }
+
+    /** Faixas mudaram de altura: lembra, acerta a régua e, se as faixas não cabem, sobe a divisória (até 75% da altura). */
+    private void rowScaleChanged(double s) {
+        PREFS.putDouble("alturaFaixas", s);
+        if (Math.abs(rowHeight.getValue() - s) > 1e-6) rowHeight.setValue(s);
+        setStatus(t("Altura das faixas: {0}%", Math.round(s * 100)));
+        javafx.application.Platform.runLater(() -> {
+            double extra = timelineView.neededHeight() - timelineView.getHeight();
+            if (extra <= 1 || vsplit.getDividers().size() != 1 || vsplit.getHeight() <= 0) return;
+            double pos = vsplit.getDividerPositions()[0];
+            double next = Math.max(0.25, pos - extra / vsplit.getHeight());
+            if (next < pos) vsplit.setDividerPositions(next);
+        });
     }
 
     private Button iconText(String text, String tip, String shortcut) {
@@ -1793,6 +1822,8 @@ public final class EditorApp extends Application {
         keys.add(tl, k("Aproximar (zoom +)"), false, ed, () -> timelineView.zoom(1.5), "Equals", "Add");
         keys.add(tl, k("Afastar (zoom −)"), false, ed, () -> timelineView.zoom(1 / 1.5), "Minus", "Subtract");
         keys.add(tl, k("Ajustar à tela"), false, ed, () -> timelineView.fit(), "Shift+Z");
+        keys.add(tl, k("Faixas mais altas"), false, ed, () -> timelineView.growRows(1.25), "Shift+Up");
+        keys.add(tl, k("Faixas mais baixas"), false, ed, () -> timelineView.growRows(1 / 1.25), "Shift+Down");
         keys.add(tl, k("Mudo na faixa selecionada"), false, ed, () -> toggleTrack("mudo"), "M");
         keys.add(tl, k("Solo na faixa selecionada"), false, ed, () -> toggleTrack("solo"), "Shift+S");
 

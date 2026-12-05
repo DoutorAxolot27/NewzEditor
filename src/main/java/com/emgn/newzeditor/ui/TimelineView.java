@@ -74,6 +74,8 @@ public final class TimelineView extends Pane {
     private double pxPerMs = 0.1;
     private double scrollMs, scrollY;
     private boolean scrubbing;
+    private double rowScale = 1.0;
+    private java.util.function.DoubleConsumer onRowScale = s -> {};
 
     private LongConsumer onSeek = ms -> {};
     private Consumer<String> onClipClicked = id -> {};
@@ -106,6 +108,7 @@ public final class TimelineView extends Pane {
         setMinHeight(RULER_H + CAP_H + VIDEO_H + BAR_H + 12);
         setPrefHeight(260);
         hbar.setOrientation(Orientation.HORIZONTAL);
+        hbar.getStyleClass().add("barra-timeline");
         hbar.valueProperty().addListener((o, a, b) -> { if (!fit) { scrollMs = b.doubleValue(); draw(); } });
         widthProperty().addListener(o -> relayout());
         heightProperty().addListener(o -> relayout());
@@ -117,6 +120,10 @@ public final class TimelineView extends Pane {
             if (timeline == null) return;
             if (e.isControlDown() || e.isShortcutDown()) {
                 zoomAt(e.getDeltaY() > 0 ? 1.25 : 0.8, e.getX());
+            } else if (e.isAltDown()) {
+                // Alt + roda: faixas mais altas ou mais baixas
+                double d = e.getDeltaY() != 0 ? e.getDeltaY() : e.getDeltaX();
+                if (d != 0) growRows(d > 0 ? 1.15 : 1 / 1.15);
             } else if (e.isShiftDown() || Math.abs(e.getDeltaX()) > Math.abs(e.getDeltaY()) || contentHeight() <= rowsViewHeight()) {
                 double d = e.isShiftDown() && e.getDeltaX() == 0 ? e.getDeltaY() : (Math.abs(e.getDeltaX()) > 0 ? e.getDeltaX() : e.getDeltaY());
                 if (!fit) setScroll(scrollMs - d / pxPerMs);
@@ -224,6 +231,34 @@ public final class TimelineView extends Pane {
 
     private double visibleMs() { return contentWidth() / pxPerMs; }
 
+    // ---------------------------------------------------------------- altura das faixas
+
+    static final double MIN_ROW_SCALE = 1.0, MAX_ROW_SCALE = 3.0;
+
+    public double rowScale() { return rowScale; }
+
+    /** Altura das faixas: 1 = normal, até 3 vezes mais alta. */
+    public void setRowScale(double s) {
+        double next = clamp(Math.round(s * 20) / 20.0, MIN_ROW_SCALE, MAX_ROW_SCALE);
+        if (next == rowScale) return;
+        rowScale = next;
+        if (grab == null) relayout();
+        onRowScale.accept(rowScale);
+    }
+
+    public void growRows(double f) { setRowScale(rowScale * f); }
+
+    /** Para o autoteste: altura da faixa principal na tela. */
+    double mainRowHeightForTest() {
+        for (Row r : rows) if (r.track() != null && r.track().main) return r.h();
+        return 0;
+    }
+
+    /** Altura que mostraria todas as faixas sem rolar. */
+    public double neededHeight() { return RULER_H + contentHeight() + (fit ? 0 : BAR_H) + 4; }
+
+    public void setOnRowScale(java.util.function.DoubleConsumer c) { onRowScale = c; }
+
     private void setScroll(double ms) {
         scrollMs = clamp(ms, 0, Math.max(0, viewTotal() - visibleMs()));
         hbar.setValue(scrollMs);
@@ -260,19 +295,22 @@ public final class TimelineView extends Pane {
     private void buildRows() {
         rows.clear();
         if (project == null) return;
+        // altura escolhida pelo usuário (a das legendas cresce menos: é só uma linha de texto)
+        double capH = Math.round(CAP_H * Math.min(rowScale, 1.5)), videoH = Math.round(VIDEO_H * rowScale),
+                audioH = Math.round(AUDIO_H * rowScale);
         double y = 0;
-        rows.add(new Row(null, y, CAP_H));
-        y += CAP_H + GAP;
+        rows.add(new Row(null, y, capH));
+        y += capH + GAP;
         List<Project.Track> tr = project.tracks;
         for (int i = tr.size() - 1; i >= 0; i--) {
             if (tr.get(i).kind != Project.TrackKind.VIDEO) continue;
-            rows.add(new Row(tr.get(i), y, VIDEO_H));
-            y += VIDEO_H + GAP;
+            rows.add(new Row(tr.get(i), y, videoH));
+            y += videoH + GAP;
         }
         for (Project.Track t : tr) {
             if (t.kind != Project.TrackKind.AUDIO) continue;
-            rows.add(new Row(t, y, AUDIO_H));
-            y += AUDIO_H + GAP;
+            rows.add(new Row(t, y, audioH));
+            y += audioH + GAP;
         }
         scrollY = clamp(scrollY, 0, Math.max(0, contentHeight() - rowsViewHeight()));
     }
@@ -922,14 +960,15 @@ public final class TimelineView extends Pane {
         }
     }
 
-    /** Cor por tipo: vídeo principal (destaque), vídeo por cima (roxo), imagem (laranja), áudio (verde). */
+    /** Cor por tipo, em tons suaves: vídeo principal (destaque), vídeo por cima (segunda cor do estilo ou roxo),
+     *  imagem (âmbar), áudio (verde). */
     private Color clipColor(Project.Track t, Project.Clip c, int i) {
         Color base = theme.surface();
-        double k = theme.dark() ? 0.42 : 0.3;
+        double k = theme.dark() ? 0.34 : 0.24;
         Project.Media m = project.media(c.mediaId);
-        if (m != null && MediaPaths.isImage(m.path)) return base.interpolate(Color.web("#f59e0b"), k);
-        if (t.kind == Project.TrackKind.AUDIO) return base.interpolate(Color.web("#22c55e"), k - (i % 2) * 0.06);
-        if (!t.main) return base.interpolate(Color.web("#a855f7"), k - (i % 2) * 0.06);
+        if (m != null && MediaPaths.isImage(m.path)) return base.interpolate(Color.web("#d4a24c"), k);
+        if (t.kind == Project.TrackKind.AUDIO) return base.interpolate(Color.web("#5fa874"), k - (i % 2) * 0.06);
+        if (!t.main) return base.interpolate(theme.overlayTint(), k - (i % 2) * 0.06);
         return theme.clipFill(i);
     }
 

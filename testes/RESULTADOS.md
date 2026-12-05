@@ -1,5 +1,26 @@
 # Resultados dos testes
 
+## 05/12/2026 (noite): altura das faixas e barra de rolagem da timeline
+
+- **O que mudou:**
+  - faixas da timeline com altura ajustável, de 100% a 300%: régua ↕ ao lado do zoom, Alt+roda do mouse ou Shift+↑/↓;
+  - a altura fica guardada; se as faixas não cabem, a timeline cresce sozinha (até 75% da janela);
+  - a divisória entre prévia e timeline agora sobe até 20% (antes, 30%);
+  - a barra de rolagem da timeline ganhou trilho visível, então dá para ver onde a bolinha está.
+- **Testes automáticos:** todos passaram.
+- **Autoteste:** PASSOU. Faixa principal de 56 para 112 px com a régua em 2.0; print `testes/visual-faixas-altas.png`, com zoom 4× e a barra de rolagem.
+
+## 05/12/2026 (noite): cores mais suaves e estilos APSO e EMGN
+
+- **O que mudou:**
+  - todas as cores de destaque com menos saturação; as cores guardadas nas preferências viram a versão suave sozinhas;
+  - trechos da timeline mais discretos (vídeo, áudio, imagem e vídeo por cima);
+  - estilo **APSO**: amarelo, com legendas e vídeo por cima em ciano, sobre cinza neutro;
+  - estilo **EMGN**: verde, com legendas e vídeo por cima em azul, sobre preto e cinza escuro;
+  - cores novas no menu: Amarelo APSO e Ciano APSO.
+- **Testes automáticos:** todos passaram (incluindo `IdiomaTest`, com os nomes novos em inglês e espanhol).
+- **Autoteste:** PASSOU. Prints `testes/visual-apso.png`, `visual-emgn.png` e `visual-emgn-claro.png`.
+
 ## 05/12/2026 (noite): idiomas e Configurações
 
 - **O que mudou:**

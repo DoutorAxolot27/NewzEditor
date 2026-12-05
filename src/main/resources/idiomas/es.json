@@ -1,5 +1,13 @@
 {
   "//": "NewzEditor en español. Clave = texto en portugués del código; valor = traducción. Mantén {0}, {1}… igual.",
+  "Altura das faixas (Alt+roda do mouse também)": "Altura de las pistas (también Alt+rueda del ratón)",
+  "Altura das faixas: {0}%": "Altura de las pistas: {0}%",
+  "Faixas mais altas": "Pistas más altas",
+  "Faixas mais baixas": "Pistas más bajas",
+  "APSO": "APSO",
+  "EMGN": "EMGN",
+  "Amarelo APSO": "Amarillo APSO",
+  "Ciano APSO": "Cian APSO",
   " (faixas travadas não são cortadas)": " (las pistas bloqueadas no se cortan)",
   " (tirei essa tecla de: {0})": " (quité esta tecla de: {0})",
   " ou ": " o ",

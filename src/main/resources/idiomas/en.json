@@ -1,5 +1,13 @@
 {
   "//": "NewzEditor in English. Key = Portuguese text from the code; value = translation. Keep {0}, {1}… as they are.",
+  "Altura das faixas (Alt+roda do mouse também)": "Track height (Alt+mouse wheel too)",
+  "Altura das faixas: {0}%": "Track height: {0}%",
+  "Faixas mais altas": "Taller tracks",
+  "Faixas mais baixas": "Shorter tracks",
+  "APSO": "APSO",
+  "EMGN": "EMGN",
+  "Amarelo APSO": "APSO yellow",
+  "Ciano APSO": "APSO cyan",
   " (faixas travadas não são cortadas)": " (locked tracks are not cut)",
   " (tirei essa tecla de: {0})": " (removed this key from: {0})",
   " ou ": " or ",
