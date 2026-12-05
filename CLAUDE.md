@@ -37,3 +37,9 @@ Editor de vídeo da EMGN Studio / Gota Studio para revisar edições feitas pelo
 - Ao mudar o formato, atualize juntos: esquema, `docs/FORMATO.md`, `formato/PROMPT-PARA-IA.md`, `ProjectFile`, `ProjectValidator` e os testes. Campo novo exige `formatVersion` maior.
 - Planejamento e status das entregas: `docs/PLANEJAMENTO.md`. Ao terminar uma entrega, atualize o status e `testes/RESULTADOS.md`.
 - Teste com uma pasta de cópia (o autoteste usa `testes/autoteste-trabalho/`), nunca com o projeto real do usuário.
+
+## Git e GitHub
+
+- Repositório privado: https://github.com/DoutorAxolot27/NewzEditor (ramo `main`).
+- Fora do git (ver `.gitignore`): `projetos/` (só o LEIA-ME entra), `.newz-cache/`, `exportado/`, `.v1.bak` e o que o autoteste gera (prints e `autoteste-trabalho/`).
+- Commit e push só quando o usuário pedir.
