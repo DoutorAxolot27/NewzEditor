@@ -426,6 +426,8 @@ final class AutoTest {
     // ---------------- F: várias faixas (timeline e prévia)
 
     private String musicClip, overClip;
+    /** IDs das faixas da música e do vídeo por cima (faixas livres: "f1", "f2"... na v4). */
+    private String A1 = "a1", V2 = "v2";
     private boolean musicJumped;
     private final List<long[]> musicSamples = new ArrayList<>(); // timeline, esperado, lido, tocando(1/0)
 
@@ -451,10 +453,12 @@ final class AutoTest {
         }
         app.player.seek(1000);
         app.addMediaFiles(List.of(music));
-        Project.Track a1t = app.project.track("a1");
+        Project.Track a1t = app.project.extraTracks().stream().filter(t -> !t.clips.isEmpty()).findFirst().orElse(null);
+        if (a1t != null) A1 = a1t.id;
         musicClip = a1t == null || a1t.clips.isEmpty() ? null : a1t.clips.get(0).id;
         Project.Clip mc = musicClip == null ? null : app.project.clip(musicClip);
-        check(mc != null && mc.timelineStartMs == 1000, "arquivo só de áudio (m4a) entra como música: faixa A1, a partir do cursor (1 s)");
+        check(mc != null && mc.timelineStartMs == 1000 && app.project.isBelowMain(a1t),
+                "arquivo só de áudio (m4a) entra como música: faixa " + A1.toUpperCase() + " embaixo da principal, a partir do cursor (1 s)");
         check(app.problems.stream().anyMatch(x -> x.message().contains("passa do fim")), "aviso: a música inteira passa do fim do vídeo principal");
         app.edit("teste: música de 2 s a 7 s do original", () -> { mc.sourceInMs = 2000; mc.sourceOutMs = 7000; });
         check(app.problems.stream().noneMatch(com.emgn.newzeditor.model.Problem::isError)
@@ -527,24 +531,24 @@ final class AutoTest {
 
     private void phaseF2() {
         TimelineView tv = app.timelineView;
-        Project.Track a1 = app.project.track("a1");
+        Project.Track a1 = app.project.track(A1);
         Project.Clip mc = app.project.clip(musicClip);
         // mudo e solo pelo teclado na faixa escolhida
-        tv.selectTrack("a1");
+        tv.selectTrack(A1);
         tv.requestFocus();
         press(KeyCode.M);
-        a1 = app.project.track("a1");
+        a1 = app.project.track(A1);
         check(a1.muted && app.layers.volumeOf(a1, app.project.clip(musicClip)) == 0, "M deixa a faixa A1 muda (volume 0 na prévia)");
         press(KeyCode.Z, "ctrl");
-        a1 = app.project.track("a1");
+        a1 = app.project.track(A1);
         check(!a1.muted, "Ctrl+Z tira o mudo");
         press(KeyCode.S, "shift");
-        check(app.soloTracks.contains("a1") && app.mainVolume(app.project.clips.get(0)) == 0
+        check(app.soloTracks.contains(A1) && app.mainVolume(app.project.clips.get(0)) == 0
                 && app.layers.volumeOf(a1, app.project.clip(musicClip)) == 1, "Shift+S: solo na A1 cala o vídeo principal");
         press(KeyCode.S, "shift");
         check(app.soloTracks.isEmpty() && app.mainVolume(app.project.clips.get(0)) == 1, "Shift+S de novo tira o solo");
         app.setTrackVolume(a1, 50);
-        a1 = app.project.track("a1");
+        a1 = app.project.track(A1);
         check(a1.volume != null && Math.abs(a1.volume - 0.5) < 0.001
                 && Math.abs(app.layers.volumeOf(a1, app.project.clip(musicClip)) - 0.5) < 0.001, "volume da faixa em 50 %");
 
@@ -553,22 +557,24 @@ final class AutoTest {
         overClip = app.placeOnTrack(app.project.media.get(0), Project.TrackKind.VIDEO);
         Project.Clip oc = app.project.clip(overClip);
         app.edit("teste: vídeo por cima de 2 s a 4 s", () -> { oc.sourceInMs = 8000; oc.sourceOutMs = 10000; });
-        check(app.project.track("v2") != null && tv.rows().size() == 4, "\"Por cima\" cria a faixa V2 (4 linhas na timeline)");
+        V2 = app.project.trackOf(oc).id;
+        check(!V2.equals(A1) && !app.project.isBelowMain(app.project.track(V2)) && tv.rows().size() == 4,
+                "\"Por cima\" cria a faixa " + V2.toUpperCase() + " acima da principal (4 linhas na timeline)");
         app.player.seek(3000);
         long waitStart = System.nanoTime();
         waitOverlay(0, () -> {
             line("   (vídeo por cima no ponto certo depois de " + (System.nanoTime() - waitStart) / 1_000_000 + " ms)");
-            check(app.layers.layerVisible("v2"), "em 3 s o vídeo por cima aparece na prévia");
+            check(app.layers.layerVisible(V2), "em 3 s o vídeo por cima aparece na prévia");
             javafx.scene.media.MediaPlayer op = app.layers.playerOf(overClip);
             long cur = op == null ? -1 : Math.round(op.getCurrentTime().toMillis());
             check(op != null && Math.abs(cur - 9000) <= 120, "e mostra o ponto certo do original (9 s; leu " + cur + " ms" + (op == null ? "" : ", player " + op.getStatus()) + (app.layers.reopened() > 0 ? ", reaberto " + app.layers.reopened() + "x" : "") + ")");
-            app.toggleTrack("v2", "escondida");
+            app.toggleTrack(V2, "escondida");
             after(200, () -> {
-                check(!app.layers.layerVisible("v2"), "olho fechado: a faixa V2 some da prévia");
+                check(!app.layers.layerVisible(V2), "olho fechado: a faixa V2 some da prévia");
                 press(KeyCode.Z, "ctrl");
                 app.player.seek(5000);
                 after(300, () -> {
-                    check(!app.layers.layerVisible("v2"), "em 5 s (fora do trecho) o vídeo por cima não aparece");
+                    check(!app.layers.layerVisible(V2), "em 5 s (fora do trecho) o vídeo por cima não aparece");
                     mkvOverlayTest(this::phaseF3);
                 });
             });
@@ -705,7 +711,7 @@ final class AutoTest {
         // música (A1): pegar no meio e arrastar 1 s para a direita (Alt: sem grudar)
         Project.Clip mc = app.project.clip(musicClip);
         long ms0 = mc.timelineStartMs, dur = mc.durationMs();
-        double y = tv.yOf("a1");
+        double y = tv.yOf(A1);
 
         // velocidade: cada quadro do arrasto (e o layout da janela depois dele) tem que caber folgado em 16 ms
         double[] v1 = tv.benchDragForTest(tv.xOf(tl.clipStartMs(0) + 300), tv.xOf(tl.clipStartMs(0) + 300) + 400, tv.yOf("v1"), 120);
@@ -747,12 +753,12 @@ final class AutoTest {
         // levar para outra faixa de áudio (A2)
         String a2 = app.addTrack(Project.TrackKind.AUDIO);
         double x = tv.xOf(ms0 + dur / 2);
-        tv.dragForTest(x, tv.yOf("a1"), x, tv.yOf(a2), true);
+        tv.dragForTest(x, tv.yOf(A1), x, tv.yOf(a2), true);
         check(app.project.track(a2).clips.stream().anyMatch(c -> c.id.equals(musicClip)) && app.project.clip(musicClip).timelineStartMs == ms0,
                 "arrastar para baixo leva a música para a faixa " + a2.toUpperCase() + ", no mesmo instante");
         press(KeyCode.Z, "ctrl");
         press(KeyCode.Z, "ctrl");
-        check(app.project.track(a2) == null && app.project.track("a1").clips.stream().anyMatch(c -> c.id.equals(musicClip)), "Ctrl+Z 2× volta tudo");
+        check(app.project.track(a2) == null && app.project.track(A1).clips.stream().anyMatch(c -> c.id.equals(musicClip)), "Ctrl+Z 2× volta tudo");
 
         // faixa principal: arrastar o 2º trecho para o começo troca a ordem
         tl = new Timeline(app.project);
@@ -789,11 +795,11 @@ final class AutoTest {
                 "clique num trecho só leva o cursor (" + Main.fmt(app.player.positionMs()) + ")");
 
         // faixa travada: arrastar não muda nada
-        app.toggleTrack("a1", "travada");
+        app.toggleTrack(A1, "travada");
         String locked = ProjectFile.toJson(app.project);
         tv.dragForTest(tv.xOf(ms0 + dur / 2), y, tv.xOf(ms0 + dur / 2 + 1000), y, true);
         check(ProjectFile.toJson(app.project).equals(locked), "faixa travada: arrastar não mexe");
-        app.toggleTrack("a1", "travada");
+        app.toggleTrack(A1, "travada");
 
         check(ProjectFile.toJson(app.project).equals(start), "depois de desfazer, o projeto é o mesmo de antes dos arrastos");
 
@@ -823,7 +829,7 @@ final class AutoTest {
         long mid = c1.durationMs() / 2;
         tv.dragForTest(tv.xOf(mid), tv.yOf("v1"), tv.xOf(mid), tv.yOf(null), true);
         Project.Track nt = app.project.trackOf(app.project.clip(c1id));
-        check(nt != null && !nt.main && nt.kind == Project.TrackKind.VIDEO && app.project.tracks.size() == tracks + 1
+        check(nt != null && !nt.main && !app.project.isBelowMain(nt) && app.project.tracks.size() == tracks + 1
                         && app.project.tracks.get(app.project.tracks.size() - 1) == nt && app.project.clip(c1id).timelineStartMs == 0,
                 "arrastar o " + c1id + " para cima cria a faixa de vídeo " + (nt == null ? "?" : nt.id.toUpperCase()) + " em cima de todas, no mesmo instante");
         check(app.project.clips.size() == 1, "e ele sai da faixa principal (que fica com " + app.project.clips.size() + " trecho)");
@@ -836,17 +842,17 @@ final class AutoTest {
                 // música arrastada para baixo de todas as faixas: cria uma faixa de áudio nova
                 Project.Clip mc = app.project.clip(musicClip);
                 long mm = mc.timelineStartMs + mc.durationMs() / 2;
-                double ya = tv.yOf("a1");
+                double ya = tv.yOf(A1);
                 tv.dragForTest(tv.xOf(mm), ya, tv.xOf(mm), ya + TimelineView.AUDIO_H * 1.5, true);
                 Project.Track at = app.project.trackOf(app.project.clip(musicClip));
-                check(at != null && !at.id.equals("a1") && at.kind == Project.TrackKind.AUDIO
-                        && app.project.tracks.get(app.project.tracks.size() - 1) == at, "arrastar a música para baixo de tudo cria a faixa " + (at == null ? "?" : at.id.toUpperCase()));
+                check(at != null && !at.id.equals(A1) && app.project.isBelowMain(at)
+                        && app.project.tracks.get(0) == at, "arrastar a música para baixo de tudo cria a faixa " + (at == null ? "?" : at.id.toUpperCase()));
                 press(KeyCode.Z, "ctrl");
 
                 // vídeo por cima arrastado para dentro da principal, no começo
                 Project.Clip oc = app.project.clip(overClip);
                 long om = oc.timelineStartMs + oc.durationMs() / 2;
-                tv.dragForTest(tv.xOf(om), tv.yOf("v2"), tv.xOf(100), tv.yOf("v1"), true);
+                tv.dragForTest(tv.xOf(om), tv.yOf(V2), tv.xOf(100), tv.yOf("v1"), true);
                 check(app.project.clips.get(0).id.equals(overClip) && app.project.clip(overClip).timelineStartMs == null,
                         "arrastar o vídeo por cima para a principal: entra no começo (" + app.project.clips.stream().map(c -> c.id).toList() + ")");
                 press(KeyCode.Z, "ctrl");
@@ -1020,11 +1026,11 @@ final class AutoTest {
         String c2 = app.dropMedia(new EditorApp.Dragged(video, List.of(), false, Project.TrackKind.VIDEO, false, vlen, "t"), d);
         Project.Clip over = c2 == null ? null : app.project.clip(c2);
         Project.Track ot = over == null ? null : app.project.trackOf(over);
-        check(ot != null && !ot.main && ot.kind == Project.TrackKind.VIDEO && Math.abs(over.timelineStartMs - 2000) < 80,
+        check(ot != null && !ot.main && !app.project.isBelowMain(ot) && Math.abs(over.timelineStartMs - 2000) < 80,
                 "solto em cima das legendas em 0:02: faixa nova de vídeo, começando em 0:02 (" + (over == null ? "?" : ot.id + " " + over.timelineStartMs) + ")");
         // 4) numa faixa ocupada nesse tempo: faixa nova logo acima dela
         tv.redraw();
-        String otId = ot == null ? "v2" : ot.id;
+        String otId = ot == null ? V2 : ot.id;
         d = tv.dropAt(tv.xOf(3000), tv.yOf(otId), Project.TrackKind.VIDEO, false, vlen);
         check(d != null && d.trackId() == null && otId.equals(d.nearId()), "em cima de um trecho ocupado: mostra faixa nova acima (" + d + ")");
         String c3 = app.dropMedia(new EditorApp.Dragged(video, List.of(), false, Project.TrackKind.VIDEO, false, vlen, "t"), d);
@@ -1049,7 +1055,7 @@ final class AutoTest {
         d = tv.dropAt(tv.xOf(1500), tv.yOf("v1"), Project.TrackKind.AUDIO, false, slen);
         String c4 = app.dropMedia(new EditorApp.Dragged(app.project.media(mid), List.of(), false, Project.TrackKind.AUDIO, false, slen, "t"), d);
         Project.Clip mc = c4 == null ? null : app.project.clip(c4);
-        check(mc != null && app.project.trackOf(mc).kind == Project.TrackKind.AUDIO && Math.abs(mc.timelineStartMs - 1500) < 80,
+        check(mc != null && app.project.isBelowMain(app.project.trackOf(mc)) && Math.abs(mc.timelineStartMs - 1500) < 80,
                 "música solta em 0:01,5: faixa de áudio, começando no mouse (" + (mc == null ? "?" : mc.timelineStartMs) + ")");
         check(app.problems.stream().noneMatch(p -> p.isError()), "sem erro de validação depois de soltar");
         // a dica na tela enquanto arrasta
@@ -1058,11 +1064,36 @@ final class AutoTest {
         check(tv.shownDrop() != null, "enquanto arrasta, a timeline mostra onde vai cair");
         after(500, () -> {
             shot("prova-soltar-biblioteca.png");
-            tv.clearDrop();
-            after(200, () -> {
-                for (int i = 0; i < 8 && !ProjectFile.toJson(app.project).equals(start); i++) app.undo();
-                check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z volta tudo");
-                then.run();
+            // faixa nova (soltar nas legendas): faixa tracejada roxa com "+", como no Clipchamp
+            TimelineView.Drop nd = tv.showDrop(tv.xOf(3000), tv.yOf(null), Project.TrackKind.VIDEO, false, 2000, "clipe-teste.mp4");
+            check(nd != null && nd.trackId() == null && !nd.main(), "soltar nas legendas mostra a faixa nova");
+            after(400, () -> {
+                shot("prova-soltar-faixa-nova.png");
+                tv.showDrop(tv.xOf(4100), tv.yOf("v1"), Project.TrackKind.VIDEO, false, 2000, "clipe-teste.mp4");
+                after(400, () -> {
+                    shot("prova-soltar-principal.png");
+                    tv.clearDrop();
+                    after(200, () -> {
+                        for (int i = 0; i < 8 && !ProjectFile.toJson(app.project).equals(start); i++) app.undo();
+                        check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z volta tudo");
+                        // tira a música só para o print (Ctrl+Z volta)
+                        app.edit("teste: sem música", () -> app.project.tracks.removeAll(app.project.tracks.stream().filter(app.project::isBelowMain).toList()));
+                        check(tv.addAudioRect() != null, "nada embaixo da principal: aparece \"+ Adicionar áudio\"");
+                        boolean hadText = app.project.extraTracks().stream().anyMatch(t -> !app.project.isBelowMain(t));
+                        if (hadText) app.edit("teste: sem faixas em cima", () -> app.project.tracks.removeIf(t -> !t.main));
+                        double[] at = tv.addTextRect();
+                        check(at != null && at[1] + at[3] <= tv.yOf("v1"), "sem faixa de texto: aparece \"+ Adicionar texto\" acima dos vídeos");
+                        after(300, () -> {
+                            shot("prova-adicionar-audio.png");
+                            after(200, () -> {
+                                app.undo();
+                                if (hadText) app.undo();
+                                check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z traz a música (e o texto) de volta");
+                                then.run();
+                            });
+                        });
+                    });
+                });
             });
         });
     }
@@ -1081,12 +1112,13 @@ final class AutoTest {
             x.animIn = new Project.Anim(); x.animIn.type = "slide-up"; x.animIn.durationMs = 400;
             t.clips.add(x);
         });
-        Project.Track tt = app.project.tracks.stream().filter(t -> t.kind == Project.TrackKind.TEXT).findFirst().orElse(null);
-        check(tt != null && tt.id.equals("tx1"), "faixa de texto nova: TX1");
+        Project.Track tt = app.project.trackOf(app.project.clip("x1"));
+        check(tt != null && !tt.main && tt.kind == Project.TrackKind.ANY && !app.project.isBelowMain(tt),
+                "faixa nova para o texto: " + (tt == null ? "?" : tt.id.toUpperCase()) + ", livre (\"any\"), acima da principal");
         check(app.timelineView.rows().stream().anyMatch(r -> r.track() == tt), "a faixa de texto aparece na timeline");
         check(app.problems.stream().noneMatch(p -> p.isError()), "o texto passa na validação (" + app.problems.stream().filter(p -> p.isError()).map(Object::toString).toList() + ")");
         String json = ProjectFile.toJson(app.project);
-        check(json.contains("\"formatVersion\": 3") && json.contains("\"kind\": \"text\"") && json.contains("\"slide-up\""), "o JSON sai na v3 com a faixa de texto e a animação");
+        check(json.contains("\"formatVersion\": 4") && json.contains("\"kind\": \"any\"") && json.contains("\"slide-up\""), "o JSON sai na v4 com a faixa livre e a animação");
         after(600, () -> {
             shot("prova-texto-timeline.png");
             after(200, () -> {
@@ -1161,7 +1193,7 @@ final class AutoTest {
         app.addTextAtCursor();
         tv.requestFocus();
         Project.Clip x = app.project.allClips().stream().filter(Project.Clip::isText).reduce((a, b) -> b).orElse(null);
-        if (app.project.extraTracks().stream().noneMatch(t -> t.kind == Project.TrackKind.VIDEO && !t.clips.isEmpty())) {
+        if (app.project.allClips().stream().noneMatch(c -> !app.project.trackOf(c).main && app.project.kindOf(c) == Project.TrackKind.VIDEO)) {
             // projeto sem vídeo por cima: põe um pedaço do vídeo da principal por cima (como o usuário faria)
             Project.Clip src = app.project.clips.get(app.project.clips.size() - 1);
             app.edit("teste: vídeo por cima", () -> {
@@ -1171,7 +1203,7 @@ final class AutoTest {
                 com.emgn.newzeditor.model.ClipEdit.placeOnFreeTrack(app.project, o, Project.TrackKind.VIDEO);
             });
         }
-        Project.Clip over = app.project.extraTracks().stream().filter(t -> t.kind == Project.TrackKind.VIDEO && !t.clips.isEmpty()).map(t -> t.clips.get(0)).findFirst().orElse(null);
+        Project.Clip over = app.project.extraTracks().stream().flatMap(t -> t.clips.stream()).filter(c -> app.project.kindOf(c) == Project.TrackKind.VIDEO).findFirst().orElse(null);
         GapMeter gap = new GapMeter();
         gap.start();
         java.util.List<Object[]> cases = new java.util.ArrayList<>();
@@ -1183,7 +1215,7 @@ final class AutoTest {
             Project.Clip c = app.project.clip(over.id); double y = tv.yOf(app.project.trackOf(c).id);
             long step = Math.max(500, new Timeline(app.project).totalMs() / 40);
             return new double[]{tv.xOf(c.timelineStartMs + c.durationMs() / 2), y, tv.xOf(c.timelineStartMs + c.durationMs() / 2 + step), y}; }});
-        Project.Clip song = app.project.extraTracks().stream().filter(t -> t.kind == Project.TrackKind.AUDIO && !t.locked && !t.clips.isEmpty()).map(t -> t.clips.get(t.clips.size() - 1)).findFirst().orElse(null);
+        Project.Clip song = app.project.extraTracks().stream().filter(t -> !t.locked).flatMap(t -> t.clips.stream()).filter(c -> app.project.kindOf(c) == Project.TrackKind.AUDIO).reduce((a, b) -> b).orElse(null);
         if (song != null) cases.add(new Object[]{"áudio " + song.id, (java.util.function.Supplier<double[]>) () -> {
             Project.Clip c = app.project.clip(song.id); double y = tv.yOf(app.project.trackOf(c).id);
             long mid = c.timelineStartMs + c.durationMs() / 2; long step = Math.max(500, new Timeline(app.project).totalMs() / 40);
@@ -1254,7 +1286,7 @@ final class AutoTest {
         app.player.seek(1000);
         app.addTextAtCursor();
         Project.Clip a = app.project.allClips().stream().filter(Project.Clip::isText).reduce((x, y) -> y).orElse(null);
-        check(a != null && a.timelineStartMs == 1000 && app.project.trackOf(a).kind == Project.TrackKind.TEXT, "ícone Texto: texto novo no cursor (1 s), numa faixa de texto");
+        check(a != null && a.timelineStartMs == 1000 && !app.project.isBelowMain(app.project.trackOf(a)), "ícone Texto: texto novo no cursor (1 s), numa faixa acima da principal");
         check(app.tabs.getSelectionModel().getSelectedIndex() == EditorApp.TEXT_TAB && a != null && a.id.equals(app.textPanel.clipId()), "abre o painel Texto com o texto novo");
         int tracks = app.project.tracks.size();
         app.player.seek(1000);
@@ -1356,8 +1388,8 @@ final class AutoTest {
         check(!Files.exists(app.file.getParent().resolve("midia").resolve("piano.m4a")), "sem cópia em midia/");
         Project.Clip pc = m == null ? null : app.project.allClips().stream().filter(c -> m.id.equals(c.mediaId)).findFirst().orElse(null);
         Project.Track pt = pc == null ? null : app.project.trackOf(pc);
-        check(pt != null && pt.kind == Project.TrackKind.AUDIO && pc.timelineStartMs != null && pc.timelineStartMs == 1000,
-                "clique duplo numa música: vai para uma faixa de áudio, no cursor (1 s)");
+        check(pt != null && app.project.isBelowMain(pt) && pc.timelineStartMs != null && pc.timelineStartMs == 1000,
+                "clique duplo numa música: vai para uma faixa embaixo da principal, no cursor (1 s)");
         // vídeo: entra no corte mais perto do cursor (aqui o começo), não mais sempre no fim
         Path video = folder.resolve("abertura.mp4");
         try { Files.copy(app.file.getParent().resolve("midia").resolve("clipe-teste.mp4"), video, StandardCopyOption.REPLACE_EXISTING); }
@@ -1400,9 +1432,9 @@ final class AutoTest {
         EditorApp.testSplitAnswer = true;
         app.addMediaFiles(List.of(two));
         waitSplit(0, () -> {
-            Project.Track mic = app.project.tracks.stream().filter(t -> "Microfone".equals(t.label)).findFirst().orElse(null);
+            Project.Track mic = app.project.extraTracks().stream().filter(t -> t.clips.stream().anyMatch(c -> { Project.Media mm = app.project.media(c.mediaId); return mm != null && mm.path.endsWith("(áudio 2).m4a"); })).findFirst().orElse(null);
             Project.Clip mc = mic == null || mic.clips.isEmpty() ? null : mic.clips.get(0);
-            check(mic != null && mic.kind == Project.TrackKind.AUDIO, "vídeo com 2 áudios: o 2º vira a faixa de áudio \"Microfone\"");
+            check(mic != null && app.project.isBelowMain(mic), "vídeo com 2 áudios: o 2º vai para uma faixa embaixo da principal");
             check(mc != null && mc.timelineStartMs == mainEnd && mc.sourceInMs == 0,
                     "alinhado ao trecho do vídeo (começa em " + (mc == null ? "?" : Main.fmt(mc.timelineStartMs)) + ", o vídeo entrou em " + Main.fmt(mainEnd) + ")");
             check(Files.isRegularFile(midia.resolve("dois-audios (áudio 2).m4a")), "o áudio separado está em midia/ e o vídeo original continua lá");
@@ -1439,7 +1471,7 @@ final class AutoTest {
                     app.open(app.file);
                     app.timelineView.fit();
                     check(app.project.tracks.size() == 1, "reaberto do disco: só a faixa principal (as faixas do teste não foram salvas)");
-                    after(300, this::phaseE);
+                    after(300, () -> colorTest(this::phaseE));
                 });
             });
             });
@@ -1447,8 +1479,105 @@ final class AutoTest {
         });
     }
 
+    /** C4: "Ajustar cores" (a prévia bate com a conta do MP4) e faixas livres (texto numa faixa que tem vídeo, nomes "Faixa N"). */
+    private void colorTest(Runnable then) {
+        line("");
+        line("C4) AJUSTAR CORES E FAIXAS LIVRES");
+        // 1) a conta da prévia (efeitos do JavaFX) é a mesma do MP4 (ColorMath), em quadradinhos de cor
+        int[] cols = {0x000000, 0xffffff, 0x808080, 0xff0000, 0x00ff00, 0x0000ff, 0x3366cc, 0xcc8833, 0x204060, 0xe0c0a0};
+        WritableImage img = new WritableImage(cols.length * 16, 16);
+        for (int i = 0; i < cols.length; i++)
+            for (int x = 0; x < 16; x++) for (int y = 0; y < 16; y++) img.getPixelWriter().setArgb(i * 16 + x, y, 0xff000000 | cols[i]);
+        int[][] tests = {{40, 30, 0, 60}, {-50, -40, 0, -60}, {20, -30, 0, 0}, {-20, 60, 0, 30}};
+        for (int[] tc : tests) {
+            Project.ColorAdjust c = new Project.ColorAdjust();
+            c.exposure = tc[0]; c.contrast = tc[1]; c.saturation = tc[2]; c.temperature = tc[3];
+            javafx.scene.image.ImageView iv = new javafx.scene.image.ImageView(img);
+            ColorEffect.apply(iv, c);
+            javafx.scene.SnapshotParameters sp = new javafx.scene.SnapshotParameters();
+            sp.setFill(javafx.scene.paint.Color.TRANSPARENT);
+            WritableImage out = iv.snapshot(sp, null);
+            int worst = 0;
+            for (int i = 0; i < cols.length; i++) {
+                int got = out.getPixelReader().getArgb(i * 16 + 8, 8);
+                double[] want = com.emgn.newzeditor.model.ColorMath.apply(c, (cols[i] >> 16 & 0xff) / 255.0, (cols[i] >> 8 & 0xff) / 255.0, (cols[i] & 0xff) / 255.0);
+                for (int k = 0; k < 3; k++) {
+                    int g = got >> (16 - 8 * k) & 0xff;
+                    worst = Math.max(worst, (int) Math.abs(Math.round(want[k] * 255) - g));
+                }
+            }
+            check(worst <= 4, "prévia = conta do MP4 (exposição " + tc[0] + ", contraste " + tc[1] + ", temperatura " + tc[3] + "): pior diferença " + worst + " de 255");
+        }
+        // saturação: o JavaFX usa outra conta; só confere que -100 deixa cinza
+        Project.ColorAdjust gray = new Project.ColorAdjust();
+        gray.saturation = -100;
+        javafx.scene.image.ImageView gv = new javafx.scene.image.ImageView(img);
+        ColorEffect.apply(gv, gray);
+        javafx.scene.SnapshotParameters gp = new javafx.scene.SnapshotParameters();
+        gp.setFill(javafx.scene.paint.Color.TRANSPARENT);
+        int red = gv.snapshot(gp, null).getPixelReader().getArgb(3 * 16 + 8, 8);
+        check(Math.abs((red >> 16 & 0xff) - (red >> 8 & 0xff)) <= 3 && Math.abs((red >> 8 & 0xff) - (red & 0xff)) <= 3, "saturação -100: o vermelho vira cinza na prévia");
+
+        // 2) painel Cores no 1º trecho da principal
+        String start = ProjectFile.toJson(app.project);
+        String c1 = app.project.clips.get(0).id;
+        app.player.seek(1000);
+        app.selectClip(c1);
+        app.tabs.getSelectionModel().select(EditorApp.COLOR_TAB);
+        check(app.colorPanel.current() == null && app.colorPanel.reset.isDisabled(), "painel Cores abre no " + c1 + " com tudo no 0 (Redefinir apagado)");
+        app.colorPanel.exposure.setValue(40);
+        app.colorPanel.temperature.setValue(60);
+        app.colorPanel.contrast.setValue(25);
+        Project.ColorAdjust got = app.project.clip(c1).color;
+        check(got != null && got.exposure == 40 && got.temperature == 60 && got.contrast == 25, "mexer nas réguas grava o ajuste no trecho");
+        check(app.problems.stream().noneMatch(com.emgn.newzeditor.model.Problem::isError) && ProjectFile.toJson(app.project).contains("\"color\""),
+                "o JSON leva \"color\" e passa na validação");
+        after(700, () -> {
+            shot("prova-cores.png");
+            after(200, () -> {
+                app.colorPanel.reset.fire();
+                check(app.project.clip(c1).color == null, "Redefinir volta o trecho ao normal");
+                for (int i = 0; i < 8 && !ProjectFile.toJson(app.project).equals(start); i++) app.undo();
+                check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z volta tudo");
+
+                // 3) faixa livre: vídeo por cima e texto na mesma faixa
+                TimelineView tv = app.timelineView;
+                Project.Clip src = app.project.clips.get(app.project.clips.size() - 1);
+                String oid = nextFreeId("c");
+                app.edit("teste: vídeo por cima", () -> {
+                    Project.Clip o = new Project.Clip();
+                    o.id = oid; o.mediaId = src.mediaId; o.timelineStartMs = 0L;
+                    o.sourceInMs = src.sourceInMs; o.sourceOutMs = src.sourceInMs + 1500;
+                    com.emgn.newzeditor.model.ClipEdit.placeOnFreeTrack(app.project, o, Project.TrackKind.VIDEO);
+                });
+                Project.Track ft = app.project.trackOf(app.project.clip(oid));
+                tv.redraw();
+                TimelineView.Drop d = tv.dropAt(tv.xOf(3000), tv.yOf(ft.id), Project.TrackKind.TEXT, false, 2000);
+                check(d != null && ft.id.equals(d.trackId()), "texto solto num espaço livre da faixa do vídeo: entra nela mesma (" + d + ")");
+                app.edit("teste: texto na faixa do vídeo", () -> {
+                    Project.Clip x = TextRenderer.newTextClip(nextFreeId("x"), 3000, 2000, "MISTURADO");
+                    ft.clips.add(x);
+                });
+                check(ft.clips.size() == 2 && app.problems.stream().noneMatch(com.emgn.newzeditor.model.Problem::isError),
+                        "vídeo e texto na mesma faixa passam na validação");
+                check(tv.trackTitle(ft).equals(com.emgn.newzeditor.Idioma.t("Faixa {0}", 1)) && ft.label == null,
+                        "a faixa não tem tipo nem nome: aparece como \"" + tv.trackTitle(ft) + "\"");
+                app.player.seek(3500);
+                after(800, () -> {
+                    shot("prova-faixa-livre.png");
+                    after(200, () -> {
+                        for (int i = 0; i < 4 && !ProjectFile.toJson(app.project).equals(start); i++) app.undo();
+                        check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z tira o vídeo e o texto");
+                        then.run();
+                    });
+                });
+            });
+        });
+    }
+
     private void waitSplit(int waited, Runnable then) {
-        boolean done = app.project.tracks.stream().anyMatch(t -> "Microfone".equals(t.label));
+        boolean done = app.project.media.stream().anyMatch(m -> m.path != null && m.path.endsWith("(áudio 2).m4a"))
+                && app.project.extraTracks().stream().anyMatch(t -> !t.clips.isEmpty());
         if (done || waited >= 20000) { then.run(); return; }
         after(200, () -> waitSplit(waited + 200, then));
     }
@@ -1670,7 +1799,37 @@ final class AutoTest {
             }
             after(300, () -> {
                 shotOf(app.exportStage, "prova-exportar.png");
-                after(500, () -> { app.exportStage.close(); finish(null); });
+                after(500, () -> { app.exportStage.close(); exportQualityTest(); });
+            });
+        });
+    }
+
+    /** Janela de qualidade (como no Clipchamp) e exportar só o áudio (.m4a). */
+    private void exportQualityTest() {
+        ExportDialog.chooseAndExport(app);
+        after(400, () -> {
+            javafx.scene.Node audio = app.exportStage.getScene().lookup("#qualidade-audio");
+            check(audio != null && app.exportStage.getScene().lookup("#qualidade-720") != null,
+                    "janela de exportar: escolhe a qualidade (1080p, 720p, 480p, somente áudio)");
+            shotOf(app.exportStage, "prova-exportar-qualidade.png");
+            after(400, () -> {
+                app.exportStage.close();
+                Path m4a = work.resolve("exportado").resolve("autoteste-audio.m4a");
+                long expected = new Timeline(app.project).mainTotalMs();
+                ExportDialog.Quality q = ExportDialog.qualities().stream().filter(x -> x.audioOnly()).findFirst().orElseThrow();
+                ExportDialog.export(app, m4a, err -> {
+                    check(err == null, "exportou só o áudio sem erro" + (err == null ? "" : ": " + err));
+                    if (err == null) {
+                        try {
+                            com.emgn.newzeditor.io.MediaInfo i = com.emgn.newzeditor.io.MediaInfo.probe(m4a);
+                            long got = com.emgn.newzeditor.io.MediaProbe.ffprobe().durationMs(m4a).orElse(-1);
+                            line("   M4A: " + got + " ms; montagem: " + expected + " ms");
+                            check(!i.hasVideo() && i.hasAudio(), "o .m4a só tem som (sem vídeo)");
+                            check(Math.abs(got - expected) <= 80, "a duração do áudio é igual à da prévia");
+                        } catch (IOException e) { check(false, "ler o .m4a: " + e.getMessage()); }
+                    }
+                    after(300, () -> { app.exportStage.close(); finish(null); });
+                }, ExportDialog.settingsFor(q));
             });
         });
     }

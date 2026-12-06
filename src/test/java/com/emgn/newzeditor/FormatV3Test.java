@@ -58,13 +58,15 @@ class FormatV3Test {
         assertEquals(500, new Timeline(p).clipStartMs("x1"));
         assertEquals("slide-up", x.animIn.type);
         assertEquals(300, x.animOut.durationMs);
-        assertEquals(List.of("x1", "s1"), p.groupClips("g1").stream().map(c -> c.id).toList());
+        assertEquals(List.of("s1", "x1"), p.groupClips("g1").stream().map(c -> c.id).toList());
         assertEquals("Abertura", p.group("g1").label);
 
-        // gravar e ler de novo dá o mesmo arquivo, e ele passa no esquema v3
+        // gravar e ler de novo dá o mesmo arquivo, e ele passa no esquema v4 (faixas livres)
         String out = ProjectFile.toJson(p);
         assertEquals(out, ProjectFile.toJson(ProjectFile.parse(out, new ArrayList<>())));
-        assertTrue(FormatV2Test.schema("newzeditor-projeto.v3.schema.json").validate(new ObjectMapper().readTree(out)).isEmpty());
+        assertTrue(FormatV2Test.schema("newzeditor-projeto.v4.schema.json").validate(new ObjectMapper().readTree(out)).isEmpty(),
+                FormatV2Test.schema("newzeditor-projeto.v4.schema.json").validate(new ObjectMapper().readTree(out)).toString());
+        assertTrue(out.contains("\"kind\": \"any\""), out);
         assertTrue(out.contains("\"durationMs\": 3000") && !out.contains("\"sourceInMs\": 0,\n          \"sourceOutMs\": 3000,\n          \"text\""));
     }
 
@@ -107,7 +109,7 @@ class FormatV3Test {
         Project.Clip a = com.emgn.newzeditor.ui.TextRenderer.newTextClip("x2", 1000, 1000, "A");
         Project.Track ta = ClipEdit.placeOnFreeTrack(p, a, Project.TrackKind.TEXT);
         assertNotEquals("tx1", ta.id);
-        assertEquals(Project.TrackKind.TEXT, ta.kind);
+        assertEquals(Project.TrackKind.ANY, ta.kind); // faixa livre
         assertEquals(before + 1, p.tracks.size());
         // 4000..5000 está livre na tx1: fica nela, sem faixa nova
         Project.Clip b = com.emgn.newzeditor.ui.TextRenderer.newTextClip("x3", 4000, 1000, "B");
@@ -138,7 +140,7 @@ class FormatV3Test {
         assertNull(ClipEdit.group(p, List.of("x1", "c1")), "a principal não entra em bloco");
         String g = ClipEdit.group(p, List.of("x1", "s1", "c1"));
         assertEquals("g1", g);
-        assertEquals(List.of("x1", "s1"), p.groupClips(g).stream().map(c -> c.id).toList());
+        assertEquals(List.of("s1", "x1"), p.groupClips(g).stream().map(c -> c.id).toList());
         assertNull(p.clip("c1").groupId);
 
         // andam juntos, cada um na sua faixa; não passam do 0

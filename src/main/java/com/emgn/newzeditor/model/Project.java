@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Projeto NewzEditor (formato v3: v2 + faixa de texto animado e blocos). Tempos sempre em milissegundos inteiros.
+ * Projeto NewzEditor (formato v4: v3 + faixas livres e cores do trecho). Tempos sempre em milissegundos inteiros.
  * <p>
  * {@link #tracks} tem todas as faixas, na ordem das camadas (as de depois ficam por cima).
  * Uma delas é a faixa principal ({@link #main}): trechos em sequência, sem buraco, como na v1.
@@ -12,7 +12,7 @@ import java.util.List;
  */
 public final class Project {
     public static final String FORMAT = "newzeditor-project";
-    public static final int FORMAT_VERSION = 3;
+    public static final int FORMAT_VERSION = 4;
     public static final String TIME_UNIT = "ms";
 
     public String title;
@@ -83,6 +83,29 @@ public final class Project {
         return out;
     }
 
+    /** Tipo do item: TEXT (texto), AUDIO (arquivo só de som) ou VIDEO (vídeo ou imagem). */
+    public TrackKind kindOf(Clip c) {
+        if (c.isText()) return TrackKind.TEXT;
+        Media m = media(c.mediaId);
+        return m != null && isAudioPath(m.path) ? TrackKind.AUDIO : TrackKind.VIDEO;
+    }
+
+    /** Faixa abaixo da principal (fica atrás do vídeo principal: só o som dela aparece). */
+    public boolean isBelowMain(Track t) { return tracks.indexOf(t) < tracks.indexOf(main); }
+
+    /** Faixa com trechos, todos só de som (fica mais baixa na timeline). */
+    public boolean isAudioOnly(Track t) {
+        return !t.main && !t.clips.isEmpty() && t.clips.stream().allMatch(c -> kindOf(c) == TrackKind.AUDIO);
+    }
+
+    public static boolean isAudioPath(String path) {
+        String s = path == null ? "" : path.toLowerCase(java.util.Locale.ROOT);
+        for (String e : AUDIO_EXT) if (s.endsWith("." + e)) return true;
+        return false;
+    }
+
+    public static final java.util.Set<String> AUDIO_EXT = java.util.Set.of("mp3", "wav", "m4a", "aac", "ogg", "oga", "opus", "flac", "aif", "aiff", "wma");
+
     public List<Clip> allClips() {
         List<Clip> out = new ArrayList<>();
         for (Track t : tracks) out.addAll(t.clips);
@@ -90,7 +113,9 @@ public final class Project {
     }
 
     public enum TrackKind {
-        VIDEO("video"), AUDIO("audio"), TEXT("text");
+        VIDEO("video"), AUDIO("audio"), TEXT("text"),
+        /** Faixa livre (v4): aceita vídeo, imagem, áudio e texto. Todas as faixas extras da v4 são assim. */
+        ANY("any");
         public final String json;
         TrackKind(String json) { this.json = json; }
         public static TrackKind of(String s) {
@@ -145,6 +170,8 @@ public final class Project {
         public Text text;
         /** Animação de entrada e de saída (v3, trechos de texto). */
         public Anim animIn, animOut;
+        /** Ajuste de cores (v4, trechos de vídeo e imagem); null = sem ajuste. */
+        public ColorAdjust color;
         public String label;
 
         public long durationMs() { return sourceOutMs - sourceInMs; }
@@ -177,6 +204,19 @@ public final class Project {
         public long durationMs;
 
         public static final List<String> TYPES = List.of("fade", "slide-up", "slide-down", "slide-left", "slide-right", "zoom", "pop", "typewriter");
+    }
+
+    /** Ajustar cores (v4), como no Clipchamp. Cada valor de -100 a 100 (0 = sem mudança); transparência de 0 a 100. */
+    public static final class ColorAdjust {
+        public double exposure, contrast, saturation, temperature, transparency;
+
+        public boolean isNeutral() { return exposure == 0 && contrast == 0 && saturation == 0 && temperature == 0 && transparency == 0; }
+
+        public ColorAdjust copy() {
+            ColorAdjust c = new ColorAdjust();
+            c.exposure = exposure; c.contrast = contrast; c.saturation = saturation; c.temperature = temperature; c.transparency = transparency;
+            return c;
+        }
     }
 
     /** Bloco: itens que andam juntos (vem de um modelo ou de "agrupar"). */

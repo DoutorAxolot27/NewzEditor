@@ -71,7 +71,7 @@ class FormatV2Test {
         Path bak = ProjectFile.backupPath(file, 1);
         assertEquals(original, Files.readString(bak), "o v1 original fica guardado");
         assertEquals(Project.FORMAT_VERSION, ProjectFile.versionOf(Files.readString(file)));
-        assertTrue(schema("newzeditor-projeto.v3.schema.json").validate(new ObjectMapper().readTree(file.toFile())).isEmpty());
+        assertTrue(schema("newzeditor-projeto.v4.schema.json").validate(new ObjectMapper().readTree(file.toFile())).isEmpty());
 
         // salvar de novo não troca o .bak
         p.title = "outro";
@@ -112,8 +112,10 @@ class FormatV2Test {
         assertTrue(q.track("a1").muted);
         assertTrue(q.track("v2").hidden && q.track("v2").locked);
         assertEquals(0.8, q.clip("s1").volume, 1e-9);
-        assertEquals("v1", q.tracks.get(0).id);
-        assertSame(q.main, q.tracks.get(0));
+        // faixas livres (v4): o áudio fica abaixo da principal (antes dela na lista), o vídeo por cima depois
+        assertEquals(java.util.List.of("a1", "v1", "v2"), q.tracks.stream().map(t -> t.id).toList());
+        assertSame(q.main, q.tracks.get(1));
+        assertNull(q.track("a1").label, "o nome automático \"Música\" sai");
 
         // a aba Mudanças conta o que mudou nas faixas
         q.clip("s1").timelineStartMs = 1500L;
@@ -152,8 +154,8 @@ class FormatV2Test {
         assertTrue(clipsNoV2.contains("campo desconhecido \"clips\""), clipsNoV2);
         assertTrue(clipsNoV2.contains("falta a lista \"tracks\""), clipsNoV2);
 
-        String future = problems(v2("", "").replace("\"formatVersion\":2", "\"formatVersion\":4")).toString();
-        assertTrue(future.contains("entende as versões 1 a 3"), future);
+        String future = problems(v2("", "").replace("\"formatVersion\":2", "\"formatVersion\":5")).toString();
+        assertTrue(future.contains("entende as versões 1 a 4"), future);
     }
 
     @Test

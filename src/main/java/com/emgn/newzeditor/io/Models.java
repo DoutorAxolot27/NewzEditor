@@ -131,7 +131,8 @@ public final class Models {
             for (Project.Track t : copy.extraTracks()) {
                 List<Project.Clip> mine = t.clips.stream().filter(c -> ids0.contains(c.id)).toList();
                 if (mine.isEmpty()) continue;
-                Project.Track nt = ClipEdit.newTrack(m, t.kind, null);
+                Project.Track nt = ClipEdit.newTrack(m, Project.TrackKind.VIDEO, null);
+                if (copy.isBelowMain(t)) { m.tracks.remove(nt); m.tracks.add(m.tracks.indexOf(m.main), nt); } // mesma ordem, do mesmo lado
                 if (t.label != null) nt.label = t.label;
                 nt.volume = t.volume;
                 for (Project.Clip c : mine) {
@@ -217,7 +218,7 @@ public final class Models {
             if (mt.clips.isEmpty()) continue;
             Project.Track target = null;
             for (Project.Track t : p.extraTracks()) {
-                if (t.kind != mt.kind || t.locked || taken.contains(t)) continue;
+                if (p.isBelowMain(t) != mc.isBelowMain(mt) || t.locked || taken.contains(t)) continue;
                 boolean free = true;
                 for (Project.Clip c : mt.clips) {
                     long s = at + (c.timelineStartMs == null ? 0 : c.timelineStartMs), e = s + c.durationMs();
@@ -230,7 +231,7 @@ public final class Models {
                 if (free) { target = t; break; }
             }
             if (target == null) {
-                target = ClipEdit.newTrack(p, mt.kind, null);
+                target = ClipEdit.newTrack(p, mc.isBelowMain(mt) ? Project.TrackKind.AUDIO : Project.TrackKind.VIDEO, null);
                 if (mt.label != null) target.label = mt.label;
                 target.volume = mt.volume;
             }

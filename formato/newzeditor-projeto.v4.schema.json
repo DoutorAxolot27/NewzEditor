@@ -1,0 +1,230 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://emgngroup.com/newzeditor/projeto.v4.schema.json",
+  "title": "Projeto NewzEditor v4",
+  "description": "Montagem de vídeo com faixas. A faixa principal (main) é uma sequência de trechos sem buracos; as outras faixas têm posição explícita na timeline. Legendas presas aos trechos. v3: texto animado e blocos (groups). v4: faixas livres (kind any: vídeo, imagem, som e texto na mesma faixa) e ajuste de cores do trecho (color). Todos os tempos são milissegundos inteiros.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "formatVersion", "timeUnit", "media", "tracks", "captions"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "format": { "const": "newzeditor-project" },
+    "formatVersion": { "const": 4 },
+    "timeUnit": { "const": "ms" },
+    "title": { "type": "string" },
+    "createdBy": {
+      "description": "Quem escreveu a última versão: claude, gpt, editor ou humano.",
+      "type": "string"
+    },
+    "notes": { "type": "string" },
+    "output": {
+      "description": "Tamanho e fps do vídeo final (opcional; sem ele, vale o da 1ª mídia de vídeo). Ex.: vertical 1080×1920 a 30 fps.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width", "height", "fps"],
+      "properties": {
+        "width": { "type": "integer", "minimum": 16, "maximum": 7680, "multipleOf": 2 },
+        "height": { "type": "integer", "minimum": 16, "maximum": 7680, "multipleOf": 2 },
+        "fps": { "type": "number", "minimum": 1, "maximum": 120 }
+      }
+    },
+    "media": {
+      "description": "Arquivos de mídia usados. Nunca são alterados pelo editor. Pode ficar vazia num projeto novo.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "path"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "path": {
+            "description": "Caminho com barras '/'. Recomendado: relativo à pasta do projeto (ex.: midia/clipe.mp4). Aceito: caminho completo (ex.: E:/videos/clipe.mp4), que só funciona neste computador.",
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\\\]+$"
+          },
+          "durationMs": {
+            "description": "Duração da mídia (opcional; o editor confere com o ffprobe).",
+            "type": "integer",
+            "minimum": 1
+          },
+          "sizeBytes": {
+            "description": "Tamanho do arquivo (opcional; ajuda a confirmar a mídia ao relocalizar).",
+            "type": "integer",
+            "minimum": 0
+          },
+          "label": { "type": "string" }
+        }
+      }
+    },
+    "tracks": {
+      "description": "Faixas na ordem das camadas: as que vêm depois ficam por cima. Exatamente uma é a principal (main: true, kind video). As outras são livres (kind any). As que vêm antes da principal ficam atrás dela: só o som delas aparece (use para música).",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "kind", "clips"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "kind": {
+            "description": "video na principal; any (faixa livre: vídeo, imagem, som e texto) em todas as outras.",
+            "enum": ["video", "any"]
+          },
+          "main": {
+            "description": "Faixa principal: trechos em sequência, na ordem da lista, sem timelineStartMs.",
+            "type": "boolean"
+          },
+          "label": { "type": "string" },
+          "muted": { "type": "boolean" },
+          "hidden": { "type": "boolean" },
+          "locked": { "type": "boolean" },
+          "volume": { "$ref": "#/$defs/volume" },
+          "clips": {
+            "type": "array",
+            "items": { "oneOf": [ { "$ref": "#/$defs/clip" }, { "$ref": "#/$defs/textClip" } ] }
+          }
+        }
+      }
+    },
+    "groups": {
+      "description": "Blocos: itens das faixas extras que andam juntos (vêm de um modelo ou de agrupar). Cada trecho do bloco tem groupId.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "label": { "type": "string" }
+        }
+      }
+    },
+    "captions": {
+      "description": "Legendas. O tempo é contado a partir do início do trecho clipId na timeline.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "clipId", "startMs", "endMs", "text"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "clipId": { "$ref": "#/$defs/id" },
+          "startMs": {
+            "description": "Início, em ms depois do começo do trecho na timeline.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "endMs": {
+            "description": "Fim, em ms depois do começo do trecho na timeline (maior que startMs).",
+            "type": "integer",
+            "minimum": 1
+          },
+          "text": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+    },
+    "volume": {
+      "description": "0 = mudo, 1 = original, 2 = dobro.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 2
+    },
+    "clip": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "mediaId", "sourceInMs", "sourceOutMs"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "mediaId": { "$ref": "#/$defs/id" },
+        "timelineStartMs": {
+          "description": "Só fora da faixa principal: onde o trecho começa na timeline.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "sourceInMs": {
+          "description": "Ponto de entrada DENTRO do arquivo original.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "sourceOutMs": {
+          "description": "Ponto de saída DENTRO do arquivo original (exclusivo, maior que sourceInMs). Para imagem: a duração na tela.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "volume": { "$ref": "#/$defs/volume" },
+        "label": { "type": "string" },
+        "groupId": { "$ref": "#/$defs/groupId" },
+        "color": { "$ref": "#/$defs/colorAdjust" }
+      }
+    },
+    "colorAdjust": {
+      "description": "Ajustar cores (vídeo e imagem): cada valor de -100 a 100 (0 = sem mudança); transparência de 0 a 100 (na principal, escurece até o preto). Campos ausentes valem 0.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "exposure": { "type": "number", "minimum": -100, "maximum": 100 },
+        "contrast": { "type": "number", "minimum": -100, "maximum": 100 },
+        "saturation": { "type": "number", "minimum": -100, "maximum": 100 },
+        "temperature": { "description": "Negativo = mais frio (azulado), positivo = mais quente (alaranjado).", "type": "number", "minimum": -100, "maximum": 100 },
+        "transparency": { "type": "number", "minimum": 0, "maximum": 100 }
+      }
+    },
+    "groupId": {
+      "description": "Bloco (groups[].id) a que o trecho pertence. Proibido na faixa principal.",
+      "$ref": "#/$defs/id"
+    },
+    "color": {
+      "type": "string",
+      "pattern": "^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"
+    },
+    "anim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "durationMs"],
+      "properties": {
+        "type": { "enum": ["fade", "slide-up", "slide-down", "slide-left", "slide-right", "zoom", "pop", "typewriter"] },
+        "durationMs": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "textClip": {
+      "description": "Trecho de texto (em qualquer faixa extra): não tem mídia; fica de timelineStartMs até timelineStartMs + durationMs.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "timelineStartMs", "durationMs", "text"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "timelineStartMs": { "type": "integer", "minimum": 0 },
+        "durationMs": { "type": "integer", "minimum": 1 },
+        "text": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["content"],
+          "properties": {
+            "content": { "description": "O texto. Uma quebra de linha no texto vira uma linha nova na tela.", "type": "string", "minLength": 1 },
+            "font": { "description": "Nome da fonte (ex.: Segoe UI, Arial). Padrão: Segoe UI.", "type": "string" },
+            "sizePct": { "description": "Altura da letra em % da altura do vídeo. Padrão 8.", "type": "number", "minimum": 1, "maximum": 50 },
+            "color": { "$ref": "#/$defs/color" },
+            "bold": { "type": "boolean" },
+            "italic": { "type": "boolean" },
+            "x": { "description": "Centro do texto, de 0 (esquerda) a 1 (direita). Padrão 0.5.", "type": "number", "minimum": 0, "maximum": 1 },
+            "y": { "description": "Centro do texto, de 0 (topo) a 1 (baixo). Padrão 0.5.", "type": "number", "minimum": 0, "maximum": 1 },
+            "align": { "enum": ["left", "center", "right"] },
+            "outlineColor": { "$ref": "#/$defs/color" },
+            "background": { "description": "Caixa atrás do texto (cor com transparência, ex.: #00000099).", "$ref": "#/$defs/color" }
+          }
+        },
+        "animIn": { "description": "Animação de entrada (começa no início do trecho).", "$ref": "#/$defs/anim" },
+        "animOut": { "description": "Animação de saída (termina no fim do trecho).", "$ref": "#/$defs/anim" },
+        "groupId": { "$ref": "#/$defs/groupId" },
+        "label": { "type": "string" }
+      }
+    }
+  }
+}

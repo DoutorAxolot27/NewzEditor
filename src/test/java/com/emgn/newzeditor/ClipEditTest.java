@@ -86,8 +86,12 @@ class ClipEditTest {
         assertNull(ClipEdit.apply(p, Op.move("c3", 0, "a2")));
         assertTrue(p.track("a2").clips.contains(p.clip("c3")));
         assertFalse(p.track("a1").clips.contains(p.clip("c3")));
-        // não vai para a faixa de vídeo
-        assertNotNull(ClipEdit.apply(p, Op.move("c3", 0, "v1")));
+        // faixas livres (v4): o c3 é um arquivo de vídeo, então pode ir para a principal; texto não pode
+        assertNull(ClipEdit.apply(p, Op.toMain("c3", "v1", 0)));
+        assertEquals("c3", p.clips.get(0).id);
+        Project.Clip x = com.emgn.newzeditor.ui.TextRenderer.newTextClip("x1", 0, 1000, "oi");
+        p.track("a2").clips.add(x);
+        assertNotNull(ClipEdit.apply(p, Op.toMain("x1", "v1", 0)));
     }
 
     @Test
@@ -97,11 +101,12 @@ class ClipEditTest {
         assertNull(ClipEdit.apply(p, Op.move("c3", 3000, null)));
         Project.Track t = p.trackOf(p.clip("c3"));
         assertNotEquals("a1", t.id);
-        assertEquals(Project.TrackKind.AUDIO, t.kind);
+        assertEquals(Project.TrackKind.ANY, t.kind); // faixa livre, sem tipo
+        assertNull(t.label);
         assertEquals(4000L, p.clip("c3").timelineStartMs);
         assertEquals(java.util.List.of("c4"), p.track("a1").clips.stream().map(c -> c.id).toList());
-        // a faixa nova aparece no lugar da A1 na tela (logo acima dela)
-        assertEquals(p.tracks.indexOf(p.track("a1")) - 1, p.tracks.indexOf(t));
+        // a faixa nova aparece logo acima da A1 na tela (na lista, logo depois dela)
+        assertEquals(p.tracks.indexOf(p.track("a1")) + 1, p.tracks.indexOf(t));
     }
 
     @Test
@@ -120,8 +125,8 @@ class ClipEditTest {
         assertNull(ClipEdit.apply(p, Op.move("c1", 500, ClipEdit.NEW_TRACK)));
         Project.Track t = p.trackOf(p.clip("c1"));
         assertFalse(t.main);
-        assertEquals(Project.TrackKind.VIDEO, t.kind);
-        assertEquals(p.tracks.get(p.tracks.size() - 1), t, "vídeo novo fica em cima de todos");
+        assertEquals(Project.TrackKind.ANY, t.kind);
+        assertEquals(p.tracks.get(p.tracks.size() - 1), t, "faixa nova fica em cima de todas");
         assertEquals(500L, p.clip("c1").timelineStartMs);
         assertEquals(java.util.List.of("c2"), p.clips.stream().map(c -> c.id).toList());
         // a última da principal não sai
@@ -131,10 +136,10 @@ class ClipEditTest {
         assertEquals(java.util.List.of("c1", "c2"), p.clips.stream().map(c -> c.id).toList());
         assertNull(p.clip("c1").timelineStartMs);
         assertEquals(4200, new Timeline(p).captionStartMs(p.captions.get(0)));
-        // áudio não vai para faixa de vídeo; faixa nova de áudio fica embaixo de todas
-        assertNotNull(ClipEdit.apply(p, Op.toMain("c3", "v1", 0)));
-        assertNull(ClipEdit.apply(p, Op.move("c3", 0, ClipEdit.NEW_TRACK)));
-        assertEquals(p.tracks.get(p.tracks.size() - 1), p.trackOf(p.clip("c3")));
+        // "faixa nova embaixo": fica embaixo de todas (na lista, a primeira)
+        assertNull(ClipEdit.apply(p, Op.move("c3", 0, ClipEdit.NEW_TRACK_BELOW)));
+        assertEquals(p.tracks.get(0), p.trackOf(p.clip("c3")));
+        assertTrue(p.isBelowMain(p.trackOf(p.clip("c3"))));
     }
 
     @Test

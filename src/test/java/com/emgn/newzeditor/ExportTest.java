@@ -115,6 +115,30 @@ class ExportTest {
     }
 
     @Test
+    void qualidadeMenorESomenteAudio() throws Exception {
+        com.emgn.newzeditor.io.MediaInfo full = com.emgn.newzeditor.io.MediaInfo.probe(mp4);
+        int maxH = Math.max(2, (full.height() / 2) & ~1); // metade da altura: tem que diminuir
+        Path small = tmp.resolve("menor.mp4");
+        new Exporter(project, dir, Exporter.Settings.auto().quality(maxH, false)).export(small, MediaProbe.ffprobe(), p -> { });
+        com.emgn.newzeditor.io.MediaInfo s = com.emgn.newzeditor.io.MediaInfo.probe(small);
+        REPORT.add("Qualidade menor: " + full.width() + "x" + full.height() + " → " + s.width() + "x" + s.height());
+        assertEquals(maxH, s.height());
+        assertEquals(full.width() / (double) full.height(), s.width() / (double) s.height(), 0.02, "proporção mudou");
+
+        Path m4a = tmp.resolve("som.m4a");
+        new Exporter(project, dir, Exporter.Settings.auto().quality(0, true)).export(m4a, MediaProbe.ffprobe(), p -> { });
+        com.emgn.newzeditor.io.MediaInfo a = com.emgn.newzeditor.io.MediaInfo.probe(m4a);
+        long got = MediaProbe.ffprobe().durationMs(m4a).orElseThrow();
+        REPORT.add("Somente áudio: vídeo=" + a.hasVideo() + ", som=" + a.hasAudio() + ", " + got + " ms");
+        assertFalse(a.hasVideo());
+        assertTrue(a.hasAudio());
+        assertEquals(new Timeline(project).totalMs(), got, 80);
+        // o som do .m4a é o mesmo da montagem (tom do trecho certo depois do corte)
+        long t = 4500, src = new Timeline(project).locate(t).sourceMs();
+        assertEquals(300 + 100 * Math.floor(src / 1000.0), dominantHz(m4a, t), 25);
+    }
+
+    @Test
     void originaisIntactos() throws IOException {
         assertEquals(Files.size(ProjectCoreTest.EXAMPLE_DIR.resolve("midia/clipe-teste.mp4")), Files.size(source));
     }

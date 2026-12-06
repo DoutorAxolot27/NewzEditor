@@ -1,5 +1,28 @@
 # Resultados dos testes
 
+## 06/12/2026 (7): Ajustar cores e faixas livres (formato v4)
+
+- **Pedido do usuário:** "Ajustar cores" como no Clipchamp, e poder pôr qualquer coisa em qualquer faixa, com faixas sem tipo e sem nome.
+- **Formato v4:** faixas extras com `"kind": "any"`; o tipo vem de cada trecho (texto, som ou vídeo/imagem). Faixa antes da principal fica atrás dela (só o som); depois, por cima. `color` no trecho: `exposure`, `contrast`, `saturation`, `temperature` (−100 a 100) e `transparency` (0 a 100). v1 a v3 abrem já convertidos (áudios embaixo, vídeos e textos em cima, nomes automáticos saem); ao salvar fica `.v3.bak`. Esquema `newzeditor-projeto.v4.schema.json`, `docs/FORMATO.md`, pedido para a IA e `CLAUDE.md` atualizados.
+- **Timeline:** cabeçalhos "Faixa 1", "Faixa 2"… (de cima para baixo) e "Vídeo principal"; soltar e arrastar qualquer item em qualquer faixa extra (texto e som não entram na principal); "+ Faixa" tem "Nova faixa em cima" e "Nova faixa embaixo".
+- **Painel Cores** (ícone da direita): 5 réguas e Redefinir; a prévia muda enquanto arrasta e vira um passo só do desfazer ao soltar. Clique duplo no número volta a régua para 0.
+- **Testes de unidade:** novo `FormatV4Test` (faixa com vídeo, texto e som ida e volta; erros que a IA pode cometer; v3 abre como faixas livres; cores no MP4 iguais à conta: diferença 2,5 contra 27 sem o ajuste). Os outros testes foram atualizados para as faixas livres. Todos passam.
+- **Autoteste fase C4:** prévia = conta do MP4 em 4 combinações (pior diferença 2 de 255); saturação −100 deixa cinza; réguas gravam o `color`; Redefinir; Ctrl+Z; texto solto na faixa de um vídeo entra nela; vídeo e texto na mesma faixa passam na validação; a faixa aparece como "Faixa 1". Prints: `testes/prova-cores.png`, `testes/prova-faixa-livre.png`. **Autoteste completo:** PASSOU (252 checagens).
+
+## 06/12/2026 (6): vídeo do Clipchamp quadro a quadro, "+ Adicionar texto" e qualidade da exportação
+
+- **Pedido do usuário:** gravação de 61 s do Clipchamp, "analisa frame a frame". Vista inteira (2 quadros por segundo, e quadros grandes da timeline e do painel da direita).
+- **"+ Adicionar texto":** sem faixa de texto, aparece a linha tracejada "T + Adicionar texto" logo acima dos vídeos (como no Clipchamp); o clique cria um texto de 3 s no cursor e abre o painel Texto.
+- **Exportar com qualidade:** antes de escolher o arquivo, a janela "Exportar vídeo" pergunta a qualidade: Original, 1080p (padrão), 720p, 480p ou Somente áudio (.m4a). Diminui mantendo a proporção; a escolha fica guardada.
+- **Testes de unidade:** `ExportTest.qualidadeMenorESomenteAudio` (1280x720 → 640x360 com a proporção certa; .m4a sem vídeo, com 9000 ms e o som do trecho certo). Todos passam.
+- **Autoteste:** "sem faixa de texto: aparece + Adicionar texto acima dos vídeos", "janela de exportar: escolhe a qualidade", "o .m4a só tem som", duração do .m4a = prévia (7800 ms). Prints: `testes/prova-adicionar-audio.png` (as duas linhas), `testes/prova-exportar-qualidade.png`. **Autoteste completo:** PASSOU.
+
+## 06/12/2026 (5): dica de soltar no jeito do Clipchamp e "+ Adicionar áudio"
+
+- **Pedido do usuário** (prints do Clipchamp): em vez da caixa com nome, tempo e "faixa nova", mostrar onde vai cair como no Clipchamp.
+- **Agora:** sem texto. Faixa principal: linha roxa no corte com bolinha "+". Faixa que já existe: contorno roxo do item. Faixa nova: faixa roxa tracejada da largura da timeline, no lugar onde ela vai nascer, com "+" no ponto do mouse. Projeto sem faixa de áudio: faixa tracejada "♫ + Adicionar áudio" embaixo da principal (clique abre a janela já no filtro Áudio; soltar música ali cria a faixa).
+- **Autoteste:** "soltar nas legendas mostra a faixa nova", "sem faixa de áudio: aparece + Adicionar áudio", "Ctrl+Z traz a música de volta". Prints: `testes/prova-soltar-faixa-nova.png`, `testes/prova-soltar-principal.png`, `testes/prova-adicionar-audio.png`. Testes de unidade e autoteste completo: PASSOU.
+
 ## 06/12/2026 (4): áudio separado junto com o vídeo, imagem de 40 ms e tamanhos guardados
 
 - **Pedidos do usuário:** botão na F1 para escolher se os áudios separados andam junto com o vídeo da faixa principal; imagem continuava fininha; guardar o tamanho das coisas.

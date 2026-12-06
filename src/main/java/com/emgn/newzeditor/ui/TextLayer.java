@@ -69,7 +69,7 @@ final class TextLayer {
         int n = 0;
         if (project != null) {
             for (Project.Track t : project.extraTracks()) {
-                if (t.kind != Project.TrackKind.TEXT || t.hidden) continue;
+                if (t.hidden || project.isBelowMain(t)) continue; // faixas livres: só os trechos de texto
                 for (Project.Clip c : t.clips) {
                     if (c.timelineStartMs == null || !c.isText()) continue;
                     long s = c.timelineStartMs;

@@ -77,7 +77,6 @@ public final class ProjectValidator {
             checkId(t.id, tw, trackIds, out);
             if (t.main && t.kind != Project.TrackKind.VIDEO)
                 out.add(Problem.error(Kind.STRUCTURE, tw, "a faixa principal precisa ser de vídeo (kind \"video\")"));
-            boolean textTrack = t.kind == Project.TrackKind.TEXT;
             checkVolume(t.volume, tw, out);
             if (!t.main && !t.clips.isEmpty()) {
                 long mainEnd = new com.emgn.newzeditor.model.Timeline(p).mainTotalMs();
@@ -96,8 +95,8 @@ public final class ProjectValidator {
                     if (t.main) out.add(Problem.error(Kind.STRUCTURE, w, "trecho da faixa principal não entra em bloco: tire \"groupId\""));
                     else if (p.group(c.groupId) == null) out.add(Problem.error(Kind.REFERENCE, w, "groupId \"" + c.groupId + "\" não existe em groups"));
                 }
-                if (textTrack != c.isText())
-                    out.add(Problem.error(Kind.STRUCTURE, w, textTrack ? "na faixa de texto o trecho precisa de \"text\"" : "texto só vai numa faixa de texto (kind \"text\")"));
+                if (t.main && c.isText())
+                    out.add(Problem.error(Kind.STRUCTURE, w, "texto não vai na faixa principal: ponha numa faixa extra (kind \"any\")"));
                 if (c.isText()) {
                     checkText(c, w, out);
                     if (c.timelineStartMs == null)
@@ -120,6 +119,7 @@ public final class ProjectValidator {
                 if (dur != null && c.sourceOutMs > dur && !(m != null && MediaPaths.isImage(m.path)))
                     out.add(Problem.error(Kind.RANGE, w, "sourceOutMs (" + c.sourceOutMs
                             + ") passa da duração da mídia " + c.mediaId + " (" + dur + ")"));
+                checkColor(c.color, w, out);
                 checkVolume(c.volume, w, out);
                 if (t.main && c.timelineStartMs != null)
                     out.add(Problem.error(Kind.STRUCTURE, w, "na faixa principal a posição é calculada: tire \"timelineStartMs\""));
@@ -195,6 +195,16 @@ public final class ProjectValidator {
         }
         if (anims > c.durationMs() && c.durationMs() > 0)
             out.add(Problem.warning(Kind.RANGE, w, "entrada + saída (" + anims + " ms) passam do tempo do texto (" + c.durationMs() + " ms)"));
+    }
+
+    private static void checkColor(Project.ColorAdjust c, String w, List<Problem> out) {
+        if (c == null) return;
+        double[] v = {c.exposure, c.contrast, c.saturation, c.temperature};
+        String[] n = {"exposure", "contrast", "saturation", "temperature"};
+        for (int i = 0; i < v.length; i++)
+            if (!(v[i] >= -100 && v[i] <= 100)) out.add(Problem.error(Kind.RANGE, w + ".color", n[i] + " precisa ficar entre -100 e 100 (veio " + v[i] + ")"));
+        if (!(c.transparency >= 0 && c.transparency <= 100))
+            out.add(Problem.error(Kind.RANGE, w + ".color", "transparency precisa ficar entre 0 e 100 (veio " + c.transparency + ")"));
     }
 
     private static void checkVolume(Double v, String where, List<Problem> out) {

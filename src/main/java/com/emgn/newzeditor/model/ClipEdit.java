@@ -45,6 +45,8 @@ public final class ClipEdit {
 
     /** Destino "faixa nova": vídeo entra em cima de todos, áudio embaixo de todos. */
     public static final String NEW_TRACK = "+nova";
+    /** MOVE: faixa nova embaixo de todas (o item fica atrás da principal: só o som aparece). */
+    public static final String NEW_TRACK_BELOW = "+nova-baixo";
 
     /** Texto curto para o histórico ("moveu o trecho c3"). */
     public static String describe(Op op) {
@@ -70,7 +72,12 @@ public final class ClipEdit {
         java.util.List<String> created = new java.util.ArrayList<>();
         java.util.List<String> ids = new java.util.ArrayList<>(p.allClips().stream().map(c -> c.id).toList());
         Timeline tl = new Timeline(p);
-        for (Project.Track t : p.tracks) {
+        // ordem dos IDs novos: a principal primeiro, depois as outras de cima para baixo (como na tela)
+        java.util.List<Project.Track> order = new java.util.ArrayList<>(p.tracks);
+        java.util.Collections.reverse(order);
+        order.remove(p.main);
+        order.add(0, p.main);
+        for (Project.Track t : order) {
             if (t.locked) continue;
             for (int i = 0; i < t.clips.size(); i++) {
                 Project.Clip c = t.clips.get(i);
@@ -163,14 +170,16 @@ public final class ClipEdit {
         return null;
     }
 
-    /** Mover: na mesma faixa, para outra do mesmo tipo, para dentro ou para fora da principal, ou para uma faixa nova. */
+    /** Mover: na mesma faixa, para qualquer outra faixa extra (são livres), para dentro ou para fora da principal, ou para uma faixa nova. */
     private static String move(Project p, Project.Clip c, Project.Track from, Op op) {
         boolean image = isImage(p, c);
-        Project.Track to = op.toTrack() == null ? from : NEW_TRACK.equals(op.toTrack()) ? null : p.track(op.toTrack());
-        if (op.toTrack() != null && !NEW_TRACK.equals(op.toTrack()) && to == null) return t("faixa {0} não existe", op.toTrack());
-        if (to != null && to.kind != from.kind)
-            return from.kind == Project.TrackKind.AUDIO ? t("áudio só vai para faixas de áudio")
-                    : from.kind == Project.TrackKind.TEXT ? t("texto só vai para faixas de texto") : t("vídeo só vai para faixas de vídeo");
+        boolean newBelow = NEW_TRACK_BELOW.equals(op.toTrack());
+        boolean newTrack = newBelow || NEW_TRACK.equals(op.toTrack());
+        Project.Track to = op.toTrack() == null ? from : newTrack ? null : p.track(op.toTrack());
+        if (op.toTrack() != null && !newTrack && to == null) return t("faixa {0} não existe", op.toTrack());
+        Project.TrackKind what = p.kindOf(c);
+        if (to != null && to.main && what != Project.TrackKind.VIDEO)
+            return what == Project.TrackKind.TEXT ? t("texto não entra na faixa principal") : t("áudio não entra na faixa principal");
         if (to != null && to != from && to.locked) return t("a faixa {0} está travada", up(to.id));
 
         // para a faixa principal: entra na posição (a principal não tem buracos)
@@ -189,7 +198,8 @@ public final class ClipEdit {
         long start = Math.max(0, new Timeline(p).clipStartMs(c.id) + op.deltaMs());
         long end = start + c.durationMs();
         // em cima de outro trecho, ou "faixa nova": cria a faixa sozinho
-        if (to == null || overlap(to, c, start, end) != null) to = newTrack(p, from.kind, to);
+        if (to == null || overlap(to, c, start, end) != null) to = to != null ? newTrack(p, Project.TrackKind.ANY, to)
+                : newTrack(p, newBelow ? Project.TrackKind.AUDIO : newTrack ? Project.TrackKind.VIDEO : from.main ? what : p.isBelowMain(from) ? Project.TrackKind.AUDIO : Project.TrackKind.VIDEO, null);
         from.clips.remove(c);
         c.timelineStartMs = start;
         if (!to.clips.contains(c)) to.clips.add(c);
@@ -198,24 +208,24 @@ public final class ClipEdit {
     }
 
     /**
-     * Cria uma faixa. Sem "perto", vídeo vai para cima de todos e áudio para baixo de todos.
-     * Com "perto", a faixa nova aparece no lugar dela na tela (logo acima).
+     * Cria uma faixa livre (sem tipo nem nome). Sem "perto": som vai para baixo de todas, o resto para cima de todas.
+     * Com "perto", a faixa nova aparece logo acima dela na tela.
      */
     public static Project.Track newTrack(Project p, Project.TrackKind kind, Project.Track near) {
         Project.Track t = new Project.Track();
-        String prefix = kind == Project.TrackKind.AUDIO ? "a" : kind == Project.TrackKind.TEXT ? "tx" : "v";
         int n = 1;
-        while (p.track(prefix + n) != null) n++;
-        t.id = prefix + n;
-        t.kind = kind;
-        t.label = kind == Project.TrackKind.AUDIO ? t("Áudio") : kind == Project.TrackKind.TEXT ? t("Texto") : t("Vídeo por cima");
-        if (near == null) p.tracks.add(t);
-        else {
-            int i = p.tracks.indexOf(near);
-            // na tela os vídeos aparecem de trás para frente: "acima" de um vídeo é depois dele na lista
-            p.tracks.add(kind != Project.TrackKind.AUDIO ? i + 1 : i, t);
-        }
+        while (p.track("f" + n) != null) n++;
+        t.id = "f" + n;
+        t.kind = Project.TrackKind.ANY;
+        if (near == null) p.tracks.add(kind == Project.TrackKind.AUDIO ? 0 : p.tracks.size(), t);
+        else p.tracks.add(p.tracks.indexOf(near) + 1, t); // na tela a lista aparece de trás para frente: "acima" = depois
         return t;
+    }
+
+    /** Faixa nova do mesmo lado da principal que "irmã" (abaixo dela, se a irmã fica abaixo da principal). */
+    public static Project.Track newTrack(Project p, Project.Track sister, Project.Track near) {
+        if (near != null) return newTrack(p, Project.TrackKind.ANY, near);
+        return newTrack(p, p.isBelowMain(sister) ? Project.TrackKind.AUDIO : Project.TrackKind.VIDEO, null);
     }
 
     /** Faixas extras que têm algum trecho (para {@link #removeEmptied} saber quais ficaram vazias). */
@@ -242,14 +252,15 @@ public final class ClipEdit {
     }
 
     /**
-     * Põe um trecho novo (com timelineStartMs) na primeira faixa do tipo que está livre naquele pedaço;
+     * Põe um trecho novo (com timelineStartMs) na primeira faixa livre naquele pedaço (som: abaixo da principal;
+     * vídeo, imagem e texto: acima dela);
      * se todas estão ocupadas (ou travadas), cria uma faixa nova sozinho, como no Clipchamp.
      */
     public static Project.Track placeOnFreeTrack(Project p, Project.Clip c, Project.TrackKind kind) {
         long s = c.timelineStartMs == null ? 0 : c.timelineStartMs, e = s + c.durationMs();
         Project.Track to = null;
         for (Project.Track t : p.extraTracks())
-            if (t.kind == kind && !t.locked && overlap(t, c, s, e) == null) { to = t; break; }
+            if ((kind == Project.TrackKind.AUDIO) == p.isBelowMain(t) && !t.locked && overlap(t, c, s, e) == null) { to = t; break; }
         if (to == null) to = newTrack(p, kind, null);
         to.clips.add(c);
         to.clips.sort((a, b) -> Long.compare(a.timelineStartMs, b.timelineStartMs));

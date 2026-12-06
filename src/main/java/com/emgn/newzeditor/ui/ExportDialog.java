@@ -36,27 +36,102 @@ import java.util.function.Consumer;
 final class ExportDialog {
     private ExportDialog() {}
 
-    /** Pergunta onde salvar e exporta o que está na prévia agora (mesmo sem salvar o projeto). */
+    /** Qualidades da exportação (como no Clipchamp). maxHeight 0 = tamanho do original. */
+    record Quality(String key, int maxHeight, boolean audioOnly, String name, String hint) {}
+
+    static java.util.List<Quality> qualities() {
+        return java.util.List.of(
+                new Quality("original", 0, false, t("Original"), t("Do tamanho do vídeo do projeto")),
+                new Quality("1080", 1080, false, "1080p", t("Qualidade superior")),
+                new Quality("720", 720, false, "720p", t("Arquivo menor, exportação mais rápida")),
+                new Quality("480", 480, false, "480p", t("Para rascunhos")),
+                new Quality("audio", 0, true, t("Somente áudio"), t("Só o som do projeto, em .m4a")));
+    }
+
+    static final String PREF_QUALITY = "exportQualidade";
+
+    /** Escolhe a qualidade, pergunta onde salvar e exporta o que está na prévia agora (mesmo sem salvar o projeto). */
     static void chooseAndExport(EditorApp app) {
         if (app.project == null) { app.setStatus(t("Abra um projeto primeiro")); return; }
+        Stage st = new Stage();
+        st.initOwner(app.stage);
+        st.initModality(Modality.WINDOW_MODAL);
+        st.setTitle(t("Exportar vídeo"));
+        Label title = new Label(t("Exportar vídeo"));
+        title.getStyleClass().add("marca");
+        Label q = new Label(t("Qualidade"));
+        q.getStyleClass().add("titulo-grupo");
+        javafx.scene.control.ToggleGroup group = new javafx.scene.control.ToggleGroup();
+        VBox options = new VBox(8);
+        String saved = EditorApp.PREFS.get(PREF_QUALITY, "1080");
+        for (Quality qu : qualities()) {
+            javafx.scene.control.RadioButton rb = new javafx.scene.control.RadioButton(qu.name());
+            rb.setToggleGroup(group);
+            rb.setUserData(qu);
+            rb.setId("qualidade-" + qu.key());
+            if (qu.key().equals(saved)) rb.setSelected(true);
+            Label hint = new Label(qu.hint());
+            hint.getStyleClass().add("dica");
+            hint.setPadding(new Insets(0, 0, 0, 26));
+            options.getChildren().add(new VBox(1, rb, hint));
+        }
+        if (group.getSelectedToggle() == null) group.getToggles().get(1).setSelected(true);
+        Button go = new Button(t("Exportar"), Icons.icon(Icons.EXPORT));
+        go.getStyleClass().add("primario");
+        go.setDefaultButton(true);
+        Button cancel = new Button(t("Cancelar"));
+        cancel.getStyleClass().add("secundario");
+        cancel.setCancelButton(true);
+        cancel.setOnAction(e -> st.close());
+        go.setOnAction(e -> {
+            Quality chosen = (Quality) group.getSelectedToggle().getUserData();
+            EditorApp.PREFS.put(PREF_QUALITY, chosen.key());
+            st.close();
+            askFileAndExport(app, chosen);
+        });
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        HBox buttons = new HBox(8, spacer, cancel, go);
+        VBox root = new VBox(12, title, q, options, buttons);
+        root.setPadding(new Insets(18));
+        root.setPrefWidth(380);
+        Scene scene = new Scene(root);
+        scene.getStylesheets().add(EditorApp.class.getResource("/newzeditor.css").toExternalForm());
+        app.theme.apply(root);
+        st.setScene(scene);
+        app.exportStage = st;
+        st.show();
+        go.requestFocus();
+    }
+
+    /** Pergunta onde salvar (.mp4, ou .m4a para só áudio) e exporta. */
+    static void askFileAndExport(EditorApp app, Quality quality) {
+        String ext = quality.audioOnly() ? ".m4a" : ".mp4";
         Path suggested = Exporter.suggestedOutput(app.file);
+        String name = suggested.getFileName().toString().replaceFirst("\\.mp4$", "") + ext;
         FileChooser fc = new FileChooser();
-        fc.setTitle(t("Exportar MP4"));
-        fc.getExtensionFilters().add(new FileChooser.ExtensionFilter(t("Vídeo MP4"), "*.mp4"));
+        fc.setTitle(quality.audioOnly() ? t("Exportar áudio") : t("Exportar MP4"));
+        fc.getExtensionFilters().add(quality.audioOnly()
+                ? new FileChooser.ExtensionFilter(t("Áudio M4A"), "*.m4a")
+                : new FileChooser.ExtensionFilter(t("Vídeo MP4"), "*.mp4"));
         Path initialDir = Files.isDirectory(suggested.getParent()) ? suggested.getParent() : app.file.getParent();
         fc.setInitialDirectory(initialDir.toFile());
-        fc.setInitialFileName(suggested.getFileName().toString());
+        fc.setInitialFileName(name);
         File f = fc.showSaveDialog(app.stage);
         if (f == null) return;
         Path out = f.toPath();
-        if (!out.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".mp4")) out = out.resolveSibling(out.getFileName() + ".mp4");
-        export(app, out, null);
+        if (!out.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(ext)) out = out.resolveSibling(out.getFileName() + ext);
+        export(app, out, null, settingsFor(quality));
     }
 
+    static Exporter.Settings settingsFor(Quality q) { return Exporter.Settings.auto().quality(q.maxHeight(), q.audioOnly()); }
+
     /** Exporta mostrando o progresso. onFinished (pode ser null) recebe o erro, ou null se deu certo. */
-    static void export(EditorApp app, Path out, Consumer<String> onFinished) {
+    static void export(EditorApp app, Path out, Consumer<String> onFinished) { export(app, out, onFinished, Exporter.Settings.auto()); }
+
+    static void export(EditorApp app, Path out, Consumer<String> onFinished, Exporter.Settings settings) {
         Project snapshot = ProjectFile.copy(app.project);
-        Exporter exporter = new Exporter(snapshot, app.file.getParent(), Exporter.Settings.auto()).withTextFrames(new TextFramesFx());
+        Exporter exporter = new Exporter(snapshot, app.file.getParent(), settings).withTextFrames(new TextFramesFx());
         long totalMs = new Timeline(snapshot).mainTotalMs();
 
         Stage st = new Stage();

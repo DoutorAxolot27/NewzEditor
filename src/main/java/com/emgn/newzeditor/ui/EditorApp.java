@@ -227,6 +227,8 @@ public final class EditorApp extends Application {
         timelineView.setCache(mediaCache);
         timelineView.setRowScale(PREFS.getDouble("alturaFaixas", 1.0));
         timelineView.setOnRowScale(this::rowScaleChanged);
+        timelineView.setOnAddAudio(() -> addMedia(2)); // faixa "+ Adicionar áudio": música entra no cursor
+        timelineView.setOnAddText(this::addTextAtCursor); // faixa "+ Adicionar texto": texto novo no cursor
 
         boolean autotest = !getParameters().getRaw().isEmpty() && getParameters().getRaw().get(0).equals("--autoteste");
         keys = new Shortcuts(autotest ? null : PREFS.node("atalhos"));
@@ -673,11 +675,11 @@ public final class EditorApp extends Application {
         fitB.setOnAction(e -> timelineView.fit());
         javafx.scene.control.MenuButton addTrackB = new javafx.scene.control.MenuButton(t("Faixa"), Icons.icon(Icons.ADD));
         addTrackB.setTooltip(new Tooltip(t("Nova faixa. Botão direito no nome de uma faixa: volume, renomear e mais")));
-        MenuItem addAudio = new MenuItem(t("Nova faixa de áudio (música)"));
+        MenuItem addAudio = new MenuItem(t("Nova faixa embaixo"));
         addAudio.setOnAction(e -> addTrack(Project.TrackKind.AUDIO));
-        MenuItem addVideo = new MenuItem(t("Nova faixa de vídeo (por cima)"));
+        MenuItem addVideo = new MenuItem(t("Nova faixa em cima"));
         addVideo.setOnAction(e -> addTrack(Project.TrackKind.VIDEO));
-        addTrackB.getItems().addAll(addAudio, addVideo);
+        addTrackB.getItems().addAll(addVideo, addAudio);
         addTrackB.setOnShown(e -> { if (addTrackB.getContextMenu() != null) theme.apply(addTrackB.getContextMenu().getScene().getRoot()); });
 
         HBox tools = new HBox(2,
@@ -839,6 +841,9 @@ public final class EditorApp extends Application {
         textRailB = railButton(Icons.TEXT, t("Texto"), t("Texto escolhido: conteúdo, estilo e animação"), () -> railTab(TEXT_TAB));
         textRailB.setDisable(true);
         rightRail.add(textRailB); // índice 7 = aba 7
+        colorRailB = railButton(Icons.PALETTE, t("Cores"), t("Ajustar cores do trecho escolhido: exposição, contraste, saturação, temperatura e transparência"), () -> railTab(COLOR_TAB));
+        colorRailB.setDisable(true);
+        rightRail.add(colorRailB); // índice 8 = aba 8
         Region sep = new Region();
         sep.getStyleClass().add("trilho-separador");
         Region railSpace = new Region();
@@ -854,7 +859,7 @@ public final class EditorApp extends Application {
         rightRail.get(4).setTooltip(new Tooltip(t("Claude, JSON e Mudanças: clique de novo para esconder o painel")));
         // "Trechos" saiu da barra: cortar, mover, apagar e o volume já estão na timeline e no painel Áudio
         rail.getChildren().add(rightRail.get(1));
-        rail.getChildren().addAll(sep, audioRailB, textRailB, railSpace, rightRail.get(4), settingsB);
+        rail.getChildren().addAll(sep, audioRailB, colorRailB, textRailB, railSpace, rightRail.get(4), settingsB);
         rail.setPadding(new Insets(8, 4, 8, 4));
         rail.getStyleClass().add("trilho");
         updateRails();
@@ -920,6 +925,10 @@ public final class EditorApp extends Application {
     /** Aba "Texto" do texto animado escolhido. */
     static final int TEXT_TAB = 7;
     final TextPanel textPanel = new TextPanel(this);
+    /** Aba "Ajustar cores" (v4) do trecho de vídeo ou imagem escolhido. */
+    static final int COLOR_TAB = 8;
+    final ColorPanel colorPanel = new ColorPanel(this);
+    Button colorRailB;
     Button textRailB;
     Button audioRailB;
 
@@ -978,7 +987,8 @@ public final class EditorApp extends Application {
                 new Tab(t("Claude"), claudeGroup(claude.node(), 4)),
                 new Tab(t("Configurações"), settings.node()),
                 new Tab(t("Áudio"), audioPanel.node()),
-                new Tab(t("Texto"), textPanel.node()));
+                new Tab(t("Texto"), textPanel.node()),
+                new Tab(t("Cores"), colorPanel.node()));
         int savedTab = Math.min(PREFS.getInt("aba", 1), tabs.getTabs().size() - 1);
         tabs.getSelectionModel().select(savedTab <= 0 ? 1 : savedTab); // Trechos não tem mais ícone: abre em Legendas
         tabs.getSelectionModel().selectedIndexProperty().addListener((o, a, b) -> PREFS.putInt("aba", b.intValue()));
@@ -1483,6 +1493,8 @@ public final class EditorApp extends Application {
         if (c != null && project.trackOf(c) != null) timelineView.selectTrack(project.trackOf(c).id);
         audioPanel.show(c);
         textPanel.show(c);
+        colorPanel.show(c);
+        if (colorRailB != null) colorRailB.setDisable(c == null || project.kindOf(c) != Project.TrackKind.VIDEO);
         if (textRailB != null) textRailB.setDisable(c == null || !c.isText());
         if (audioRailB != null) audioRailB.setDisable(c == null);
     }
@@ -1519,6 +1531,37 @@ public final class EditorApp extends Application {
         if (locked(c)) { fillClipForm(); return; }
         edit(pct == 0 ? t("deixou o trecho {0} mudo", c.id) : t("volume do trecho {0}: {1}%", c.id, pct), () -> c.volume = vol);
         setStatus(t("Volume do {0}: {1}%", c.id, pct) + undoHint());
+    }
+
+    // Ajustar cores: enquanto arrasta, muda só a prévia; ao soltar, um passo do desfazer com a mudança inteira
+    private String liveColorId;
+    private Project.ColorAdjust liveColorBefore;
+
+    void previewClipColor(String clipId, Project.ColorAdjust c) {
+        Project.Clip clip = project == null ? null : project.clip(clipId);
+        if (clip == null || locked(clip)) return;
+        if (!clipId.equals(liveColorId)) { liveColorId = clipId; liveColorBefore = clip.color; }
+        clip.color = c;
+        player.refreshColor();
+        layers.update(player.positionMs(), player.isPlaying());
+    }
+
+    /** Grava o ajuste de cores do trecho (null = Redefinir). */
+    void setClipColor(String clipId, Project.ColorAdjust c) {
+        Project.Clip clip = project == null ? null : project.clip(clipId);
+        if (clip == null) return;
+        if (clipId.equals(liveColorId)) { clip.color = liveColorBefore; liveColorId = null; }
+        Project.ColorAdjust v = c == null || c.isNeutral() ? null : c.copy();
+        if (sameColor(v, clip.color)) return;
+        if (locked(clip)) { fillClipForm(); return; }
+        edit(v == null ? t("tirou o ajuste de cores do trecho {0}", clip.id) : t("ajustou as cores do trecho {0}", clip.id), () -> clip.color = v);
+        setStatus((v == null ? t("Cores do {0} voltaram ao original", clip.id) : t("Cores do {0} ajustadas", clip.id)) + undoHint());
+    }
+
+    private static boolean sameColor(Project.ColorAdjust a, Project.ColorAdjust b) {
+        if (a == null || b == null) return (a == null || a.isNeutral()) && (b == null || b.isNeutral());
+        return a.exposure == b.exposure && a.contrast == b.contrast && a.saturation == b.saturation
+                && a.temperature == b.temperature && a.transparency == b.transparency;
     }
 
     /** Aplica o formulário ao trecho que estava nele (não ao selecionado agora). */
@@ -1903,7 +1946,10 @@ public final class EditorApp extends Application {
         }
     }
 
-    private void addMedia() {
+    private void addMedia() { addMedia(0); }
+
+    /** Janela de escolher mídia; filter = filtro que já vem escolhido (0 tudo, 1 vídeo, 2 áudio, 3 imagem). */
+    void addMedia(int filter) {
         if (project == null) return;
         FileChooser fc = new FileChooser();
         fc.setTitle(t("Adicionar mídia"));
@@ -1924,7 +1970,7 @@ public final class EditorApp extends Application {
                 new FileChooser.ExtensionFilter(t("Áudio"), audio),
                 new FileChooser.ExtensionFilter(t("Imagem"), image),
                 new FileChooser.ExtensionFilter(t("Todos os arquivos"), "*.*"));
-        fc.setSelectedExtensionFilter(fc.getExtensionFilters().get(0));
+        fc.setSelectedExtensionFilter(fc.getExtensionFilters().get(Math.max(0, Math.min(3, filter))));
         List<File> files = fc.showOpenMultipleDialog(stage);
         if (files == null || files.isEmpty()) return;
         if (!AutoTest.running) PREFS.put("ultimaPastaMidia", files.get(0).getParent());
@@ -2014,7 +2060,8 @@ public final class EditorApp extends Application {
 
     /** Tipo da 1ª faixa do modelo (só para a cor da dica ao arrastar). */
     private static Project.TrackKind modelKind(com.emgn.newzeditor.io.Models.Model m) {
-        return m.project().extraTracks().stream().filter(t -> !t.clips.isEmpty()).map(t -> t.kind).findFirst().orElse(Project.TrackKind.VIDEO);
+        Project p = m.project();
+        return p.extraTracks().stream().flatMap(t -> t.clips.stream()).map(p::kindOf).findFirst().orElse(Project.TrackKind.VIDEO);
     }
 
     private void setupTimelineDrop() {
@@ -2270,8 +2317,6 @@ public final class EditorApp extends Application {
                 try { m.sizeBytes = Files.size(files.get(i)); } catch (IOException ignored) { /* sem tamanho */ }
                 project.media.add(m);
                 Project.Track t = ClipEdit.newTrack(project, Project.TrackKind.AUDIO, null);
-                String title = i + 1 < titles.size() ? titles.get(i + 1) : "";
-                t.label = title.isBlank() ? t("Áudio {0}", i + 2) : title;
                 Project.Clip c = new Project.Clip();
                 c.id = nextId("c", project.allClips().stream().map(x -> x.id).toList());
                 c.mediaId = m.id;
@@ -2457,7 +2502,6 @@ public final class EditorApp extends Application {
             }
             case "mudo" -> edit(t(t.muted ? "tirou o mudo da faixa {0}" : "deixou muda a faixa {0}", name), () -> t.muted = !t.muted);
             case "escondida" -> {
-                if (t.kind != Project.TrackKind.VIDEO) return;
                 edit(t(t.hidden ? "mostrou a faixa {0}" : "escondeu a faixa {0}", name), () -> t.hidden = !t.hidden);
             }
             case "travada" -> edit(t(t.locked ? "destravou a faixa {0}" : "travou a faixa {0}", name), () -> t.locked = !t.locked);
@@ -2485,8 +2529,8 @@ public final class EditorApp extends Application {
         menu.getItems().add(Shortcuts.menuItem(t("Volume 100 %"), "", () -> setTrackVolume(t, 100)));
         menu.getItems().add(new javafx.scene.control.SeparatorMenuItem());
         menu.getItems().add(Shortcuts.menuItem(t("Renomear faixa…"), "", () -> renameTrack(t)));
-        menu.getItems().add(Shortcuts.menuItem(t("Nova faixa de áudio"), "", () -> addTrack(Project.TrackKind.AUDIO)));
-        menu.getItems().add(Shortcuts.menuItem(t("Nova faixa de vídeo (por cima)"), "", () -> addTrack(Project.TrackKind.VIDEO)));
+        menu.getItems().add(Shortcuts.menuItem(t("Nova faixa em cima"), "", () -> addTrack(Project.TrackKind.VIDEO)));
+        menu.getItems().add(Shortcuts.menuItem(t("Nova faixa embaixo"), "", () -> addTrack(Project.TrackKind.AUDIO)));
         if (!t.main) menu.getItems().add(Shortcuts.menuItem(t("Apagar faixa"), "", () -> deleteTrack(t)));
         menu.setOnShown(e -> { if (menu.getScene() != null) theme.apply(menu.getScene().getRoot()); });
         menu.show(stage, sx, sy);
@@ -2511,17 +2555,15 @@ public final class EditorApp extends Application {
         });
     }
 
-    /** Nova faixa vazia; devolve o ID. Áudio: a1, a2…; vídeo por cima: v2, v3… */
+    /** Nova faixa livre vazia (f1, f2…); devolve o ID. AUDIO = embaixo de todas; o resto = em cima de todas. */
     String addTrack(Project.TrackKind kind) {
         if (project == null) return null;
-        String id = nextId(kind == Project.TrackKind.AUDIO ? "a" : "v", project.tracks.stream().map(x -> x.id).toList());
-        edit(t("criou a faixa {0}", id.toUpperCase(java.util.Locale.ROOT)), () -> {
-            Project.Track t = new Project.Track();
-            t.id = id;
-            t.kind = kind;
-            t.label = kind == Project.TrackKind.AUDIO ? t("Música") : t("Vídeo por cima");
-            project.tracks.add(t);
-        });
+        String[] made = new String[1];
+        int n = 1;
+        while (project.track("f" + n) != null) n++;
+        String fid = ("f" + n).toUpperCase(java.util.Locale.ROOT);
+        edit(t("criou a faixa {0}", fid), () -> made[0] = ClipEdit.newTrack(project, kind, null).id);
+        String id = made[0];
         timelineView.selectTrack(id);
         return id;
     }
@@ -2562,11 +2604,11 @@ public final class EditorApp extends Application {
         Project.Track target = null;
         if (exact) {
             Project.Track t = trackId0 == null ? null : project.track(trackId0);
-            if (t != null && t.kind == kind && !t.main && !t.locked && t.clips.stream().allMatch(c -> c.timelineStartMs == null
+            if (t != null && !t.main && !t.locked && t.clips.stream().allMatch(c -> c.timelineStartMs == null
                     || c.timelineStartMs + c.durationMs() <= start || c.timelineStartMs >= start + len)) target = t;
             if (target == null && nearId == null) nearId = trackId0;
         } else for (Project.Track t : project.extraTracks()) {
-            if (t.kind != kind || t.locked) continue;
+            if ((kind == Project.TrackKind.AUDIO) != project.isBelowMain(t) || t.locked) continue; // som embaixo da principal, o resto em cima
             boolean free = t.clips.stream().allMatch(c -> c.timelineStartMs == null
                     || c.timelineStartMs + c.durationMs() <= start || c.timelineStartMs >= start + len);
             if (free) { target = t; break; }
@@ -2580,13 +2622,7 @@ public final class EditorApp extends Application {
             Project.Track nearT = near == null ? null : project.track(near);
             Project.Track t;
             if (!create) t = project.track(targetId);
-            else if (nearT != null && nearT.main) {
-                // logo acima da principal (imagem solta em cima dela)
-                t = ClipEdit.newTrack(project, kind, null);
-                project.tracks.remove(t);
-                project.tracks.add(project.tracks.indexOf(nearT) + 1, t);
-            } else t = ClipEdit.newTrack(project, kind, nearT != null && nearT.kind == kind ? nearT : null);
-            if (create && kind == Project.TrackKind.AUDIO) t.label = t("Música");
+            else t = ClipEdit.newTrack(project, kind, nearT); // faixa livre nova, logo acima de nearT (ou em cima / embaixo de todas)
             made[0] = t.id;
             Project.Clip c = new Project.Clip();
             c.id = cid; c.mediaId = m.id; c.sourceInMs = 0; c.sourceOutMs = len; c.timelineStartMs = start;

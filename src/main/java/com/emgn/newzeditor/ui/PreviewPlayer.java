@@ -113,6 +113,15 @@ public final class PreviewPlayer {
     }
     public List<CutInfo> cuts() { return cuts; }
 
+    /** Ajustar cores (v4) do trecho da principal que está na tela. */
+    /** Reaplica as cores do trecho na tela (depois de mexer no painel Ajustar cores). */
+    public void refreshColor() { applyColor(); }
+
+    private void applyColor() {
+        Project.Clip c = project == null || clipIndex < 0 || clipIndex >= project.clips.size() ? null : project.clips.get(clipIndex);
+        ColorEffect.apply(view, c == null ? null : c.color);
+    }
+
     /** Troca o projeto (ao abrir ou após cada edição), mantendo a posição quando possível. */
     public void setProject(Project project, Path dir) {
         // a faixa principal não mudou (ex.: mexeu num texto ou numa música): só troca a referência,
@@ -122,6 +131,7 @@ public final class PreviewPlayer {
         if (this.project != null && sig.equals(mainSig)) {
             this.project = project;
             this.timeline = new Timeline(project);
+            applyColor(); // as cores do trecho podem ter mudado
             return;
         }
         mainSig = sig;
@@ -232,6 +242,7 @@ public final class PreviewPlayer {
         current = mp;
         view.setMediaPlayer(mp);
         clipIndex = pos.clipIndex();
+        applyColor();
         clipWallStart = 0; // o relógio de referência recomeça quando a busca chegar (ver tick)
         seekTargetSourceMs = pos.sourceMs();
         seekStartedNanos = System.nanoTime();
@@ -348,6 +359,7 @@ public final class PreviewPlayer {
             cutStartedNanos = System.nanoTime();
             if (n.mediaId.equals(clip.mediaId) && n.sourceInMs == clip.sourceOutMs) {
                 clipIndex = next; // continua sem pular
+                applyColor();
                 cutPreloaded = true;
                 clipWallStart = now;
                 clipWallOffset = Math.max(0, cur - n.sourceInMs);
@@ -359,6 +371,7 @@ public final class PreviewPlayer {
                 mp.pause();
                 current = standby;
                 clipIndex = next;
+                applyColor();
                 cutPreloaded = true;
                 clipWallStart = now;
                 clipWallOffset = 0;

@@ -312,7 +312,7 @@ public final class TimelineView extends Pane {
     }
 
     /** Altura que mostraria todas as faixas sem rolar. */
-    public double neededHeight() { return RULER_H + contentHeight() + (fit ? 0 : BAR_H) + 4; }
+    public double neededHeight() { return RULER_H + contentHeight() + (addAudioRect() != null ? ADD_AUDIO_H + GAP + 2 : 0) + (fit ? 0 : BAR_H) + 4; }
 
     public void setOnRowScale(java.util.function.DoubleConsumer c) { onRowScale = c; }
 
@@ -359,21 +359,18 @@ public final class TimelineView extends Pane {
         rows.add(new Row(null, y, capH));
         y += capH + GAP;
         List<Project.Track> tr = project.tracks;
-        // texto por cima de tudo (como no Clipchamp): a faixa de texto de depois fica mais alta
+        // nada acima da principal: linha tracejada "+ Adicionar texto" no lugar (como no Clipchamp)
+        addTextY = tr.indexOf(project.main) < tr.size() - 1 ? -1 : y;
+        if (addTextY >= 0) y += ADD_AUDIO_H + GAP;
+        // faixas livres: a lista é a ordem das camadas (a de depois fica por cima), então na tela vai de trás para frente.
+        // Faixa só de som ou de texto fica mais baixa; vazia abaixo da principal também.
         for (int i = tr.size() - 1; i >= 0; i--) {
-            if (tr.get(i).kind != Project.TrackKind.TEXT) continue;
-            rows.add(new Row(tr.get(i), y, audioH));
-            y += audioH + GAP;
-        }
-        for (int i = tr.size() - 1; i >= 0; i--) {
-            if (tr.get(i).kind != Project.TrackKind.VIDEO) continue;
-            rows.add(new Row(tr.get(i), y, videoH));
-            y += videoH + GAP;
-        }
-        for (Project.Track t : tr) {
-            if (t.kind != Project.TrackKind.AUDIO) continue;
-            rows.add(new Row(t, y, audioH));
-            y += audioH + GAP;
+            Project.Track t = tr.get(i);
+            boolean low = !t.main && (t.clips.isEmpty() ? project.isBelowMain(t)
+                    : t.clips.stream().allMatch(c -> project.kindOf(c) != Project.TrackKind.VIDEO));
+            double hh = low ? audioH : videoH;
+            rows.add(new Row(t, y, hh));
+            y += hh + GAP;
         }
         scrollY = clamp(scrollY, 0, Math.max(0, contentHeight() - rowsViewHeight()));
     }
@@ -447,14 +444,18 @@ public final class TimelineView extends Pane {
         long len = Math.max(1, lenMs);
         long s = snapBoth(ms, ms + len, "");
         snapCache = null;
-        if (t != null && !t.main && t.kind == kind && !t.locked) {
+        if (t != null && !t.main && !t.locked) { // faixas livres: qualquer item em qualquer faixa
             boolean free = t.clips.stream().allMatch(c -> c.timelineStartMs == null
                     || c.timelineStartMs + c.durationMs() <= s || c.timelineStartMs >= s + len);
             if (free) return new Drop(-1, t.id, null, s);
-            return new Drop(-1, null, t.id, s); // ocupado: faixa nova logo acima (vídeo) ou abaixo (áudio)
+            return new Drop(-1, null, t.id, s); // ocupado: faixa nova logo acima dela
         }
-        // imagem na principal: faixa nova logo acima dela
-        if (t != null && t.main) return new Drop(-1, null, kind == Project.TrackKind.VIDEO ? t.id : null, s);
+        // imagem ou texto na principal: faixa nova logo acima dela; som: logo abaixo dela
+        if (t != null && t.main) {
+            if (kind != Project.TrackKind.AUDIO) return new Drop(-1, null, t.id, s);
+            int mi = project.tracks.indexOf(project.main);
+            return new Drop(-1, null, mi > 0 ? project.tracks.get(mi - 1).id : null, s);
+        }
         return new Drop(-1, null, null, s);
     }
 
@@ -478,50 +479,61 @@ public final class TimelineView extends Pane {
     private void drawDropHint(GraphicsContext g, double w, double h) {
         Drop d = drop;
         if (d == null) return;
+        // como no Clipchamp: sem texto; a miniatura que segue o mouse já diz o que é
         Color accent = theme.accentColor();
-        g.setLineWidth(3);
-        g.setStroke(accent);
-        double labelX, labelY;
         if (d.main()) {
+            // linha roxa no corte onde entra, com uma bolinha "+" em cima
             Row mr = rows.stream().filter(r -> r.track() != null && r.track().main).findFirst().orElse(null);
             if (mr == null) return;
             double x = msToX(d.startMs()), top = rowTop(mr);
-            g.strokeLine(x, top - 4, x, top + mr.h() + 4);
-            g.setFill(accent);
-            g.fillPolygon(new double[]{x - 6, x + 6, x}, new double[]{top - 8, top - 8, top}, 3);
-            labelX = x + 8; labelY = top + 4;
-        } else {
-            double x0 = msToX(d.startMs()), x1 = msToX(d.startMs() + Math.max(1, dropLen));
-            x1 = Math.max(x0 + 6, x1);
-            double top, hh;
-            Row on = d.trackId() == null ? null : rows.stream().filter(r -> r.track() != null && r.track().id.equals(d.trackId())).findFirst().orElse(null);
-            if (on != null) { top = rowTop(on) + 2; hh = on.h() - 4; }
-            else {
-                // faixa nova: uma linha onde ela vai aparecer
-                double lineY = newTrackLineY(d);
-                g.strokeLine(HEAD_W, lineY, w, lineY);
-                top = lineY - 11; hh = 22;
-            }
-            g.setFill(Color.color(accent.getRed(), accent.getGreen(), accent.getBlue(), 0.7));
-            g.fillRoundRect(x0, top, x1 - x0, hh, 8, 8);
-            g.setLineWidth(2);
-            g.setStroke(Color.WHITE);
-            g.strokeRoundRect(x0, top, x1 - x0, hh, 8, 8);
-            labelX = x0 + 6; labelY = top + 3;
+            g.setStroke(accent);
+            g.setLineWidth(3);
+            g.strokeLine(x, top - 2, x, top + mr.h() + 2);
+            plusDot(g, x, top - 2, accent);
+            g.setLineWidth(1);
+            return;
         }
+        double x0 = msToX(d.startMs()), x1 = Math.max(x0 + 6, msToX(d.startMs() + Math.max(1, dropLen)));
+        Row on = d.trackId() == null ? null : rows.stream().filter(r -> r.track() != null && r.track().id.equals(d.trackId())).findFirst().orElse(null);
+        if (on != null) {
+            // faixa que já existe: contorno roxo onde o item vai ficar
+            double top = rowTop(on) + 2, hh = on.h() - 4;
+            g.setFill(Color.color(accent.getRed(), accent.getGreen(), accent.getBlue(), 0.28));
+            g.fillRoundRect(x0, top, x1 - x0, hh, 8, 8);
+            g.setStroke(accent);
+            g.setLineWidth(2);
+            g.strokeRoundRect(x0, top, x1 - x0, hh, 8, 8);
+            g.setLineWidth(1);
+            return;
+        }
+        // faixa nova: uma faixa tracejada do tamanho da timeline onde ela vai nascer, com "+" no ponto do mouse
+        double mid = newTrackLineY(d), hh = 26, top = mid - hh / 2;
+        double left = HEAD_W + 4, right = w - RIGHT - 2;
+        g.setFill(Color.color(accent.getRed(), accent.getGreen(), accent.getBlue(), 0.30));
+        g.fillRoundRect(left, top, right - left, hh, 8, 8);
+        g.setStroke(accent);
+        g.setLineWidth(1.5);
+        g.setLineDashes(6, 4);
+        g.strokeRoundRect(left, top, right - left, hh, 8, 8);
+        g.setLineDashes((double[]) null);
+        g.setFill(Color.color(accent.getRed(), accent.getGreen(), accent.getBlue(), 0.55));
+        g.fillRoundRect(Math.max(left, x0), top + 3, Math.max(6, Math.min(right, x1) - Math.max(left, x0)), hh - 6, 6, 6);
+        plusDot(g, Math.max(left + 10, Math.min(right - 10, x0)), mid, accent);
         g.setLineWidth(1);
-        String text = (dropLabel == null ? "" : dropLabel + "  ·  ") + Main.fmt(d.startMs())
-                + (d.main() ? "" : d.trackId() == null ? "  ·  " + t("faixa nova") : "  ·  " + d.trackId().toUpperCase(java.util.Locale.ROOT));
-        g.setFont(Font.font("Segoe UI", FontWeight.BOLD, 12));
-        g.setTextBaseline(VPos.CENTER);
-        g.setTextAlign(TextAlignment.LEFT);
-        double bw = text.length() * 7.0 + 16, bh = 22;
-        double bx = Math.max(HEAD_W + 4, Math.min(w - bw - 4, labelX));
-        double by = Math.max(RULER_H + 2, Math.min(h - bh - 2, labelY - bh - 2));
-        g.setFill(Color.color(0, 0, 0, 0.78));
-        g.fillRoundRect(bx, by, bw, bh, 10, 10);
-        g.setFill(Color.WHITE);
-        g.fillText(text, bx + 8, by + bh / 2);
+    }
+
+    /** Bolinha roxa com "+" (onde a coisa vai entrar). */
+    private static void plusDot(GraphicsContext g, double x, double y, Color accent) {
+        double r = 9;
+        g.setFill(accent);
+        g.fillOval(x - r, y - r, 2 * r, 2 * r);
+        g.setStroke(Color.WHITE);
+        g.setLineWidth(1.5);
+        g.fillOval(x - r, y - r, 2 * r, 2 * r);
+        g.strokeOval(x - r, y - r, 2 * r, 2 * r);
+        g.setLineWidth(2);
+        g.strokeLine(x - 4, y, x + 4, y);
+        g.strokeLine(x, y - 4, x, y + 4);
     }
 
     /** Altura da linha onde aparece a faixa nova do Drop. */
@@ -532,10 +544,64 @@ public final class TimelineView extends Pane {
                     return rowTop(r) - GAP / 2; // a faixa nova entra logo acima dela
         if (dropKind == Project.TrackKind.AUDIO) {
             Row last = rows.isEmpty() ? null : rows.get(rows.size() - 1);
-            return last == null ? RULER_H + 4 : rowTop(last) + last.h() + GAP / 2;
+            return last == null ? RULER_H + 4 : rowTop(last) + last.h() + GAP + 2 + ADD_AUDIO_H / 2; // no lugar do "+ Adicionar áudio"
         }
-        for (Row r : rows) if (r.track() != null && r.track().kind == Project.TrackKind.VIDEO) return rowTop(r) - GAP / 2;
+        for (Row r : rows) if (r.track() != null) return rowTop(r) - GAP / 2; // em cima de todas
         return RULER_H + 4;
+    }
+
+    // ---------------------------------------------------------------- "+ Adicionar áudio" (como no Clipchamp)
+
+    static final double ADD_AUDIO_H = 30;
+    private Runnable onAddAudio = () -> {};
+
+    public void setOnAddAudio(Runnable r) { onAddAudio = r; }
+    private Runnable onAddText = () -> {};
+    public void setOnAddText(Runnable r) { onAddText = r; }
+    /** Onde fica o "+ Adicionar texto" (em relação ao topo das faixas), ou -1 quando já existe faixa de texto. */
+    private double addTextY = -1;
+
+    /** Linha tracejada "+ Adicionar texto" acima dos vídeos: {x, y, largura, altura}, ou null. */
+    double[] addTextRect() {
+        if (project == null || addTextY < 0) return null;
+        double x = HEAD_W + 4;
+        return new double[]{x, RULER_H + addTextY - scrollY, Math.max(40, canvas.getWidth() - RIGHT - 2 - x), ADD_AUDIO_H};
+    }
+
+    /** Faixa tracejada embaixo de tudo enquanto o projeto não tem faixa de áudio: {x, y, largura, altura}, ou null. */
+    double[] addAudioRect() {
+        if (project == null || rows.isEmpty() || project.tracks.indexOf(project.main) > 0) return null; // já tem faixa abaixo da principal
+        Row last = rows.get(rows.size() - 1);
+        double x = HEAD_W + 4;
+        return new double[]{x, rowTop(last) + last.h() + GAP + 2, Math.max(40, canvas.getWidth() - RIGHT - 2 - x), ADD_AUDIO_H};
+    }
+
+    private void drawAddAudio(GraphicsContext g) {
+        double[] r = addAudioRect();
+        if (r == null || r[1] > canvas.getHeight()) return;
+        boolean hot = drop != null && drop.trackId() == null && !drop.main() && dropKind == Project.TrackKind.AUDIO;
+        if (hot) return; // soltando música aqui: a faixa nova (tracejada roxa) aparece no mesmo lugar
+        dashedPlaceholder(g, r, "♫   + " + t("Adicionar áudio"));
+    }
+
+    private void drawAddText(GraphicsContext g) {
+        double[] r = addTextRect();
+        if (r == null || r[1] > canvas.getHeight() || r[1] + r[3] < RULER_H) return;
+        dashedPlaceholder(g, r, "T   + " + t("Adicionar texto"));
+    }
+
+    /** Retângulo tracejado com o convite ("+ Adicionar ..."), como no Clipchamp. */
+    private void dashedPlaceholder(GraphicsContext g, double[] r, String label) {
+        g.setStroke(theme.rulerTick());
+        g.setLineWidth(1);
+        g.setLineDashes(5, 4);
+        g.strokeRoundRect(r[0], r[1], r[2], r[3], 8, 8);
+        g.setLineDashes((double[]) null);
+        g.setFill(theme.ruler());
+        g.setFont(Font.font("Segoe UI", 12));
+        g.setTextBaseline(VPos.CENTER);
+        g.setTextAlign(TextAlignment.LEFT);
+        g.fillText(label, r[0] + 10, r[1] + r[3] / 2);
     }
 
     // ---------------------------------------------------------------- seleção e blocos (M4)
@@ -618,6 +684,16 @@ public final class TimelineView extends Pane {
         }
         long ms = xToMs(x);
         if (y >= RULER_H) {
+            double[] at = addTextRect();
+            if (at != null && e.getButton() == MouseButton.PRIMARY && x >= at[0] && x <= at[0] + at[2] && y >= at[1] && y <= at[1] + at[3]) {
+                onAddText.run();
+                return;
+            }
+            double[] aa = addAudioRect();
+            if (aa != null && e.getButton() == MouseButton.PRIMARY && x >= aa[0] && x <= aa[0] + aa[2] && y >= aa[1] && y <= aa[1] + aa[3]) {
+                onAddAudio.run();
+                return;
+            }
             Row r = rowAt(y);
             String hitClip = r == null || r.track() == null ? null : clipAt(r.track(), Math.max(0, Math.round(xToMsRaw(x))));
             boolean primary = e.getButton() == MouseButton.PRIMARY;
@@ -844,7 +920,7 @@ public final class TimelineView extends Pane {
                     return g.track().main ? ClipEdit.Op.reorder(g.id(), idx) : ClipEdit.Op.toMain(g.id(), to.id, idx);
                 }
                 if (!noSnap) delta = snapBoth(g.start() + delta, g.end() + delta, g.id()) - g.start();
-                return ClipEdit.Op.move(g.id(), Math.max(-g.start(), delta), to == null ? ClipEdit.NEW_TRACK : to.id);
+                return ClipEdit.Op.move(g.id(), Math.max(-g.start(), delta), to == null ? ClipEdit.NEW_TRACK : to == BOTTOM ? ClipEdit.NEW_TRACK_BELOW : to.id);
             }
             case TRIM_IN -> {
                 // na principal o começo fica parado na timeline (o resto encosta): não gruda
@@ -868,17 +944,23 @@ public final class TimelineView extends Pane {
 
     /**
      * Faixa onde o trecho cai, pela altura do mouse (nas linhas de antes do arrasto, para nada pular durante o arrasto).
-     * null = faixa nova: vídeo acima de tudo (na linha das legendas ou mais alto), áudio abaixo de tudo.
+     * null = faixa nova em cima de todas (na linha das legendas ou mais alto); BOTTOM = faixa nova embaixo de todas.
      */
+    /** Marca de "faixa nova embaixo de todas" (targetTrack). */
+    private static final Project.Track BOTTOM = new Project.Track();
+
     private Project.Track targetTrack(Grab g, double y) {
-        Project.TrackKind kind = g.track().kind;
+        Project.TrackKind kind = project.kindOf(project.clip(g.id()) != null ? project.clip(g.id()) : g.track().clips.get(0));
         List<Row> rs = baseRows != null ? baseRows : rows;
         Row hit = null;
         for (Row r : rs) { double t = rowTop(r); if (y >= t && y < t + r.h()) hit = r; }
         Row last = rs.isEmpty() ? null : rs.get(rs.size() - 1);
-        if (hit != null && hit.track() != null) return hit.track().kind == kind ? hit.track() : g.track();
-        if (kind == Project.TrackKind.VIDEO && (y < RULER_H || hit != null)) return null;            // linha das legendas ou acima
-        if (kind == Project.TrackKind.AUDIO && last != null && y >= rowTop(last) + last.h()) return null; // abaixo de tudo
+        if (hit != null && hit.track() != null) {
+            if (!hit.track().main || kind == Project.TrackKind.VIDEO) return hit.track(); // faixas livres
+            return g.track(); // texto e som não entram na principal
+        }
+        if (y < RULER_H || hit != null) return null;                                         // linha das legendas ou acima: faixa nova em cima
+        if (last != null && y >= rowTop(last) + last.h()) return BOTTOM;                   // abaixo de tudo: faixa nova embaixo
         return g.track();
     }
 
@@ -1106,8 +1188,7 @@ public final class TimelineView extends Pane {
 
     /** Botões do cabeçalho, da direita para a esquerda: S, M, cadeado e (vídeo) olho. */
     private List<String> buttons(Project.Track t) {
-        if (t.kind == Project.TrackKind.TEXT) return List.of("travada", "escondida"); // texto não tem som
-        return t.kind == Project.TrackKind.VIDEO ? List.of("solo", "mudo", "travada", "escondida") : List.of("solo", "mudo", "travada");
+        return List.of("solo", "mudo", "travada", "escondida"); // faixas livres: todas têm os mesmos botões
     }
 
     private double buttonX(int i) { return HEAD_W - 10 - (i + 1) * (BTN + 3); }
@@ -1140,6 +1221,8 @@ public final class TimelineView extends Pane {
             else drawTrack(g, r.track(), top, r.h(), w);
         }
 
+        drawAddAudio(g);
+        drawAddText(g);
         drawRuler(g, w);
 
         // mais faixas do que cabem: barrinha à direita (role com a roda do mouse)
@@ -1253,15 +1336,23 @@ public final class TimelineView extends Pane {
         drawHeader(g, t("Legendas"), "T", top, hgt, false);
     }
 
-    private String trackTitle(Project.Track t) {
+    String trackTitle(Project.Track t) {
         if (t.label != null && !t.label.isBlank()) return t.label;
         if (t.main) return t("Vídeo principal");
-        return t.kind == Project.TrackKind.AUDIO ? t("Áudio") : t.kind == Project.TrackKind.TEXT ? t("Texto") : t("Vídeo por cima");
+        // faixas livres não têm tipo nem nome: só o número, de cima para baixo
+        int n = 0;
+        for (int i = project.tracks.size() - 1; i >= 0; i--) {
+            Project.Track o = project.tracks.get(i);
+            if (o.main) continue;
+            n++;
+            if (o == t) break;
+        }
+        return t("Faixa {0}", n);
     }
 
     private void drawTrack(GraphicsContext g, Project.Track t, double top, double hgt, double w) {
         boolean silent = t.muted || (!solo.isEmpty() && !solo.contains(t.id));
-        boolean dim = t.hidden || (t.kind == Project.TrackKind.AUDIO && silent);
+        boolean dim = t.hidden || (project.isAudioOnly(t) && silent);
         g.setFill(laneBg());
         g.fillRect(HEAD_W, top, w - HEAD_W, hgt);
         if (dim) g.setGlobalAlpha(0.45);
@@ -1279,7 +1370,7 @@ public final class TimelineView extends Pane {
         }
 
         // cabeçalho por último: cobre o que passou da borda esquerda
-        drawHeader(g, trackTitle(t), t.id.toUpperCase(java.util.Locale.ROOT), top, hgt, t.id.equals(selectedTrack));
+        drawHeader(g, trackTitle(t), "", top, hgt, t.id.equals(selectedTrack));
         // botões do cabeçalho
         List<String> b = buttons(t);
         for (int i = 0; i < b.size(); i++) {
@@ -1307,8 +1398,9 @@ public final class TimelineView extends Pane {
         double k = theme.dark() ? 0.34 : 0.24;
         Project.Media m = project.media(c.mediaId);
         if (m != null && MediaPaths.isImage(m.path)) return base.interpolate(Color.web("#d4a24c"), k);
-        if (t.kind == Project.TrackKind.AUDIO) return base.interpolate(Color.web("#5fa874"), k - (i % 2) * 0.06);
-        if (t.kind == Project.TrackKind.TEXT) return base.interpolate(Color.web("#c77dba"), k - (i % 2) * 0.06);
+        Project.TrackKind kind = project.kindOf(c); // a cor vem do item (as faixas não têm tipo)
+        if (kind == Project.TrackKind.AUDIO) return base.interpolate(Color.web("#5fa874"), k - (i % 2) * 0.06);
+        if (kind == Project.TrackKind.TEXT) return base.interpolate(Color.web("#c77dba"), k - (i % 2) * 0.06);
         if (!t.main) return base.interpolate(theme.overlayTint(), k - (i % 2) * 0.06);
         return theme.clipFill(i);
     }
@@ -1328,7 +1420,8 @@ public final class TimelineView extends Pane {
         boolean image = m != null && MediaPaths.isImage(m.path);
         // miniaturas (vídeo e imagem) na parte de cima
         double thumbH = 0;
-        if (t.kind == Project.TrackKind.VIDEO && file != null && cache != null && hgt >= 40) {
+        Project.TrackKind kind = project.kindOf(c);
+        if (kind == Project.TrackKind.VIDEO && file != null && cache != null && hgt >= 40) {
             thumbH = hgt - 18;
             drawThumbs(g, c, file, image, x0 + 1, x1 - 1, top, thumbH);
         }
@@ -1336,7 +1429,7 @@ public final class TimelineView extends Pane {
         if (file != null && cache != null && !image) {
             byte[] wave = cache.wave(projectDir.resolve(".newz-cache"), file);
             if (wave != null && wave.length > 0) {
-                double wy = t.kind == Project.TrackKind.AUDIO ? top + 16 : top + thumbH;
+                double wy = thumbH > 0 ? top + thumbH : top + 16;
                 double wh = top + hgt - wy;
                 drawWave(g, c, wave, x0 + 1, x1 - 1, wy, wh);
             }
@@ -1350,7 +1443,7 @@ public final class TimelineView extends Pane {
         if (thumbH > 0) g.fillRect(x0 + 1, top, Math.min(cw, name.length() * 6.6 + 10), 16);
         g.setFill(thumbH > 0 ? Color.WHITE : theme.clipText());
         fitText(g, name, x0 + 6, top + 2, cw - 10, 11);
-        if (t.kind == Project.TrackKind.VIDEO) {
+        if (kind == Project.TrackKind.VIDEO && thumbH > 0) {
             g.setFill(theme.clipSubtext());
             fitText(g, t("orig. {0} → {1}", Main.fmt(c.sourceInMs), Main.fmt(c.sourceOutMs)), x0 + 6, top + hgt - 15, cw - 10, 11);
         }

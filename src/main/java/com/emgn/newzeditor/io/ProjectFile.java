@@ -41,6 +41,11 @@ public final class ProjectFile {
     private static final Set<String> CLIP_KEYS_V1 = Set.of("id", "mediaId", "sourceInMs", "sourceOutMs", "label");
     private static final Set<String> CLIP_KEYS_V2 = Set.of("id", "mediaId", "sourceInMs", "sourceOutMs", "timelineStartMs", "volume", "label");
     private static final Set<String> CLIP_KEYS_V3 = Set.of("id", "mediaId", "sourceInMs", "sourceOutMs", "timelineStartMs", "volume", "label", "groupId");
+    private static final Set<String> CLIP_KEYS_V4 = Set.of("id", "mediaId", "sourceInMs", "sourceOutMs", "timelineStartMs", "volume", "label", "groupId", "color");
+    private static final Set<String> COLOR_KEYS = Set.of("exposure", "contrast", "saturation", "temperature", "transparency");
+    /** Nomes que o editor punha sozinho nas faixas (até a v3); na v4 as faixas não têm tipo nem nome automático. */
+    private static final Set<String> AUTO_TRACK_LABELS = Set.of("Vídeo por cima", "Texto", "Áudio", "Música",
+            "Overlay video", "Text", "Audio", "Music", "Video superpuesto");
     /** Trecho da faixa de texto (v3): sem mídia; tem durationMs e o texto. */
     private static final Set<String> TEXT_CLIP_KEYS = Set.of("id", "timelineStartMs", "durationMs", "text", "animIn", "animOut", "groupId", "label");
     private static final Set<String> TEXT_KEYS = Set.of("content", "font", "sizePct", "color", "bold", "italic", "x", "y", "align", "outlineColor", "background");
@@ -96,6 +101,7 @@ public final class ProjectFile {
         }
         boolean v1 = version != null && version == 1;
         boolean v3 = version != null && version >= 3;
+        boolean v4 = version != null && version >= 4;
         f.unknown(root, v1 ? ROOT_KEYS_V1 : v3 ? ROOT_KEYS_V3 : ROOT_KEYS_V2, "raiz");
         if (unit != null && !Project.TIME_UNIT.equals(unit))
             problems.add(Problem.error(Kind.STRUCTURE, "raiz", "timeUnit deve ser \"ms\" (milissegundos inteiros)"));
@@ -122,7 +128,7 @@ public final class ProjectFile {
         }
 
         if (v1) {
-            readClips(f, f.array(root, "clips"), "clips", CLIP_KEYS_V1, p.clips, false);
+            readClips(f, f.array(root, "clips"), "clips", CLIP_KEYS_V1, p.clips, ClipMode.MEDIA);
         } else {
             JsonElement outEl = root.get("output");
             if (outEl != null && !outEl.isJsonNull()) {
@@ -163,18 +169,28 @@ public final class ProjectFile {
                 String kind = f.str(o, "kind", w, true);
                 t.kind = kind == null ? Project.TrackKind.VIDEO : Project.TrackKind.of(kind);
                 if (kind != null && t.kind == null) {
-                    problems.add(Problem.error(Kind.STRUCTURE, w, "kind \"" + kind + "\" não existe (use \"video\", \"audio\" ou \"text\")"));
+                    problems.add(Problem.error(Kind.STRUCTURE, w, "kind \"" + kind + "\" não existe (use \"video\" na principal e \"any\" nas outras)"));
                     t.kind = Project.TrackKind.VIDEO;
                 }
                 if (t.kind == Project.TrackKind.TEXT && !v3)
                     problems.add(Problem.error(Kind.STRUCTURE, w, "faixa de texto precisa de \"formatVersion\": 3"));
+                if (v4 && main && t.kind != Project.TrackKind.VIDEO)
+                    problems.add(Problem.error(Kind.STRUCTURE, w, "a faixa principal é \"kind\": \"video\""));
+                if (v4 && !main && t.kind != Project.TrackKind.ANY)
+                    problems.add(Problem.error(Kind.STRUCTURE, w, "na versão 4 as faixas extras são livres: use \"kind\": \"any\""));
+                if (!v4 && t.kind == Project.TrackKind.ANY)
+                    problems.add(Problem.error(Kind.STRUCTURE, w, "faixa \"any\" precisa de \"formatVersion\": 4"));
                 t.label = f.str(o, "label", w, false);
                 t.muted = Boolean.TRUE.equals(f.bool(o, "muted", w));
                 t.hidden = Boolean.TRUE.equals(f.bool(o, "hidden", w));
                 t.locked = Boolean.TRUE.equals(f.bool(o, "locked", w));
                 t.volume = f.number(o, "volume", w, false);
-                boolean textTrack = t.kind == Project.TrackKind.TEXT;
-                readClips(f, f.array(o, "clips", w), w + ".clips", textTrack ? TEXT_CLIP_KEYS : v3 ? CLIP_KEYS_V3 : CLIP_KEYS_V2, t.clips, textTrack);
+                if (v4) readClips(f, f.array(o, "clips", w), w + ".clips", CLIP_KEYS_V4, t.clips, main ? ClipMode.MEDIA : ClipMode.MIXED);
+                else {
+                    boolean textTrack = t.kind == Project.TrackKind.TEXT;
+                    readClips(f, f.array(o, "clips", w), w + ".clips", textTrack ? TEXT_CLIP_KEYS : v3 ? CLIP_KEYS_V3 : CLIP_KEYS_V2, t.clips,
+                            textTrack ? ClipMode.TEXT : ClipMode.MEDIA);
+                }
                 p.tracks.add(t);
             }
             if (!hasMain) {
@@ -182,6 +198,7 @@ public final class ProjectFile {
                     problems.add(Problem.error(Kind.STRUCTURE, "tracks", "falta a faixa principal: uma faixa de vídeo com \"main\": true"));
                 p.tracks.add(0, p.main);
             }
+            if (!v4) upgradeTracks(p);
         }
 
         if (v3 && root.has("groups")) {
@@ -221,7 +238,29 @@ public final class ProjectFile {
         return p;
     }
 
-    private static void readClips(Fields f, JsonArray clips, String prefix, Set<String> keys, List<Project.Clip> into, boolean textTrack) {
+    private enum ClipMode { MEDIA, TEXT, MIXED }
+
+    /**
+     * Até a v3 as faixas tinham tipo (vídeo, áudio, texto). Na memória o editor usa sempre faixas livres (v4):
+     * áudios vão para baixo da principal, vídeos e textos para cima (textos por cima dos vídeos), sem os nomes automáticos.
+     */
+    static void upgradeTracks(Project p) {
+        List<Project.Track> audio = new ArrayList<>(), video = new ArrayList<>(), text = new ArrayList<>();
+        for (Project.Track t : p.tracks) {
+            if (t.main) continue;
+            (t.kind == Project.TrackKind.AUDIO ? audio : t.kind == Project.TrackKind.TEXT ? text : video).add(t);
+            t.kind = Project.TrackKind.ANY;
+            if (t.label != null && AUTO_TRACK_LABELS.contains(t.label.trim())) t.label = null;
+        }
+        java.util.Collections.reverse(audio); // na tela a lista aparece de trás para frente
+        p.tracks.clear();
+        p.tracks.addAll(audio);
+        p.tracks.add(p.main);
+        p.tracks.addAll(video);
+        p.tracks.addAll(text);
+    }
+
+    private static void readClips(Fields f, JsonArray clips, String prefix, Set<String> keys, List<Project.Clip> into, ClipMode mode) {
         for (int i = 0; clips != null && i < clips.size(); i++) {
             String w = prefix + "[" + i + "]";
             JsonObject o = f.object(clips.get(i), w);
@@ -229,9 +268,11 @@ public final class ProjectFile {
             Project.Clip c = new Project.Clip();
             c.id = f.str(o, "id", w, true);
             w = label(w, c.id);
+            boolean textClip = mode == ClipMode.TEXT || (mode == ClipMode.MIXED && o.has("text"));
+            if (mode == ClipMode.MIXED) keys = textClip ? TEXT_CLIP_KEYS : CLIP_KEYS_V4; // faixa livre: cada item diz o que é
             f.unknown(o, keys, w);
             if (keys.contains("groupId")) c.groupId = f.str(o, "groupId", w, false);
-            if (textTrack) {
+            if (textClip) {
                 // trecho de texto: sem mídia; no modelo, sourceInMs = 0 e sourceOutMs = durationMs
                 c.timelineStartMs = f.integer(o, "timelineStartMs", w, false);
                 Long dur = f.integer(o, "durationMs", w, true);
@@ -255,6 +296,7 @@ public final class ProjectFile {
                 c.timelineStartMs = f.integer(o, "timelineStartMs", w, false);
                 c.volume = f.number(o, "volume", w, false);
             }
+            if (keys.contains("color")) c.color = readColor(f, o, w);
             c.label = f.str(o, "label", w, false);
             if (c.id != null && c.mediaId != null && in != null && out != null) {
                 c.sourceInMs = in;
@@ -262,6 +304,33 @@ public final class ProjectFile {
                 into.add(c);
             }
         }
+    }
+
+    private static Project.ColorAdjust readColor(Fields f, JsonObject clip, String w) {
+        JsonElement e = clip.get("color");
+        if (e == null || e.isJsonNull()) return null;
+        String cw = w + ".color";
+        JsonObject o = f.object(e, cw);
+        if (o == null) return null;
+        f.unknown(o, COLOR_KEYS, cw);
+        Project.ColorAdjust c = new Project.ColorAdjust();
+        Double v;
+        if ((v = f.number(o, "exposure", cw, false)) != null) c.exposure = v;
+        if ((v = f.number(o, "contrast", cw, false)) != null) c.contrast = v;
+        if ((v = f.number(o, "saturation", cw, false)) != null) c.saturation = v;
+        if ((v = f.number(o, "temperature", cw, false)) != null) c.temperature = v;
+        if ((v = f.number(o, "transparency", cw, false)) != null) c.transparency = v;
+        return c;
+    }
+
+    private static JsonObject writeColor(Project.ColorAdjust c) {
+        JsonObject o = new JsonObject();
+        if (c.exposure != 0) o.addProperty("exposure", c.exposure);
+        if (c.contrast != 0) o.addProperty("contrast", c.contrast);
+        if (c.saturation != 0) o.addProperty("saturation", c.saturation);
+        if (c.temperature != 0) o.addProperty("temperature", c.temperature);
+        if (c.transparency != 0) o.addProperty("transparency", c.transparency);
+        return o;
     }
 
     private static Project.Text readText(Fields f, JsonObject o, String w) {
@@ -438,6 +507,7 @@ public final class ProjectFile {
                 co.addProperty("sourceOutMs", c.sourceOutMs);
                 if (c.volume != null) co.addProperty("volume", c.volume);
                 if (c.label != null) co.addProperty("label", c.label);
+                if (c.color != null && !c.color.isNeutral()) co.add("color", writeColor(c.color));
                 if (c.groupId != null) co.addProperty("groupId", c.groupId);
                 clips.add(co);
             }

@@ -38,9 +38,8 @@ public final class LinkedAudio {
             Project.Clip v = p.clips.get(i);
             long vs = tl.clipStartMs(i);
             for (Project.Track t : p.extraTracks()) {
-                if (t.kind != Project.TrackKind.AUDIO) continue;
                 for (Project.Clip a : t.clips) {
-                    if (a.timelineStartMs == null || taken.contains(a.id) || !belongs(p, a, v)) continue;
+                    if (p.kindOf(a) != Project.TrackKind.AUDIO || a.timelineStartMs == null || taken.contains(a.id) || !belongs(p, a, v)) continue;
                     boolean aligned = a.timelineStartMs - vs == a.sourceInMs - v.sourceInMs;
                     boolean overlaps = a.sourceInMs < v.sourceOutMs && a.sourceOutMs > v.sourceInMs;
                     if (aligned && overlaps) { out.add(new Link(a.id, v.id)); taken.add(a.id); }
@@ -105,22 +104,22 @@ public final class LinkedAudio {
                 }
             }
         }
-        // ficou em cima de outro trecho da mesma faixa? vai para uma faixa de áudio livre (ou nova)
+        // ficou em cima de outro trecho da mesma faixa? vai para uma faixa livre do mesmo lado (ou nova)
         for (Project.Clip a : moved) {
             Project.Track t = p.trackOf(a);
             if (t == null || !overlapsOther(t, a)) continue;
             t.clips.remove(a);
             Project.Track free = null;
             for (Project.Track o : p.extraTracks())
-                if (o != t && o.kind == Project.TrackKind.AUDIO && !o.locked && !overlapsOther(o, a)) { free = o; break; }
+                if (o != t && p.isBelowMain(o) == p.isBelowMain(t) && !o.locked && !overlapsOther(o, a)) { free = o; break; }
             if (free == null) {
-                free = ClipEdit.newTrack(p, Project.TrackKind.AUDIO, null);
+                free = ClipEdit.newTrack(p, t, null);
                 free.label = t.label;
             }
             free.clips.add(a);
         }
         for (Project.Track t : p.extraTracks())
-            if (t.kind == Project.TrackKind.AUDIO) t.clips.sort(Comparator.comparingLong(c -> c.timelineStartMs == null ? 0 : c.timelineStartMs));
+            t.clips.sort(Comparator.comparingLong(c -> c.timelineStartMs == null ? 0 : c.timelineStartMs));
         return changed;
     }
 

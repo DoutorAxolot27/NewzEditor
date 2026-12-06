@@ -1,6 +1,7 @@
 package com.emgn.newzeditor.io;
 
 import com.emgn.newzeditor.model.Problem;
+import com.emgn.newzeditor.model.ColorMath;
 import com.emgn.newzeditor.model.Project;
 import com.emgn.newzeditor.model.Timeline;
 
@@ -30,8 +31,11 @@ import java.util.stream.Stream;
 public final class Exporter {
 
     /** Configuração da saída. Tamanho e fps vêm da 1ª mídia com vídeo quando ficam em 0. */
-    public record Settings(int width, int height, double fps, int crf, String preset) {
-        public static Settings auto() { return new Settings(0, 0, 0, 20, "medium"); }
+    /** maxHeight: altura máxima do vídeo (0 = a do original); audioOnly: só o som, em .m4a. */
+    public record Settings(int width, int height, double fps, int crf, String preset, int maxHeight, boolean audioOnly) {
+        public static Settings auto() { return new Settings(0, 0, 0, 20, "medium", 0, false); }
+        /** Mesma coisa com outra qualidade (como no Clipchamp: 1080p, 720p, 480p ou só o áudio). */
+        public Settings quality(int maxH, boolean audio) { return new Settings(width, height, fps, crf, preset, maxH, audio); }
     }
 
     public static final class ExportException extends IOException {
@@ -108,13 +112,16 @@ public final class Exporter {
             }
         }
         if (w <= 0 || h <= 0) { w = 1920; h = 1080; }
+        // qualidade escolhida: diminui mantendo a proporção (só áudio: vídeo pequeno, que é jogado fora)
+        int maxH = settings.audioOnly() ? 144 : settings.maxHeight();
+        if (maxH > 0 && h > maxH) { w = (int) Math.round((double) w * maxH / h); h = maxH; w -= w % 2; }
         w -= w % 2;
         h -= h % 2;
         if (fps <= 0 || fps > 120) fps = 30;
 
         Files.createDirectories(output.getParent());
         Path work = Files.createTempDirectory("newz-export-");
-        Path partial = output.resolveSibling(output.getFileName() + ".parcial.mp4");
+        Path partial = output.resolveSibling(output.getFileName() + (settings.audioOnly() ? ".parcial.m4a" : ".parcial.mp4"));
         try {
             List<String> cmd = buildCommand(infos, w, h, fps, work, partial);
             run(cmd, work, new Timeline(project).mainTotalMs(), progress);
@@ -139,6 +146,32 @@ public final class Exporter {
     static double extraVolume(Project.Track t, Project.Clip c) {
         if (t.muted) return 0;
         return Math.max(0, (t.volume == null ? 1 : t.volume) * (c.volume == null ? 1 : c.volume));
+    }
+
+    /**
+     * Ajustar cores (v4) em filtros do ffmpeg, com as mesmas contas da prévia ({@link ColorMath}): saturação, exposição e
+     * contraste, temperatura e transparência (com alfa: some aos poucos; sem alfa, na principal: escurece até o preto).
+     */
+    static String colorFilters(Project.ColorAdjust c, boolean alpha) {
+        if (c == null || c.isNeutral()) return "";
+        StringBuilder f = new StringBuilder();
+        double s = ColorMath.saturation(c);
+        if (Math.abs(s - 1) > 1e-4) f.append(",hue=s=").append(fmt(s));
+        f.append(alpha ? ",format=rgba" : ",format=rgb24");
+        double b = ColorMath.brightness(c), k = ColorMath.contrast(c);
+        if (Math.abs(b) > 1e-4 || Math.abs(k - 1) > 1e-4) {
+            String v = b >= 0 ? "(val+(255-val)*" + fmt(b) + ")" : "(val*" + fmt(1 + b) + ")";
+            String e = "clip((" + v + "-127.5)*" + fmt(k) + "+127.5\\,0\\,255)";
+            f.append(",lutrgb=r=").append(e).append(":g=").append(e).append(":b=").append(e);
+        }
+        double[] m = ColorMath.temperature(c);
+        double a = ColorMath.opacity(c);
+        double mul = alpha ? 1 : a;
+        if (Math.abs(m[0] * mul - 1) > 1e-4 || Math.abs(m[1] * mul - 1) > 1e-4 || Math.abs(m[2] * mul - 1) > 1e-4 || (alpha && a < 1)) {
+            f.append(",colorchannelmixer=rr=").append(fmt(m[0] * mul)).append(":gg=").append(fmt(m[1] * mul)).append(":bb=").append(fmt(m[2] * mul));
+            if (alpha) f.append(":aa=").append(fmt(a));
+        }
+        return f.toString();
     }
 
     /** Monta o comando do ffmpeg. Público para os testes e para conferência. */
@@ -173,7 +206,7 @@ public final class Exporter {
             }
             graph.append(v).append("scale=").append(w).append(':').append(h)
                  .append(":force_original_aspect_ratio=decrease,pad=").append(w).append(':').append(h)
-                 .append(":(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps=").append(fpsStr)
+                 .append(":(ow-iw)/2:(oh-ih)/2:black,setsar=1").append(colorFilters(c.color, false)).append(",fps=").append(fpsStr)
                  .append(",format=yuv420p,trim=duration=").append(dur).append(",setpts=PTS-STARTPTS[v").append(i).append("];");
             graph.append(a).append("aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=duration=")
                  .append(dur).append(",asetpts=PTS-STARTPTS");
@@ -196,7 +229,6 @@ public final class Exporter {
 
         // faixas extras de vídeo/imagem (na ordem: a de depois fica por cima) e o som de todas as faixas extras
         for (Project.Track t : project.extraTracks()) {
-            if (t.kind == Project.TrackKind.TEXT) continue;
             for (Project.Clip c : t.clips) {
                 if (c.timelineStartMs == null || c.isText()) continue;
                 long s = c.timelineStartMs;
@@ -206,7 +238,8 @@ public final class Exporter {
                 MediaInfo info = infos.get(c.mediaId);
                 if (m == null || info == null) continue;
                 boolean image = MediaPaths.isImage(m.path);
-                boolean video = t.kind == Project.TrackKind.VIDEO && !t.hidden && (image || info.hasVideo());
+                // faixas livres: cada item diz o que é; faixa abaixo da principal fica atrás dela (só o som aparece)
+                boolean video = !project.isBelowMain(t) && !t.hidden && project.kindOf(c) == Project.TrackKind.VIDEO && (image || info.hasVideo());
                 double vol = extraVolume(t, c);
                 boolean audio = !image && info.hasAudio() && vol > 0.0005;
                 if (!video && !audio) continue;
@@ -220,7 +253,7 @@ public final class Exporter {
                     // igual à prévia: cabe inteiro no quadro, no meio, sem esticar
                     graph.append(";[").append(src).append(":v:0]scale=").append(w).append(':').append(h)
                          .append(":force_original_aspect_ratio=decrease,fps=").append(fpsStr)
-                         .append(",format=").append(image ? "rgba" : "yuva420p")
+                         .append(",format=").append(image ? "rgba" : "yuva420p").append(colorFilters(c.color, true))
                          .append(",trim=duration=").append(secs(d))
                          .append(",setpts=PTS-STARTPTS+").append(secs(s)).append("/TB").append(layer);
                     graph.append(';').append(last).append(layer)
@@ -242,7 +275,7 @@ public final class Exporter {
 
         // textos animados: quadros desenhados pela mesma conta da prévia, por cima dos vídeos e abaixo das legendas
         for (Project.Track t : project.extraTracks()) {
-            if (t.kind != Project.TrackKind.TEXT || t.hidden) continue;
+            if (t.hidden || project.isBelowMain(t)) continue;
             for (Project.Clip c : t.clips) {
                 if (c.timelineStartMs == null || !c.isText()) continue;
                 long s = c.timelineStartMs;
@@ -292,6 +325,13 @@ public final class Exporter {
                  .append(":enable='gte(t,").append(s).append(")*lt(t,").append(e).append(")'")
                  .append(next);
             last = next;
+        }
+        if (settings.audioOnly()) { // só o som: o vídeo da montagem vai para um "ralo" (nullsink)
+            graph.append(';').append(last).append("nullsink");
+            cmd.addAll(List.of("-filter_complex", graph.toString(), "-map", audioOut,
+                    "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+                    "-movflags", "+faststart", "-t", secs(tl.mainTotalMs()), out.toAbsolutePath().toString()));
+            return cmd;
         }
         cmd.addAll(List.of("-filter_complex", graph.toString(), "-map", last, "-map", audioOut,
                 "-c:v", "libx264", "-preset", settings.preset(), "-crf", String.valueOf(settings.crf()),

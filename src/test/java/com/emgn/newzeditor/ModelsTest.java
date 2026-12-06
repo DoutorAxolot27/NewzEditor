@@ -31,7 +31,7 @@ class ModelsTest {
 
     private static void valid(Project p) throws Exception {
         String json = ProjectFile.toJson(p);
-        assertTrue(FormatV2Test.schema("newzeditor-projeto.v3.schema.json").validate(new ObjectMapper().readTree(json)).isEmpty(), json);
+        assertTrue(FormatV2Test.schema("newzeditor-projeto.v4.schema.json").validate(new ObjectMapper().readTree(json)).isEmpty(), json);
         List<Problem> pr = new ArrayList<>();
         ProjectFile.parse(json, pr);
         assertTrue(pr.stream().noneMatch(Problem::isError), pr.toString());
@@ -63,7 +63,7 @@ class ModelsTest {
         Map<String, String> paths = Models.copyMedia(m, dst);
         assertEquals("midia/clipe-teste.mp4", paths.get("m1"), "mídia igual já estava lá: reaproveita");
         List<String> ids = Models.insert(q, m, paths, 2000);
-        assertEquals(List.of("x1", "c3"), ids);
+        assertEquals(List.of("c3", "x1"), ids); // na ordem das faixas: a música (atrás da principal) vem antes
         assertEquals(2000, q.clip("x1").timelineStartMs);
         assertEquals("tx1", q.trackOf(q.clip("x1")).id);
         assertEquals("m1", q.clip("c3").mediaId);

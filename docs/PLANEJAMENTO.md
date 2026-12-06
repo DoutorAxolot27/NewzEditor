@@ -12,7 +12,7 @@
 | `LEIA-ME.md` | Como abrir o editor e onde está cada coisa |
 | `CLAUDE.md` | Regras para o Claude editar vídeos e mexer no código |
 | `docs/PLANEJAMENTO.md` | Este arquivo: entregas e status |
-| `docs/FORMATO.md` | Formato de projeto (v1) |
+| `docs/FORMATO.md` | Formato de projeto (v4) |
 | `formato/` | Esquema JSON e prompt para as IAs |
 | `exemplos/corte-simples/` | Projeto de exemplo + clipe de teste de 12 s |
 | `projetos/` | Projetos de vídeo reais |
@@ -138,12 +138,14 @@ Também entrou (além do Clipchamp): **pastas vinculadas** para todos os projeto
 | **C1** | Painel da direita por trecho | Ícones à direita: Áudio, Fade, Filtros, Efeitos, Ajustar cores, Velocidade; o painel mostra só o escolhido | não (só a tela) |
 | **C2** | Fade in / fade out do trecho | Dois controles deslizantes em segundos | sim (`fadeInMs`, `fadeOutMs`) |
 | **C3** | Velocidade | 0,1× a 16×, com marcas 1×, 2×, 4× | sim (`speed`) |
-| **C4** | Ajustar cores | Exposição, contraste, saturação, temperatura, transparência | sim (`color`) |
+| **C4** ✅ | Ajustar cores (pronto em 06/12/2026) | Ícone **Cores**: exposição, contraste, saturação, temperatura, transparência e Redefinir; a prévia usa a mesma conta do MP4 (`ColorMath`) | v4 (`color`) |
+| **C12** ✅ | Faixas livres (pronto em 06/12/2026) | Faixas sem tipo nem nome ("Faixa 1", "Faixa 2"…): vídeo, imagem, som e texto em qualquer faixa extra; faixa embaixo da principal só toca o som. "+ Faixa": nova em cima ou embaixo. Projetos v1 a v3 abrem já arrumados | v4 (`"kind": "any"`) |
 | **C5** | Filtros prontos | Lista com miniatura de cada filtro aplicada ao trecho | sim (`filter`) |
 | **C6** | Transições entre trechos | Arrastar uma transição entre dois trechos (fade cruzado, escurecer, apagamento) | sim (`transition`) |
 | **C7** | Texto com estilos | Textos prontos (título, caixa, contorno) como trechos de texto numa faixa | sim (faixa de texto) |
 | **C8** | Tamanho do vídeo | 16:9, 9:16, 1:1, 4:5; cortar e girar o trecho na prévia | sim (`output`, `crop`, `rotate`) |
-| **C9** | Linhas "+ Adicionar texto" e "+ Adicionar áudio" na timeline | Linhas vazias que abrem a biblioteca | não |
+| **C9** ✅ | Linhas "+ Adicionar texto" e "+ Adicionar áudio" na timeline (pronto em 06/12/2026) | Linhas tracejadas: a de texto (acima dos vídeos) cria um texto no cursor; a de áudio (embaixo) abre a janela no filtro Áudio | não |
+| **C11** ✅ | Exportar com qualidade (pronto em 06/12/2026) | Janela "Exportar vídeo": Original, 1080p, 720p, 480p ou Somente áudio (.m4a); a escolha fica guardada | não |
 | **C10** | Desanexar áudio | Botão no painel Áudio (já temos "separar áudios" ao importar) | não |
 
 Fora por agora: biblioteca de conteúdo e modelos (precisam de um acervo de mídias), aumentar resolução com IA e legendas automáticas (precisam de um serviço).

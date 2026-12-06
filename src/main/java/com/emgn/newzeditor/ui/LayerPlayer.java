@@ -123,7 +123,7 @@ final class LayerPlayer {
         List<Node> boxes = new ArrayList<>();
         Set<String> videoTracks = new HashSet<>();
         for (Project.Track t : p.extraTracks()) {
-            if (t.kind != Project.TrackKind.VIDEO) continue;
+            if (p.isBelowMain(t)) continue; // abaixo da principal fica atrás dela: não aparece
             videoTracks.add(t.id);
             boxes.add(layers.computeIfAbsent(t.id, id -> new Layer()).box);
         }
@@ -158,7 +158,7 @@ final class LayerPlayer {
             Layer layer = layers.get(t.id);
             Project.Clip active = null;
             for (Project.Clip c : t.clips) {
-                if (c.timelineStartMs == null) continue;
+                if (c.timelineStartMs == null || c.isText()) continue; // texto: quem desenha é o TextLayer
                 long s = c.timelineStartMs, e = s + c.durationMs();
                 ClipPlayer cp = players.get(c.id);
                 if (ms >= s && ms < e) {
@@ -187,19 +187,21 @@ final class LayerPlayer {
     }
 
     private void showLayer(Project.Track t, Layer layer, Project.Clip active) {
-        if (active == null || t.hidden) { layer.box.setVisible(false); return; }
+        if (active == null || t.hidden || project.kindOf(active) != Project.TrackKind.VIDEO) { layer.box.setVisible(false); return; }
         Path f = file(active);
         if (f != null && isImage(active)) {
             Image img = images.computeIfAbsent(f, p -> new Image(p.toUri().toString(), true));
             layer.image.setImage(img);
             layer.image.setVisible(true);
             layer.view.setVisible(false);
+            ColorEffect.apply(layer.image, active.color);
         } else {
             ClipPlayer cp = players.get(active.id);
             if (cp == null || cp.mp == null) { layer.box.setVisible(false); return; }
             if (layer.view.getMediaPlayer() != cp.mp) layer.view.setMediaPlayer(cp.mp);
             layer.view.setVisible(true);
             layer.image.setVisible(false);
+            ColorEffect.apply(layer.view, active.color);
         }
         layer.box.setVisible(true);
     }
@@ -322,7 +324,7 @@ final class LayerPlayer {
         if (copies == null || cp.original == null || !cp.original.equals(cp.file)) return;
         if (com.emgn.newzeditor.io.PreviewCopies.isAudio(cp.original)) return;
         Project.Track t = project.trackOf(c);
-        if (t == null || t.kind != Project.TrackKind.VIDEO) return;
+        if (t == null || project.isBelowMain(t) || project.kindOf(c) != Project.TrackKind.VIDEO) return;
         boolean hasVideo = mp.getMedia().getTracks().stream().anyMatch(x -> x instanceof javafx.scene.media.VideoTrack)
                 && mp.getMedia().getWidth() > 0;
         if (!hasVideo) copies.request(cp.original);
