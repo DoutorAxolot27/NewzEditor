@@ -70,8 +70,8 @@ class FormatV2Test {
         assertTrue(ProjectFile.save(p, file, MediaProbe.ffprobe()).isEmpty());
         Path bak = ProjectFile.backupPath(file, 1);
         assertEquals(original, Files.readString(bak), "o v1 original fica guardado");
-        assertEquals(2, ProjectFile.versionOf(Files.readString(file)));
-        assertTrue(schema("newzeditor-projeto.v2.schema.json").validate(new ObjectMapper().readTree(file.toFile())).isEmpty());
+        assertEquals(Project.FORMAT_VERSION, ProjectFile.versionOf(Files.readString(file)));
+        assertTrue(schema("newzeditor-projeto.v3.schema.json").validate(new ObjectMapper().readTree(file.toFile())).isEmpty());
 
         // salvar de novo não troca o .bak
         p.title = "outro";
@@ -92,7 +92,7 @@ class FormatV2Test {
         assertTrue(schema("newzeditor-projeto.v2.schema.json").validate(new ObjectMapper().readTree(json)).isEmpty());
         List<Problem> pr = problems(json);
         assertTrue(pr.stream().noneMatch(Problem::isError), pr.toString());
-        assertTrue(pr.stream().anyMatch(x -> x.message().contains("faixas extras tocam na prévia")), pr.toString());
+        assertTrue(pr.stream().noneMatch(x -> x.message().contains("ainda não")), "M3: as faixas extras entram no MP4, sem aviso: " + pr);
 
         Project p = ProjectFile.parse(json, new ArrayList<>());
         assertEquals(3, p.tracks.size());
@@ -152,8 +152,8 @@ class FormatV2Test {
         assertTrue(clipsNoV2.contains("campo desconhecido \"clips\""), clipsNoV2);
         assertTrue(clipsNoV2.contains("falta a lista \"tracks\""), clipsNoV2);
 
-        String future = problems(v2("", "").replace("\"formatVersion\":2", "\"formatVersion\":3")).toString();
-        assertTrue(future.contains("entende as versões 1 e 2"), future);
+        String future = problems(v2("", "").replace("\"formatVersion\":2", "\"formatVersion\":4")).toString();
+        assertTrue(future.contains("entende as versões 1 a 3"), future);
     }
 
     @Test

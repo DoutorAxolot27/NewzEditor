@@ -77,14 +77,14 @@ public final class ProjectValidator {
             checkId(t.id, tw, trackIds, out);
             if (t.main && t.kind != Project.TrackKind.VIDEO)
                 out.add(Problem.error(Kind.STRUCTURE, tw, "a faixa principal precisa ser de vídeo (kind \"video\")"));
+            boolean textTrack = t.kind == Project.TrackKind.TEXT;
             checkVolume(t.volume, tw, out);
             if (!t.main && !t.clips.isEmpty()) {
-                out.add(Problem.warning(Kind.STRUCTURE, tw, "faixas extras tocam na prévia, mas ainda não entram no MP4 (próxima entrega)"));
                 long mainEnd = new com.emgn.newzeditor.model.Timeline(p).mainTotalMs();
                 for (Project.Clip c : t.clips)
                     if (c.timelineStartMs != null && c.timelineStartMs + c.durationMs() > mainEnd && c.durationMs() > 0) {
                         out.add(Problem.warning(Kind.RANGE, tw + " (" + c.id + ")", "o trecho " + c.id + " passa do fim do vídeo principal ("
-                                + mainEnd + " ms): o que passa não toca na prévia"));
+                                + mainEnd + " ms): o que passa não toca na prévia nem entra no MP4"));
                         break;
                     }
             }
@@ -92,6 +92,22 @@ public final class ProjectValidator {
                 Project.Clip c = t.clips.get(i);
                 String w = tw + ".clips[" + i + "] (" + c.id + ")";
                 checkId(c.id, w, clipIds, out);
+                if (c.groupId != null) {
+                    if (t.main) out.add(Problem.error(Kind.STRUCTURE, w, "trecho da faixa principal não entra em bloco: tire \"groupId\""));
+                    else if (p.group(c.groupId) == null) out.add(Problem.error(Kind.REFERENCE, w, "groupId \"" + c.groupId + "\" não existe em groups"));
+                }
+                if (textTrack != c.isText())
+                    out.add(Problem.error(Kind.STRUCTURE, w, textTrack ? "na faixa de texto o trecho precisa de \"text\"" : "texto só vai numa faixa de texto (kind \"text\")"));
+                if (c.isText()) {
+                    checkText(c, w, out);
+                    if (c.timelineStartMs == null)
+                        out.add(Problem.error(Kind.STRUCTURE, w, "fora da faixa principal o trecho precisa de \"timelineStartMs\""));
+                    else if (c.timelineStartMs < 0)
+                        out.add(Problem.error(Kind.RANGE, w, "timelineStartMs não pode ser negativo (" + c.timelineStartMs + ")"));
+                    if (c.durationMs() <= 0)
+                        out.add(Problem.error(Kind.RANGE, w, "durationMs precisa ser maior que 0 (" + c.durationMs() + ")"));
+                    continue;
+                }
                 Project.Media m = p.media(c.mediaId);
                 if (m == null)
                     out.add(Problem.error(Kind.REFERENCE, w, "mediaId \"" + c.mediaId + "\" não existe em media"));
@@ -113,6 +129,16 @@ public final class ProjectValidator {
                     out.add(Problem.error(Kind.RANGE, w, "timelineStartMs não pode ser negativo (" + c.timelineStartMs + ")"));
             }
             if (!t.main) checkOverlaps(t, tw, out);
+        }
+
+        // Blocos
+        Set<String> groupIds = new HashSet<>();
+        for (int i = 0; i < p.groups.size(); i++) {
+            Project.Group g = p.groups.get(i);
+            String w = "groups[" + i + "] (" + g.id + ")";
+            checkId(g.id, w, groupIds, out);
+            if (g.id != null && p.groupClips(g.id).isEmpty())
+                out.add(Problem.warning(Kind.STRUCTURE, w, "bloco vazio: nenhum trecho aponta para ele"));
         }
 
         // Legendas
@@ -141,6 +167,34 @@ public final class ProjectValidator {
                 out.add(Problem.warning(Kind.RANGE, w, "continua depois do fim do trecho " + c.clipId));
         }
         return out;
+    }
+
+    private static final Pattern COLOR = Pattern.compile("^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$");
+
+    /** Texto e animação de um trecho de texto. */
+    private static void checkText(Project.Clip c, String w, List<Problem> out) {
+        Project.Text t = c.text;
+        if (t.content == null || t.content.isBlank()) out.add(Problem.error(Kind.STRUCTURE, w + ".text", "texto vazio"));
+        if (t.sizePct != null && !(t.sizePct >= 1 && t.sizePct <= 50))
+            out.add(Problem.error(Kind.RANGE, w + ".text", "sizePct (altura da letra em % do vídeo) precisa ficar entre 1 e 50 (veio " + t.sizePct + ")"));
+        if (t.x != null && !(t.x >= 0 && t.x <= 1)) out.add(Problem.error(Kind.RANGE, w + ".text", "x precisa ficar entre 0 e 1 (veio " + t.x + ")"));
+        if (t.y != null && !(t.y >= 0 && t.y <= 1)) out.add(Problem.error(Kind.RANGE, w + ".text", "y precisa ficar entre 0 e 1 (veio " + t.y + ")"));
+        if (t.align != null && !Project.Text.ALIGNS.contains(t.align))
+            out.add(Problem.error(Kind.STRUCTURE, w + ".text", "align precisa ser left, center ou right (veio " + t.align + ")"));
+        for (String[] col : new String[][] {{"color", t.color}, {"outlineColor", t.outlineColor}, {"background", t.background}})
+            if (col[1] != null && !COLOR.matcher(col[1]).matches())
+                out.add(Problem.error(Kind.STRUCTURE, w + ".text", col[0] + " precisa ser uma cor #RRGGBB ou #RRGGBBAA (veio " + col[1] + ")"));
+        long anims = 0;
+        for (Object[] a : new Object[][] {{"animIn", c.animIn}, {"animOut", c.animOut}}) {
+            Project.Anim an = (Project.Anim) a[1];
+            if (an == null) continue;
+            if (!Project.Anim.TYPES.contains(an.type))
+                out.add(Problem.error(Kind.STRUCTURE, w + "." + a[0], "type \"" + an.type + "\" não existe (use " + String.join(", ", Project.Anim.TYPES) + ")"));
+            if (an.durationMs <= 0) out.add(Problem.error(Kind.RANGE, w + "." + a[0], "durationMs precisa ser maior que 0"));
+            anims += Math.max(0, an.durationMs);
+        }
+        if (anims > c.durationMs() && c.durationMs() > 0)
+            out.add(Problem.warning(Kind.RANGE, w, "entrada + saída (" + anims + " ms) passam do tempo do texto (" + c.durationMs() + " ms)"));
     }
 
     private static void checkVolume(Double v, String where, List<Problem> out) {

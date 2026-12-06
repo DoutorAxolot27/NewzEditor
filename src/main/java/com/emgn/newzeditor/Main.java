@@ -72,6 +72,7 @@ public final class Main {
         int[] last = {-1};
         try {
             new com.emgn.newzeditor.io.Exporter(loaded.project(), loaded.dir(), com.emgn.newzeditor.io.Exporter.Settings.auto())
+                    .withTextFrames(new com.emgn.newzeditor.ui.TextFramesFx())
                     .export(target, MediaProbe.ffprobe(), f -> {
                         int pct = (int) (f * 100);
                         if (pct / 10 != last[0] / 10) { con.println("  " + pct + "%"); last[0] = pct; }

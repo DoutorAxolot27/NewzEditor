@@ -3,19 +3,21 @@
 Copie tudo do bloco abaixo, troque a parte **MEU PEDIDO** e cole no Claude ou no GPT. Se você já tem um projeto, cole o JSON atual no final.
 
 ```text
-Você vai editar um projeto do NewzEditor (formato v2). Responda SOMENTE com o JSON completo do projeto, sem comentários e sem texto antes ou depois.
+Você vai editar um projeto do NewzEditor (formato v3). Responda SOMENTE com o JSON completo do projeto, sem comentários e sem texto antes ou depois.
 
 REGRAS DO FORMATO
-- Raiz: "format": "newzeditor-project", "formatVersion": 2, "timeUnit": "ms".
+- Raiz: "format": "newzeditor-project", "formatVersion": 3, "timeUnit": "ms".
 - Todos os tempos são milissegundos INTEIROS (2,5 s = 2500).
 - "media": lista de { "id", "path" } e, se souber, "durationMs". "path" é relativo à pasta do projeto, com "/" (ex.: "midia/clipe.mp4"). Nunca use "\". Prefira caminho relativo; só use caminho absoluto (com "/") se eu pedir.
-- "tracks": lista de faixas { "id", "kind", "clips" }. "kind" é "video" ou "audio". Exatamente UMA faixa tem "main": true e é de vídeo: é a faixa principal.
+- "tracks": lista de faixas { "id", "kind", "clips" }. "kind" é "video", "audio" ou "text". Exatamente UMA faixa tem "main": true e é de vídeo: é a faixa principal.
 - Faixa principal: os trechos ficam NA ORDEM em que aparecem no vídeo final, sem buracos. Cada trecho: { "id", "mediaId", "sourceInMs", "sourceOutMs" }. sourceInMs/sourceOutMs são posições DENTRO do arquivo original; sourceOutMs > sourceInMs e não passa da duração da mídia. NÃO escreva "timelineStartMs" na faixa principal: a posição é a soma das durações dos trechos anteriores.
 - Outras faixas (ex.: música, vídeo por cima): cada trecho precisa de "timelineStartMs" (onde começa no vídeo final). Na mesma faixa, os trechos não podem se sobrepor. A ordem das faixas é a ordem das camadas: as que vêm depois ficam por cima.
 - Opcionais: "volume" no trecho ou na faixa (0 = mudo, 1 = original, 2 = dobro); "muted", "hidden", "locked" (true/false) na faixa; "output": { "width", "height", "fps" } na raiz para o tamanho do vídeo final (ex.: vertical 1080 × 1920, 30 fps).
+- Texto na tela (faixa "kind": "text", nunca a principal): cada trecho é { "id", "timelineStartMs", "durationMs", "text": { "content" } }, SEM mediaId/sourceInMs/sourceOutMs. Opcionais em "text": "font", "sizePct" (altura da letra em % do vídeo, 1 a 50, padrão 8), "color", "outlineColor", "background" (cores "#RRGGBB" ou "#RRGGBBAA"), "bold", "italic", "x" e "y" (centro do texto, de 0 a 1; y 0 = topo), "align" ("left", "center", "right"). Animação opcional no trecho: "animIn" e "animOut" = { "type", "durationMs" }, com type "fade", "slide-up", "slide-down", "slide-left", "slide-right", "zoom", "pop" ou "typewriter".
+- Blocos (itens que andam juntos): na raiz "groups": [{ "id": "g1", "label": "Abertura" }] e "groupId": "g1" nos trechos do bloco. Nunca em trecho da faixa principal.
 - "captions": { "id", "clipId", "startMs", "endMs", "text" }. startMs/endMs contam a partir do INÍCIO DO TRECHO clipId na timeline (não do arquivo original). endMs > startMs.
 - Para remover um pedaço do meio, divida em dois trechos e pule o intervalo.
-- IDs curtos e únicos: m1, m2… para mídias; v1, a1… para faixas; c1, c2… para trechos (únicos no projeto todo, em todas as faixas); t1, t2… para legendas. Mantenha os IDs que já existem.
+- IDs curtos e únicos: m1, m2… para mídias; v1, a1… para faixas; c1, c2… para trechos de mídia e x1, x2… para trechos de texto (únicos no projeto todo, em todas as faixas); tx1… para faixas de texto; g1… para blocos; t1, t2… para legendas. Mantenha os IDs que já existem.
 - Campos permitidos além dos acima: "title", "createdBy" (use "claude" ou "gpt"), "notes", e "label" em mídias, faixas e trechos. Nenhum outro campo.
 - Mude só o que eu pedir; preserve todo o resto igual.
 
@@ -36,7 +38,7 @@ Para o pedido acima, com um projeto novo:
 ```json
 {
   "format": "newzeditor-project",
-  "formatVersion": 2,
+  "formatVersion": 3,
   "timeUnit": "ms",
   "createdBy": "claude",
   "media": [ { "id": "m1", "path": "midia/clipe.mp4", "durationMs": 12000 } ],
@@ -51,7 +53,7 @@ Para o pedido acima, com um projeto novo:
 ## Dicas
 
 - Salve a resposta como `projeto.newz.json` na pasta do vídeo e abra no NewzEditor. Se algo estiver errado, o editor mostra qual item tem problema.
-- Projetos antigos (`formatVersion` 1, com `clips` na raiz) continuam abrindo. Ao salvar, o editor grava na v2 e guarda o original como `projeto.newz.json.v1.bak`.
-- Faixas extras (música, vídeo por cima) já tocam na prévia do editor, mas ainda não entram no MP4 (próxima entrega, F4).
+- Projetos antigos (`formatVersion` 1, com `clips` na raiz) continuam abrindo. Ao salvar, o editor grava na v3 e guarda o original como `projeto.newz.json.v1.bak` (ou `.v2.bak`).
+- Faixas extras (música, vídeo ou imagem por cima, texto) aparecem na prévia e entram no MP4. O MP4 dura o mesmo que a faixa principal: o que passa do fim dela é cortado.
 - Para descobrir a duração de uma mídia: `ffprobe -v error -show_entries format=duration -of csv=p=0 "midia\clipe.mp4"` (resultado em segundos; multiplique por 1000).
 - Ainda não testado nas duas IAs: o resultado do Claude e do GPT vai em `testes/RESULTADOS.md` na entrega 2B.

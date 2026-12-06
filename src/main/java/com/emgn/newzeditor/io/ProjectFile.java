@@ -33,11 +33,19 @@ public final class ProjectFile {
             "title", "createdBy", "notes", "media", "clips", "captions");
     private static final Set<String> ROOT_KEYS_V2 = Set.of("$schema", "format", "formatVersion", "timeUnit",
             "title", "createdBy", "notes", "output", "media", "tracks", "captions");
+    private static final Set<String> ROOT_KEYS_V3 = Set.of("$schema", "format", "formatVersion", "timeUnit",
+            "title", "createdBy", "notes", "output", "media", "tracks", "captions", "groups");
     private static final Set<String> OUTPUT_KEYS = Set.of("width", "height", "fps");
     private static final Set<String> MEDIA_KEYS = Set.of("id", "path", "durationMs", "sizeBytes", "label");
     private static final Set<String> TRACK_KEYS = Set.of("id", "kind", "main", "label", "muted", "hidden", "locked", "volume", "clips");
     private static final Set<String> CLIP_KEYS_V1 = Set.of("id", "mediaId", "sourceInMs", "sourceOutMs", "label");
     private static final Set<String> CLIP_KEYS_V2 = Set.of("id", "mediaId", "sourceInMs", "sourceOutMs", "timelineStartMs", "volume", "label");
+    private static final Set<String> CLIP_KEYS_V3 = Set.of("id", "mediaId", "sourceInMs", "sourceOutMs", "timelineStartMs", "volume", "label", "groupId");
+    /** Trecho da faixa de texto (v3): sem mídia; tem durationMs e o texto. */
+    private static final Set<String> TEXT_CLIP_KEYS = Set.of("id", "timelineStartMs", "durationMs", "text", "animIn", "animOut", "groupId", "label");
+    private static final Set<String> TEXT_KEYS = Set.of("content", "font", "sizePct", "color", "bold", "italic", "x", "y", "align", "outlineColor", "background");
+    private static final Set<String> ANIM_KEYS = Set.of("type", "durationMs");
+    private static final Set<String> GROUP_KEYS = Set.of("id", "label");
     private static final Set<String> CAPTION_KEYS = Set.of("id", "clipId", "startMs", "endMs", "text");
 
     private ProjectFile() {}
@@ -81,13 +89,14 @@ public final class ProjectFile {
         String unit = f.str(root, "timeUnit", "raiz", true);
         if (format != null && !Project.FORMAT.equals(format))
             problems.add(Problem.error(Kind.STRUCTURE, "raiz", "format deve ser \"" + Project.FORMAT + "\""));
-        if (version != null && version != 1 && version != Project.FORMAT_VERSION) {
+        if (version != null && (version < 1 || version > Project.FORMAT_VERSION)) {
             problems.add(Problem.error(Kind.STRUCTURE, "raiz", "formatVersion " + version
-                    + " não é suportado por este editor (ele entende as versões 1 e " + Project.FORMAT_VERSION + ")"));
+                    + " não é suportado por este editor (ele entende as versões 1 a " + Project.FORMAT_VERSION + ")"));
             return null;
         }
         boolean v1 = version != null && version == 1;
-        f.unknown(root, v1 ? ROOT_KEYS_V1 : ROOT_KEYS_V2, "raiz");
+        boolean v3 = version != null && version >= 3;
+        f.unknown(root, v1 ? ROOT_KEYS_V1 : v3 ? ROOT_KEYS_V3 : ROOT_KEYS_V2, "raiz");
         if (unit != null && !Project.TIME_UNIT.equals(unit))
             problems.add(Problem.error(Kind.STRUCTURE, "raiz", "timeUnit deve ser \"ms\" (milissegundos inteiros)"));
 
@@ -113,7 +122,7 @@ public final class ProjectFile {
         }
 
         if (v1) {
-            readClips(f, f.array(root, "clips"), "clips", CLIP_KEYS_V1, p.clips);
+            readClips(f, f.array(root, "clips"), "clips", CLIP_KEYS_V1, p.clips, false);
         } else {
             JsonElement outEl = root.get("output");
             if (outEl != null && !outEl.isJsonNull()) {
@@ -154,21 +163,39 @@ public final class ProjectFile {
                 String kind = f.str(o, "kind", w, true);
                 t.kind = kind == null ? Project.TrackKind.VIDEO : Project.TrackKind.of(kind);
                 if (kind != null && t.kind == null) {
-                    problems.add(Problem.error(Kind.STRUCTURE, w, "kind \"" + kind + "\" não existe (use \"video\" ou \"audio\")"));
+                    problems.add(Problem.error(Kind.STRUCTURE, w, "kind \"" + kind + "\" não existe (use \"video\", \"audio\" ou \"text\")"));
                     t.kind = Project.TrackKind.VIDEO;
                 }
+                if (t.kind == Project.TrackKind.TEXT && !v3)
+                    problems.add(Problem.error(Kind.STRUCTURE, w, "faixa de texto precisa de \"formatVersion\": 3"));
                 t.label = f.str(o, "label", w, false);
                 t.muted = Boolean.TRUE.equals(f.bool(o, "muted", w));
                 t.hidden = Boolean.TRUE.equals(f.bool(o, "hidden", w));
                 t.locked = Boolean.TRUE.equals(f.bool(o, "locked", w));
                 t.volume = f.number(o, "volume", w, false);
-                readClips(f, f.array(o, "clips", w), w + ".clips", CLIP_KEYS_V2, t.clips);
+                boolean textTrack = t.kind == Project.TrackKind.TEXT;
+                readClips(f, f.array(o, "clips", w), w + ".clips", textTrack ? TEXT_CLIP_KEYS : v3 ? CLIP_KEYS_V3 : CLIP_KEYS_V2, t.clips, textTrack);
                 p.tracks.add(t);
             }
             if (!hasMain) {
                 if (tracks != null)
                     problems.add(Problem.error(Kind.STRUCTURE, "tracks", "falta a faixa principal: uma faixa de vídeo com \"main\": true"));
                 p.tracks.add(0, p.main);
+            }
+        }
+
+        if (v3 && root.has("groups")) {
+            JsonArray groups = f.array(root, "groups");
+            for (int i = 0; groups != null && i < groups.size(); i++) {
+                String w = "groups[" + i + "]";
+                JsonObject o = f.object(groups.get(i), w);
+                if (o == null) continue;
+                Project.Group g = new Project.Group();
+                g.id = f.str(o, "id", w, true);
+                w = label(w, g.id);
+                f.unknown(o, GROUP_KEYS, w);
+                g.label = f.str(o, "label", w, false);
+                if (g.id != null) p.groups.add(g);
             }
         }
 
@@ -194,7 +221,7 @@ public final class ProjectFile {
         return p;
     }
 
-    private static void readClips(Fields f, JsonArray clips, String prefix, Set<String> keys, List<Project.Clip> into) {
+    private static void readClips(Fields f, JsonArray clips, String prefix, Set<String> keys, List<Project.Clip> into, boolean textTrack) {
         for (int i = 0; clips != null && i < clips.size(); i++) {
             String w = prefix + "[" + i + "]";
             JsonObject o = f.object(clips.get(i), w);
@@ -203,6 +230,24 @@ public final class ProjectFile {
             c.id = f.str(o, "id", w, true);
             w = label(w, c.id);
             f.unknown(o, keys, w);
+            if (keys.contains("groupId")) c.groupId = f.str(o, "groupId", w, false);
+            if (textTrack) {
+                // trecho de texto: sem mídia; no modelo, sourceInMs = 0 e sourceOutMs = durationMs
+                c.timelineStartMs = f.integer(o, "timelineStartMs", w, false);
+                Long dur = f.integer(o, "durationMs", w, true);
+                c.label = f.str(o, "label", w, false);
+                JsonElement te = o.get("text");
+                if (te == null) f.problems().add(Problem.error(Kind.STRUCTURE, w, "falta o objeto \"text\""));
+                else c.text = readText(f, f.object(te, w + ".text"), w + ".text");
+                c.animIn = readAnim(f, o, "animIn", w);
+                c.animOut = readAnim(f, o, "animOut", w);
+                if (c.id != null && dur != null && c.text != null) {
+                    c.sourceInMs = 0;
+                    c.sourceOutMs = dur;
+                    into.add(c);
+                }
+                continue;
+            }
             c.mediaId = f.str(o, "mediaId", w, true);
             Long in = f.integer(o, "sourceInMs", w, true);
             Long out = f.integer(o, "sourceOutMs", w, true);
@@ -217,6 +262,62 @@ public final class ProjectFile {
                 into.add(c);
             }
         }
+    }
+
+    private static Project.Text readText(Fields f, JsonObject o, String w) {
+        if (o == null) return null;
+        f.unknown(o, TEXT_KEYS, w);
+        Project.Text t = new Project.Text();
+        t.content = f.str(o, "content", w, true);
+        t.font = f.str(o, "font", w, false);
+        t.sizePct = f.number(o, "sizePct", w, false);
+        t.color = f.str(o, "color", w, false);
+        t.bold = f.bool(o, "bold", w);
+        t.italic = f.bool(o, "italic", w);
+        t.x = f.number(o, "x", w, false);
+        t.y = f.number(o, "y", w, false);
+        t.align = f.str(o, "align", w, false);
+        t.outlineColor = f.str(o, "outlineColor", w, false);
+        t.background = f.str(o, "background", w, false);
+        return t.content == null ? null : t;
+    }
+
+    private static Project.Anim readAnim(Fields f, JsonObject clip, String key, String w) {
+        JsonElement e = clip.get(key);
+        if (e == null || e.isJsonNull()) return null;
+        String aw = w + "." + key;
+        JsonObject o = f.object(e, aw);
+        if (o == null) return null;
+        f.unknown(o, ANIM_KEYS, aw);
+        Project.Anim a = new Project.Anim();
+        a.type = f.str(o, "type", aw, true);
+        Long d = f.integer(o, "durationMs", aw, true);
+        if (a.type == null || d == null) return null;
+        a.durationMs = d;
+        return a;
+    }
+
+    private static JsonObject writeText(Project.Text t) {
+        JsonObject o = new JsonObject();
+        o.addProperty("content", t.content);
+        if (t.font != null) o.addProperty("font", t.font);
+        if (t.sizePct != null) o.addProperty("sizePct", t.sizePct);
+        if (t.color != null) o.addProperty("color", t.color);
+        if (t.bold != null) o.addProperty("bold", t.bold);
+        if (t.italic != null) o.addProperty("italic", t.italic);
+        if (t.x != null) o.addProperty("x", t.x);
+        if (t.y != null) o.addProperty("y", t.y);
+        if (t.align != null) o.addProperty("align", t.align);
+        if (t.outlineColor != null) o.addProperty("outlineColor", t.outlineColor);
+        if (t.background != null) o.addProperty("background", t.background);
+        return o;
+    }
+
+    private static JsonObject writeAnim(Project.Anim a) {
+        JsonObject o = new JsonObject();
+        o.addProperty("type", a.type);
+        o.addProperty("durationMs", a.durationMs);
+        return o;
     }
 
     /** Versão escrita no arquivo (1, 2…), ou -1 se não deu para ler. */
@@ -320,18 +421,40 @@ public final class ProjectFile {
             for (Project.Clip c : t.clips) {
                 JsonObject co = new JsonObject();
                 co.addProperty("id", c.id);
+                if (c.isText()) {
+                    if (c.timelineStartMs != null) co.addProperty("timelineStartMs", c.timelineStartMs);
+                    co.addProperty("durationMs", c.durationMs());
+                    co.add("text", writeText(c.text));
+                    if (c.animIn != null) co.add("animIn", writeAnim(c.animIn));
+                    if (c.animOut != null) co.add("animOut", writeAnim(c.animOut));
+                    if (c.groupId != null) co.addProperty("groupId", c.groupId);
+                    if (c.label != null) co.addProperty("label", c.label);
+                    clips.add(co);
+                    continue;
+                }
                 co.addProperty("mediaId", c.mediaId);
                 if (c.timelineStartMs != null) co.addProperty("timelineStartMs", c.timelineStartMs);
                 co.addProperty("sourceInMs", c.sourceInMs);
                 co.addProperty("sourceOutMs", c.sourceOutMs);
                 if (c.volume != null) co.addProperty("volume", c.volume);
                 if (c.label != null) co.addProperty("label", c.label);
+                if (c.groupId != null) co.addProperty("groupId", c.groupId);
                 clips.add(co);
             }
             o.add("clips", clips);
             tracks.add(o);
         }
         root.add("tracks", tracks);
+        if (!p.groups.isEmpty()) {
+            JsonArray groups = new JsonArray();
+            for (Project.Group g : p.groups) {
+                JsonObject o = new JsonObject();
+                o.addProperty("id", g.id);
+                if (g.label != null) o.addProperty("label", g.label);
+                groups.add(o);
+            }
+            root.add("groups", groups);
+        }
 
         JsonArray captions = new JsonArray();
         for (Project.Caption c : p.captions) {

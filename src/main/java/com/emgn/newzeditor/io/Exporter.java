@@ -41,6 +41,19 @@ public final class Exporter {
     private final Project project;
     private final Path projectDir;
     private final Settings settings;
+    /**
+     * Desenha os quadros de um texto animado em PNG com transparência (quem desenha é a tela, com o JavaFX,
+     * pela mesma conta da prévia). Devolve o arquivo de lista do ffmpeg (formato ffconcat, com a duração de cada quadro).
+     */
+    public interface TextFrames {
+        Path render(Project.Clip clip, int width, int height, double fps, Path dir) throws IOException;
+    }
+
+    private TextFrames textFrames;
+
+    /** Quem desenha os textos animados (sem isso, um projeto com texto não exporta). */
+    public Exporter withTextFrames(TextFrames t) { this.textFrames = t; return this; }
+
     private final AtomicBoolean cancelled = new AtomicBoolean();
     private volatile Process process;
 
@@ -122,6 +135,12 @@ public final class Exporter {
         return Math.max(0, (t.volume == null ? 1 : t.volume) * (c.volume == null ? 1 : c.volume));
     }
 
+    /** Volume de um trecho de faixa extra: faixa muda = 0; senão volume da faixa × do trecho. */
+    static double extraVolume(Project.Track t, Project.Clip c) {
+        if (t.muted) return 0;
+        return Math.max(0, (t.volume == null ? 1 : t.volume) * (c.volume == null ? 1 : c.volume));
+    }
+
     /** Monta o comando do ffmpeg. Público para os testes e para conferência. */
     List<String> buildCommand(Map<String, MediaInfo> infos, int w, int h, double fps, Path work, Path out) throws IOException {
         List<String> cmd = new ArrayList<>(List.of(ffmpeg(), "-hide_banner", "-nostdin", "-y",
@@ -169,9 +188,94 @@ public final class Exporter {
         }
         graph.append(concatIn).append("concat=n=").append(project.clips.size()).append(":v=1:a=1[vcat][aout]");
 
-        // legendas: mesmos instantes da prévia (início incluso, fim excluso)
         Timeline tl = new Timeline(project);
+        long mainTotal = tl.mainTotalMs();
         String last = "[vcat]";
+        List<String> extraAudio = new ArrayList<>();
+        int ov = 0;
+
+        // faixas extras de vídeo/imagem (na ordem: a de depois fica por cima) e o som de todas as faixas extras
+        for (Project.Track t : project.extraTracks()) {
+            if (t.kind == Project.TrackKind.TEXT) continue;
+            for (Project.Clip c : t.clips) {
+                if (c.timelineStartMs == null || c.isText()) continue;
+                long s = c.timelineStartMs;
+                if (s >= mainTotal) continue; // depois do fim da montagem: não entra
+                long d = Math.min(c.durationMs(), mainTotal - s);
+                Project.Media m = project.media(c.mediaId);
+                MediaInfo info = infos.get(c.mediaId);
+                if (m == null || info == null) continue;
+                boolean image = MediaPaths.isImage(m.path);
+                boolean video = t.kind == Project.TrackKind.VIDEO && !t.hidden && (image || info.hasVideo());
+                double vol = extraVolume(t, c);
+                boolean audio = !image && info.hasAudio() && vol > 0.0005;
+                if (!video && !audio) continue;
+                String file = MediaPaths.resolve(projectDir, m.path).toAbsolutePath().toString();
+                if (image) cmd.addAll(List.of("-loop", "1", "-framerate", fpsStr, "-t", secs(d), "-i", file));
+                else cmd.addAll(List.of("-ss", secs(c.sourceInMs), "-t", secs(d), "-i", file));
+                int src = input++;
+                if (video) {
+                    String layer = "[ov" + ov + "]", out2 = "[vo" + ov + "]";
+                    ov++;
+                    // igual à prévia: cabe inteiro no quadro, no meio, sem esticar
+                    graph.append(";[").append(src).append(":v:0]scale=").append(w).append(':').append(h)
+                         .append(":force_original_aspect_ratio=decrease,fps=").append(fpsStr)
+                         .append(",format=").append(image ? "rgba" : "yuva420p")
+                         .append(",trim=duration=").append(secs(d))
+                         .append(",setpts=PTS-STARTPTS+").append(secs(s)).append("/TB").append(layer);
+                    graph.append(';').append(last).append(layer)
+                         .append("overlay=x=(W-w)/2:y=(H-h)/2:eof_action=pass:repeatlast=0")
+                         .append(":enable='gte(t,").append(secs(s)).append(")*lt(t,").append(secs(s + d)).append(")'").append(out2);
+                    last = out2;
+                }
+                if (audio) {
+                    String al = "[xa" + extraAudio.size() + "]";
+                    graph.append(";[").append(src).append(":a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo")
+                         .append(",atrim=duration=").append(secs(d)).append(",asetpts=PTS-STARTPTS");
+                    if (Math.abs(vol - 1) > 0.0005) graph.append(",volume=").append(fmt(vol));
+                    if (s > 0) graph.append(",adelay=delays=").append(s).append(":all=1");
+                    graph.append(al);
+                    extraAudio.add(al);
+                }
+            }
+        }
+
+        // textos animados: quadros desenhados pela mesma conta da prévia, por cima dos vídeos e abaixo das legendas
+        for (Project.Track t : project.extraTracks()) {
+            if (t.kind != Project.TrackKind.TEXT || t.hidden) continue;
+            for (Project.Clip c : t.clips) {
+                if (c.timelineStartMs == null || !c.isText()) continue;
+                long s = c.timelineStartMs;
+                if (s >= mainTotal) continue;
+                long d = Math.min(c.durationMs(), mainTotal - s);
+                if (textFrames == null) throw new ExportException("Este projeto tem texto animado: exporte pela janela do editor.");
+                Path list = textFrames.render(c, w, h, fps, work.resolve("texto-" + c.id));
+                cmd.addAll(List.of("-f", "concat", "-safe", "0", "-i", list.toAbsolutePath().toString()));
+                int src = input++;
+                String layer = "[ov" + ov + "]", out2 = "[vo" + ov + "]";
+                ov++;
+                graph.append(";[").append(src).append(":v:0]fps=").append(fpsStr).append(",format=rgba")
+                     .append(",trim=duration=").append(secs(d))
+                     .append(",setpts=PTS-STARTPTS+").append(secs(s)).append("/TB").append(layer);
+                graph.append(';').append(last).append(layer).append("overlay=0:0:eof_action=pass:repeatlast=0")
+                     .append(":enable='gte(t,").append(secs(s)).append(")*lt(t,").append(secs(s + d)).append(")'").append(out2);
+                last = out2;
+            }
+        }
+        if (ov > 0) {
+            graph.append(';').append(last).append("format=yuv420p[vlayers]");
+            last = "[vlayers]";
+        }
+        String audioOut = "[aout]";
+        if (!extraAudio.isEmpty()) {
+            // mistura sem baixar o volume de ninguém (como a prévia: cada um no seu volume)
+            graph.append(";[aout]");
+            for (String a : extraAudio) graph.append(a);
+            graph.append("amix=inputs=").append(extraAudio.size() + 1).append(":duration=first:dropout_transition=0:normalize=0[amix]");
+            audioOut = "[amix]";
+        }
+
+        // legendas: mesmos instantes da prévia (início incluso, fim excluso)
         String font = fontFile();
         for (int k = 0; k < project.captions.size(); k++) {
             Project.Caption c = project.captions.get(k);
@@ -189,7 +293,7 @@ public final class Exporter {
                  .append(next);
             last = next;
         }
-        cmd.addAll(List.of("-filter_complex", graph.toString(), "-map", last, "-map", "[aout]",
+        cmd.addAll(List.of("-filter_complex", graph.toString(), "-map", last, "-map", audioOut,
                 "-c:v", "libx264", "-preset", settings.preset(), "-crf", String.valueOf(settings.crf()),
                 "-pix_fmt", "yuv420p", "-r", fpsStr,
                 "-c:a", "aac", "-b:a", "192k", "-ar", "48000",

@@ -88,6 +88,17 @@ public final class EditorApp extends Application {
     private static final DateTimeFormatter HOUR = DateTimeFormatter.ofPattern("HH:mm:ss");
 
     final MediaProbe probe = MediaProbe.ffprobe();
+    /** Para a validação na tela: não espera o ffprobe (roda em segundo plano e valida de novo quando ele terminar). */
+    private boolean probeRefreshQueued;
+    private List<Problem> lastParse = List.of();
+    final MediaProbe probeLater = ((MediaProbe.Ffprobe) probe).later(() -> javafx.application.Platform.runLater(() -> {
+        if (probeRefreshQueued) return;
+        probeRefreshQueued = true;
+        // junta várias mídias terminando juntas numa validação só
+        javafx.animation.PauseTransition p = new javafx.animation.PauseTransition(javafx.util.Duration.millis(300));
+        p.setOnFinished(e -> { probeRefreshQueued = false; if (this.project != null) refreshAll(lastParse); });
+        p.play();
+    }));
     final Theme theme = new Theme(PREFS);
     Stage stage;
     WindowChrome chrome;
@@ -124,6 +135,7 @@ public final class EditorApp extends Application {
     PreviewPlayer player;
     /** Faixas extras (música, vídeo por cima) tocando junto com a principal. */
     LayerPlayer layers;
+    TextLayer textLayer;
     /** Faixas em solo: só na prévia, não vai para o arquivo. */
     final Set<String> soloTracks = new HashSet<>();
     /** Painel que mostra quando o Claude está editando este projeto. */
@@ -199,6 +211,8 @@ public final class EditorApp extends Application {
     @Override
     public void start(Stage stage) {
         this.stage = stage;
+        // caixa-preta: travada de mais de 1 s vai para travadas.log (o que a tela estava fazendo)
+        if (!AutoTest.running) new FreezeWatch(java.nio.file.Path.of("travadas.log").toAbsolutePath()).start();
         chrome = new WindowChrome(stage);
         // voltar para a janela relê as pastas vinculadas (o Claude pode ter mudado o arquivo)
         stage.focusedProperty().addListener((o, a, b) -> { if (b) folders.refresh(); });
@@ -590,7 +604,7 @@ public final class EditorApp extends Application {
     private Node buildLibrary() {
         Button importB = new Button(t("Importar"), Icons.icon(Icons.ADD));
         importB.getStyleClass().add("secundario");
-        importB.setTooltip(keys.tip(t("Importar mídia: entra como trecho inteiro no fim da timeline"), "Importar mídia"));
+        importB.setTooltip(keys.tip(t("Importar mídia: entra como trecho inteiro no corte mais perto do cursor"), "Importar mídia"));
         importB.setOnAction(e -> addMedia());
         importB.setFocusTraversable(false);
         Region spacer = new Region();
@@ -759,7 +773,7 @@ public final class EditorApp extends Application {
         mediaRailB = railButton(Icons.MOVIE, t("Mídia"), t("Sua mídia: mostrar ou esconder a biblioteca"), () -> togglePane("verBiblioteca"));
         Button music = railButton(Icons.MUSIC, t("Música"), t("Pôr a mídia escolhida como música, a partir do cursor"), () -> placeFromRail(Project.TrackKind.AUDIO));
         Button over = railButton(Icons.LAYERS, t("Por cima"), t("Pôr a mídia escolhida por cima do vídeo, a partir do cursor"), () -> placeFromRail(Project.TrackKind.VIDEO));
-        Button text = railButton(Icons.TEXT, t("Texto"), t("Nova legenda no cursor"), () -> { showDetails(1); addCaptionAtCursor(); });
+        Button text = railButton(Icons.TEXT, t("Texto"), t("Novo texto animado no cursor"), this::addTextAtCursor);
         Button rec = railButton(Icons.RECORD, t("Gravar"), t("Gravador de tela e live: em breve"), () -> {});
         rec.setDisable(true);
         leftRail.addAll(List.of(mediaRailB, music, over, text, rec));
@@ -794,6 +808,9 @@ public final class EditorApp extends Application {
         audioRailB = railButton(Icons.VOLUME, t("Áudio"), t("Áudio do trecho escolhido: volume e mudo"), () -> railTab(AUDIO_TAB));
         audioRailB.setDisable(true);
         rightRail.add(audioRailB); // índice 6 = aba 6
+        textRailB = railButton(Icons.TEXT, t("Texto"), t("Texto escolhido: conteúdo, estilo e animação"), () -> railTab(TEXT_TAB));
+        textRailB.setDisable(true);
+        rightRail.add(textRailB); // índice 7 = aba 7
         Region sep = new Region();
         sep.getStyleClass().add("trilho-separador");
         Region railSpace = new Region();
@@ -809,7 +826,7 @@ public final class EditorApp extends Application {
         rightRail.get(4).setTooltip(new Tooltip(t("Claude, JSON e Mudanças: clique de novo para esconder o painel")));
         // "Trechos" saiu da barra: cortar, mover, apagar e o volume já estão na timeline e no painel Áudio
         rail.getChildren().add(rightRail.get(1));
-        rail.getChildren().addAll(sep, audioRailB, railSpace, rightRail.get(4), settingsB);
+        rail.getChildren().addAll(sep, audioRailB, textRailB, railSpace, rightRail.get(4), settingsB);
         rail.setPadding(new Insets(8, 4, 8, 4));
         rail.getStyleClass().add("trilho");
         updateRails();
@@ -872,6 +889,10 @@ public final class EditorApp extends Application {
     /** Aba "Áudio" do trecho escolhido (ícone abaixo dos painéis do projeto). */
     static final int AUDIO_TAB = 6;
     final AudioPanel audioPanel = new AudioPanel(this);
+    /** Aba "Texto" do texto animado escolhido. */
+    static final int TEXT_TAB = 7;
+    final TextPanel textPanel = new TextPanel(this);
+    Button textRailB;
     Button audioRailB;
 
     /** Abre as configurações (também pelo menu e pelo início). */
@@ -883,6 +904,8 @@ public final class EditorApp extends Application {
         emptyHint.getStyleClass().add("vazio");
         emptyHint.setVisible(false);
         StackPane video = new StackPane(mediaView, captionOverlay, emptyHint);
+        textLayer = new TextLayer(video, mediaView);
+        video.getChildren().add(1, textLayer.canvas); // textos animados: por cima dos vídeos, abaixo da legenda
         layers = new LayerPlayer(video, 1); // camadas extras entre o vídeo principal e a legenda
         layers.setCopies(copies);
         video.getStyleClass().add("video");
@@ -900,12 +923,14 @@ public final class EditorApp extends Application {
         timelineView.setOnSeek(ms -> player.seek(ms));
         timelineView.setOnScrub(ms -> player.scrub(ms));
         // clique num trecho: abre Trechos, menos quando o painel Áudio está aberto (ele passa a mostrar o trecho clicado)
-        timelineView.setOnClipClicked(this::selectClip); // o painel Trechos saiu da barra: a aba aberta continua
+        timelineView.setOnClipClicked(id -> { selectClip(id); Project.Clip c = project == null ? null : project.clip(id); if (c != null && c.isText()) showDetails(TEXT_TAB); }); // o painel Trechos saiu da barra: a aba aberta continua
         timelineView.setOnCaptionClicked(id -> { tabs.getSelectionModel().select(1); selectCaption(id); });
         timelineView.setOnTrackToggle(this::toggleTrack);
         timelineView.setOnTrackMenu(this::trackMenu);
         timelineView.setOnEdit(this::dragEdit);
         timelineView.setOnDragInfo(this::setStatus);
+        setupTimelineDrop();
+        timelineView.setOnSelection(s -> { if (!s.isEmpty()) lastSelection = "clip"; });
 
         // a prévia fica solta no fundo, como nos editores de vídeo do Windows; os controles ficam na barra da timeline
         StackPane center = new StackPane(video);
@@ -924,7 +949,8 @@ public final class EditorApp extends Application {
                 new Tab(t("Mudanças"), claudeGroup(buildChangePanel(), 3)),
                 new Tab(t("Claude"), claudeGroup(claude.node(), 4)),
                 new Tab(t("Configurações"), settings.node()),
-                new Tab(t("Áudio"), audioPanel.node()));
+                new Tab(t("Áudio"), audioPanel.node()),
+                new Tab(t("Texto"), textPanel.node()));
         int savedTab = Math.min(PREFS.getInt("aba", 1), tabs.getTabs().size() - 1);
         tabs.getSelectionModel().select(savedTab <= 0 ? 1 : savedTab); // Trechos não tem mais ícone: abre em Legendas
         tabs.getSelectionModel().selectedIndexProperty().addListener((o, a, b) -> PREFS.putInt("aba", b.intValue()));
@@ -1141,6 +1167,7 @@ public final class EditorApp extends Application {
         Project before = sameFile ? project : null;
         file = f;
         diskText = text;
+        liveTextBefore = null;
         project = p;
         dirty = false;
         undo.clear();
@@ -1217,8 +1244,9 @@ public final class EditorApp extends Application {
     // ---------------------------------------------------------------- atualizar a tela
 
     void refreshAll(List<Problem> parseProblems) {
+        lastParse = parseProblems;
         List<Problem> all = new ArrayList<>(parseProblems);
-        all.addAll(ProjectValidator.validate(project, file.getParent(), probe));
+        all.addAll(ProjectValidator.validate(project, file.getParent(), probeLater));
         problems = all;
         problemList.setItems(FXCollections.observableArrayList(problems));
         updateProblemSummary();
@@ -1230,6 +1258,7 @@ public final class EditorApp extends Application {
         folders.refresh(); // o Claude (ou outra janela) pode ter vinculado pastas
         timelineView.setProject(project, file.getParent(), bad, soloTracks);
         layers.setProject(project, file.getParent(), soloTracks);
+        textLayer.setProject(project);
         player.setProject(project, file.getParent());
 
         filling = true;
@@ -1304,6 +1333,7 @@ public final class EditorApp extends Application {
         timelineView.setPosition(ms);
         // arrastando a agulha: música e vídeo por cima buscam junto com o vídeo principal (não a cada evento)
         if (layers != null && !player.scrubHeld()) layers.update(ms, player.isPlaying());
+        if (textLayer != null) textLayer.update(ms);
         Timeline.Position pos = tl.locate(ms);
         sourceLabel.setText(pos == null ? "" : project.clips.get(pos.clipIndex()).id + " · " + t("original {0}", Main.fmt(pos.sourceMs())));
         String text = captionTextAt(ms);
@@ -1327,11 +1357,15 @@ public final class EditorApp extends Application {
     /** Toda edição passa por aqui: guarda o desfazer, marca como não salvo e atualiza a tela. */
     void edit(String what, Runnable change) {
         if (project == null) return;
+        flushLiveText();
         undo.push(ProjectFile.toJson(project));
         if (undo.size() > 100) undo.removeLast();
         redo.clear();
         Project before = ProjectFile.copy(project);
+        java.util.Set<String> hadClips = ClipEdit.withClips(project);
         change.run();
+        ClipEdit.removeEmptied(project, hadClips); // faixa que ficou sem nada some sozinha
+        if (!project.groups.isEmpty()) ClipEdit.pruneGroups(project); // bloco que ficou com 1 item se desfaz
         dirty = true;
         jsonTouched = false;
         log(t("Você: {0}", what), ProjectDiff.describe(before, project));
@@ -1340,6 +1374,7 @@ public final class EditorApp extends Application {
 
     void undo() {
         if (project == null) return;
+        flushLiveText();
         if (undo.isEmpty()) { setStatus(t("Nada para desfazer")); return; }
         redo.push(ProjectFile.toJson(project));
         restore(undo.pop(), t("Desfeito"));
@@ -1347,6 +1382,7 @@ public final class EditorApp extends Application {
 
     void redo() {
         if (project == null) return;
+        flushLiveText();
         if (redo.isEmpty()) { setStatus(t("Nada para refazer")); return; }
         undo.push(ProjectFile.toJson(project));
         restore(redo.pop(), t("Refeito"));
@@ -1414,13 +1450,38 @@ public final class EditorApp extends Application {
         clipVol.setText(c == null ? "" : String.valueOf(Math.round((c.volume == null ? 1 : c.volume) * 100)));
         if (c != null && project.trackOf(c) != null) timelineView.selectTrack(project.trackOf(c).id);
         audioPanel.show(c);
+        textPanel.show(c);
+        if (textRailB != null) textRailB.setDisable(c == null || !c.isText());
         if (audioRailB != null) audioRailB.setDisable(c == null);
     }
 
     /** Volume do trecho em % (0 a 200), pelo painel Áudio. 100 % volta a ser o padrão (sem campo no arquivo). */
+    // enquanto arrasta a régua de volume, o som muda na hora (sem passo do desfazer); ao soltar, vira um passo só
+    private String liveClipId;
+    private Double liveClipBefore;
+    private Project.Track liveTrack;
+    private Double liveTrackBefore;
+
+    /** Régua de volume do trecho sendo arrastada: aplica já na prévia, sem gravar. */
+    void previewClipVolume(String clipId, double pct) {
+        Project.Clip c = project == null ? null : project.clip(clipId);
+        if (c == null || locked(c)) return;
+        if (!clipId.equals(liveClipId)) { liveClipId = clipId; liveClipBefore = c.volume; }
+        c.volume = Math.max(0, Math.min(200, pct)) / 100.0;
+        layers.update(player.positionMs(), player.isPlaying());
+    }
+
+    /** Régua de volume da faixa sendo arrastada: aplica já na prévia, sem gravar. */
+    void previewTrackVolume(Project.Track t, double pct) {
+        if (t != liveTrack) { liveTrack = t; liveTrackBefore = t.volume; }
+        t.volume = Math.max(0, Math.min(200, pct)) / 100.0;
+        layers.update(player.positionMs(), player.isPlaying());
+    }
+
     void setClipVolume(String clipId, long pct) {
         Project.Clip c = project == null ? null : project.clip(clipId);
         if (c == null) return;
+        if (clipId.equals(liveClipId)) { c.volume = liveClipBefore; liveClipId = null; } // volta ao de antes: o passo do desfazer guarda a mudança inteira
         Double vol = pct == 100 ? null : Math.max(0, Math.min(200, pct)) / 100.0;
         if (Objects.equals(vol, c.volume)) return;
         if (locked(c)) { fillClipForm(); return; }
@@ -1524,7 +1585,7 @@ public final class EditorApp extends Application {
         edit(ClipEdit.describe(op), () -> ClipEdit.apply(project, op));
         boolean caption = op.kind() == ClipEdit.Kind.CAP_MOVE || op.kind() == ClipEdit.Kind.CAP_IN || op.kind() == ClipEdit.Kind.CAP_OUT;
         if (caption) { tabs.getSelectionModel().select(1); selectCaption(op.id()); }
-        else selectClip(op.id());
+        else selectClip(op.kind() == ClipEdit.Kind.MOVE_MANY ? op.ids().get(0) : op.id());
         setStatus(ClipEdit.describe(op).substring(0, 1).toUpperCase() + ClipEdit.describe(op).substring(1) + undoHint());
     }
 
@@ -1582,13 +1643,74 @@ public final class EditorApp extends Application {
         edit(t("legenda {0} no cursor", c.id), () -> { c.clipId = clipId; c.startMs = start; c.endMs = start + dur; });
     }
 
-    private void addCaptionAtCursor() {
+    /** Texto animado novo de 3 s no cursor, numa faixa de texto livre (ou numa faixa nova, se todas estão ocupadas ali). */
+    void addTextAtCursor() {
+        if (project == null) return;
+        long at = Math.max(0, player.positionMs());
+        String id = nextId("x", project.allClips().stream().map(c -> c.id).toList());
+        String[] track = new String[1];
+        edit(t("criou o texto {0}", id), () ->
+                track[0] = ClipEdit.placeOnFreeTrack(project, TextRenderer.newTextClip(id, at, 3000, t("Seu texto")), Project.TrackKind.TEXT).id);
+        selectClip(id);
+        showDetails(TEXT_TAB);
+        textPanel.focusContent();
+        setStatus(t("Texto {0} na faixa {1}: escreva no painel Texto", id, track[0].toUpperCase(java.util.Locale.ROOT)) + undoHint());
+    }
+
+    // mudanças no painel Texto: aparecem na prévia na hora; o passo do desfazer guarda o projeto de antes da 1ª mudança
+    private String liveTextBefore;
+
+    void previewText(String clipId, java.util.function.Consumer<Project.Clip> change) {
+        Project.Clip c = project == null ? null : project.clip(clipId);
+        if (c == null || !c.isText()) return;
+        if (liveTextBefore == null) {
+            if (locked(c)) { textPanel.show(c); return; }
+            liveTextBefore = ProjectFile.toJson(project);
+        }
+        change.accept(c);
+        textLayer.redraw();
+        timelineView.redrawSoon(); // o nome do texto na timeline (leve: não remonta as faixas)
+    }
+
+    private void flushLiveText() {
+        if (liveTextBefore != null) commitText(textPanel.clipId() == null ? "?" : textPanel.clipId(), t("texto"));
+    }
+
+    /** Grava as mudanças ao vivo do painel Texto como um passo do desfazer. */
+    void commitText(String clipId, String what) {
+        if (liveTextBefore == null || project == null) return;
+        String before = liveTextBefore;
+        liveTextBefore = null;
+        if (before.equals(ProjectFile.toJson(project))) return;
+        undo.push(before);
+        if (undo.size() > 100) undo.removeLast();
+        redo.clear();
+        dirty = true;
+        jsonTouched = false;
+        log(t("Você: {0}", t("{0} do texto {1}", what, clipId)), ProjectDiff.describe(ProjectFile.parse(before, new ArrayList<>()), project));
+        refreshAll(List.of());
+    }
+
+    void addCaptionAtCursor() {
         if (project == null || project.clips.isEmpty()) return;
         Timeline tl = new Timeline(project);
-        Timeline.Position pos = tl.locate(player.positionMs());
+        // o cursor em cima de outra legenda: a nova entra logo depois dela (não fica uma por cima da outra)
+        long at = player.positionMs();
+        for (boolean moved = true; moved; ) {
+            moved = false;
+            for (Project.Caption o : project.captions) {
+                long os = tl.captionStartMs(o), oe = os + (o.endMs - o.startMs);
+                if (at >= os && at < oe) { at = oe; moved = true; }
+            }
+        }
+        if (at >= tl.totalMs() - ClipEdit.MIN_MS) { setStatus(t("Não cabe outra legenda aqui: o cursor está numa legenda que vai até o fim")); return; }
+        if (at != player.positionMs()) player.seek(at);
+        Timeline.Position pos = tl.locate(at);
         String clipId = project.clips.get(pos.clipIndex()).id;
-        long start = Math.min(player.positionMs(), tl.totalMs() - 1) - tl.clipStartMs(pos.clipIndex());
-        long end = Math.min(start + 2000, tl.totalMs() - tl.clipStartMs(pos.clipIndex()));
+        long start = Math.min(at, tl.totalMs() - 1) - tl.clipStartMs(pos.clipIndex());
+        long limit = tl.totalMs();
+        for (Project.Caption o : project.captions) { long os = tl.captionStartMs(o); if (os > at) limit = Math.min(limit, os); } // para antes da próxima legenda
+        long end = Math.min(start + 2000, limit - tl.clipStartMs(pos.clipIndex()));
         String id = nextId("t", project.captions.stream().map(x -> x.id).toList());
         edit(t("criou a legenda {0}", id), () -> {
             Project.Caption c = new Project.Caption();
@@ -1754,18 +1876,177 @@ public final class EditorApp extends Application {
         fc.setTitle(t("Adicionar mídia"));
         File last = new File(PREFS.get("ultimaPastaMidia", file.getParent().toString()));
         fc.setInitialDirectory(last.isDirectory() ? last : file.getParent().toFile());
+        // o primeiro filtro já vem escolhido: tudo o que o editor aceita (vídeo, áudio e imagem)
+        List<String> all = new ArrayList<>(), video = new ArrayList<>(), audio = new ArrayList<>(), image = new ArrayList<>();
+        for (String ext : new java.util.TreeSet<>(com.emgn.newzeditor.io.LinkedFolders.MEDIA_EXT)) {
+            String pat = "*." + ext;
+            all.add(pat);
+            if (java.util.Set.of("png", "jpg", "jpeg", "webp", "bmp").contains(ext)) image.add(pat);
+            else if (java.util.Set.of("mp3", "wav", "m4a", "aac", "ogg", "opus", "flac").contains(ext)) audio.add(pat);
+            else video.add(pat);
+        }
         fc.getExtensionFilters().addAll(
-                new FileChooser.ExtensionFilter(t("Vídeo e áudio"), "*.mp4", "*.m4v", "*.mov", "*.m4a", "*.mp3", "*.wav", "*.aac"),
+                new FileChooser.ExtensionFilter(t("Todas as mídias compatíveis"), all),
+                new FileChooser.ExtensionFilter(t("Vídeo"), video),
+                new FileChooser.ExtensionFilter(t("Áudio"), audio),
+                new FileChooser.ExtensionFilter(t("Imagem"), image),
                 new FileChooser.ExtensionFilter(t("Todos os arquivos"), "*.*"));
+        fc.setSelectedExtensionFilter(fc.getExtensionFilters().get(0));
         List<File> files = fc.showOpenMultipleDialog(stage);
         if (files == null || files.isEmpty()) return;
         if (!AutoTest.running) PREFS.put("ultimaPastaMidia", files.get(0).getParent());
         addMediaFiles(files.stream().map(File::toPath).toList());
     }
 
+    /** Põe na lista de mídias (sem trecho) um arquivo usado de onde está. null se o ffprobe não leu. */
+    private Project.Media addFolderMedia(Path real, String path) {
+        OptionalLong dur = MediaPaths.isImage(path) ? OptionalLong.of(5000)
+                : real.equals(dragProbeFile) && dragProbeMs > 0 ? OptionalLong.of(dragProbeMs) : probe.durationMs(real);
+        if (dur.isEmpty()) { setStatus(t("O ffprobe não leu {0}.", real.getFileName())); return null; }
+        String mid = nextId("m", project.media.stream().map(x -> x.id).toList());
+        edit(t("adicionou {0}", real.getFileName()), () -> {
+            Project.Media m = new Project.Media();
+            m.id = mid; m.path = path;
+            if (!MediaPaths.isImage(path)) m.durationMs = dur.getAsLong();
+            try { m.sizeBytes = Files.size(real); } catch (IOException ignored) { }
+            project.media.add(m);
+        });
+        return project.media(mid);
+    }
+
+    // ---------------------------------------------------------------- arrastar para a timeline
+
+    /** O que vai no arrasto: uma mídia do projeto ou um arquivo de pasta vinculada. */
+    static final String DRAG_MEDIA = "newz-midia:", DRAG_FILE = "newz-arquivo:";
+    /** Duração do arquivo de pasta vinculada sendo arrastado (lida em segundo plano; -1 = ainda não). */
+    private volatile Path dragProbeFile;
+    private volatile long dragProbeMs = -1;
+
+    /** O que está sendo arrastado para a timeline. media null = arquivo (de pasta vinculada ou do Windows). */
+    record Dragged(Project.Media media, List<Path> files, boolean linked, Project.TrackKind kind, boolean image, long lenMs, String label) {}
+
+    Dragged draggedFrom(javafx.scene.input.Dragboard db) {
+        if (project == null || file == null) return null;
+        if (db.hasString() && db.getString() != null) {
+            String s = db.getString();
+            if (s.startsWith(DRAG_MEDIA)) {
+                Project.Media m = project.media(s.substring(DRAG_MEDIA.length()));
+                if (m == null) return null;
+                long len = m.durationMs != null ? m.durationMs : MediaPaths.isImage(m.path) ? 5000 : -1;
+                return dragged(m, List.of(), false, m.path, len);
+            }
+            if (s.startsWith(DRAG_FILE)) {
+                Path f = Path.of(s.substring(DRAG_FILE.length()));
+                String n = f.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
+                if (!com.emgn.newzeditor.io.LinkedFolders.MEDIA_EXT.contains(n.substring(n.lastIndexOf('.') + 1))) return null;
+                return dragged(null, List.of(f), true, f.toString(), probeWhileDragging(f));
+            }
+        }
+        if (db.hasFiles()) {
+            List<Path> media = db.getFiles().stream().map(File::toPath).filter(EditorApp::isMediaFile).toList();
+            if (!media.isEmpty()) return dragged(null, media, false, media.get(0).toString(), probeWhileDragging(media.get(0)));
+        }
+        return null;
+    }
+
+    private Dragged dragged(Project.Media m, List<Path> files, boolean linked, String path, long len) {
+        boolean image = MediaPaths.isImage(path);
+        Project.TrackKind kind = isAudioOnly(path) ? Project.TrackKind.AUDIO : Project.TrackKind.VIDEO;
+        String name = path.replace('\\', '/').replaceFirst("^.*/", "");
+        if (files.size() > 1) name = t("{0} arquivos", files.size());
+        return new Dragged(m, files, linked, kind, image, image ? 5000 : len, name);
+    }
+
+    /** Duração de um arquivo arrastado de fora: lida uma vez, em segundo plano (o arrasto não pode travar). */
+    private long probeWhileDragging(Path f) {
+        if (MediaPaths.isImage(f.toString())) return 5000;
+        Path real = f.toAbsolutePath().normalize();
+        if (real.equals(dragProbeFile)) return dragProbeMs;
+        dragProbeFile = real;
+        dragProbeMs = -1;
+        Thread th = new Thread(() -> {
+            long ms = probe.durationMs(real).orElse(-1);
+            if (real.equals(dragProbeFile)) dragProbeMs = ms;
+        }, "newz-ffprobe-arrasto");
+        th.setDaemon(true);
+        th.start();
+        return -1;
+    }
+
+    private void setupTimelineDrop() {
+        timelineView.setOnDragOver(e -> {
+            Dragged d = draggedFrom(e.getDragboard());
+            if (d == null) return;
+            e.acceptTransferModes(javafx.scene.input.TransferMode.COPY);
+            timelineView.showDrop(e.getX(), e.getY(), d.kind(), d.image(), d.lenMs() > 0 ? d.lenMs() : 5000, d.label());
+            e.consume();
+        });
+        timelineView.setOnDragExited(e -> timelineView.clearDrop());
+        timelineView.setOnDragDropped(e -> {
+            Dragged d = draggedFrom(e.getDragboard());
+            if (d == null) return;
+            TimelineView.Drop drop = timelineView.dropAt(e.getX(), e.getY(), d.kind(), d.image(), d.lenMs() > 0 ? d.lenMs() : 5000);
+            timelineView.clearDrop();
+            e.setDropCompleted(drop != null);
+            e.consume();
+            // perguntas (copiar? separar os áudios?) não podem abrir dentro do evento de soltar
+            if (drop != null) javafx.application.Platform.runLater(() -> dropMedia(d, drop));
+        });
+    }
+
+    /** Põe o que foi solto na timeline onde o mouse estava. Devolve o ID do trecho novo (null se não entrou). */
+    String dropMedia(Dragged d, TimelineView.Drop drop) {
+        if (project == null) return null;
+        Project.Media m = d.media();
+        boolean fresh = false;
+        Path real = null;
+        if (m == null) {
+            Path f = d.files().get(0).toAbsolutePath().normalize();
+            if (!d.linked() || d.files().size() > 1) {
+                // arquivo do Windows: entra como na importação (pode perguntar se copia), no lugar do mouse
+                if (!drop.main() && d.files().size() == 1) {
+                    importFile(f, (path, realF) -> {
+                        Project.Media nm = project.media.stream().filter(x -> x.path.equals(path)).findFirst().orElse(null);
+                        if (nm == null) nm = addFolderMedia(realF, path);
+                        if (nm != null) placeAt(nm, d.kind(), drop.startMs(), drop.trackId(), drop.nearId(), true);
+                    });
+                    return null;
+                }
+                seekTo(drop.startMs());
+                addMediaFiles(d.files());
+                return null;
+            }
+            real = f;
+            String path;
+            try { path = ProjectStore.importMedia(file.getParent(), real, ProjectStore.ImportMode.KEEP); }
+            catch (IOException ex) { setStatus(ex.getMessage()); return null; }
+            Path r = real;
+            m = project.media.stream()
+                    .filter(x -> MediaPaths.portabilityIssue(x.path) == null && MediaPaths.resolve(file.getParent(), x.path).equals(r))
+                    .findFirst().orElse(null);
+            if (m == null) { m = addFolderMedia(real, path); fresh = true; }
+            if (m == null) return null;
+        }
+        if (!drop.main()) return placeAt(m, d.kind(), drop.startMs(), drop.trackId(), drop.nearId(), true);
+        long len = m.durationMs != null ? m.durationMs : -1;
+        if (len <= 0) { setStatus(t("Não sei a duração de {0}", m.path)); return null; }
+        String cid = nextId("c", project.allClips().stream().map(x -> x.id).toList());
+        int at = Math.max(0, Math.min(drop.mainIndex(), project.clips.size()));
+        Project.Media mm = m;
+        edit(t("pôs {0} na faixa principal em {1}", m.path.replaceFirst("^.*/", ""), Main.fmt(drop.startMs())), () -> {
+            Project.Clip c = new Project.Clip();
+            c.id = cid; c.mediaId = mm.id; c.sourceInMs = 0; c.sourceOutMs = len;
+            project.clips.add(at, c);
+        });
+        selectClip(cid);
+        setStatus(t("Entrou na faixa principal em {0}", Main.fmt(new Timeline(project).clipStartMs(cid))) + undoHint());
+        if (fresh) offerSplitAudio(cid, real);
+        return cid;
+    }
+
     /**
      * Mídia de uma pasta vinculada: entra pelo caminho completo, sem cópia. kind null = padrão (música vai para uma
-     * faixa de áudio no cursor; vídeo ou imagem, no fim da timeline). Se a mídia já está no projeto, reaproveita.
+     * faixa de áudio no cursor; vídeo ou imagem, no corte mais perto do cursor). Se a mídia já está no projeto, reaproveita.
      */
     void useFromFolder(Path f, Project.TrackKind kind) {
         if (project == null) { setStatus(t("Abra um projeto primeiro")); return; }
@@ -1779,31 +2060,41 @@ public final class EditorApp extends Application {
         catch (IOException e) { setStatus(e.getMessage()); return; }
         if (existing == null && kind == null) { addMediaEntry(path, real); return; }
         if (kind == null && isAudioOnly(path)) kind = Project.TrackKind.AUDIO;
-        if (existing == null) {
-            OptionalLong dur = MediaPaths.isImage(path) ? OptionalLong.of(5000) : probe.durationMs(real);
-            if (dur.isEmpty()) { setStatus(t("O ffprobe não leu {0}.", real.getFileName())); return; }
-            String mid = nextId("m", project.media.stream().map(x -> x.id).toList());
-            edit(t("adicionou {0}", real.getFileName()), () -> {
-                Project.Media m = new Project.Media();
-                m.id = mid; m.path = path;
-                if (!MediaPaths.isImage(path)) m.durationMs = dur.getAsLong();
-                try { m.sizeBytes = Files.size(real); } catch (IOException ignored) { }
-                project.media.add(m);
-            });
-            existing = project.media(mid);
-        }
+        if (kind == null && MediaPaths.isImage(path)) kind = Project.TrackKind.VIDEO; // imagem não entra na principal
+        if (existing == null) existing = addFolderMedia(real, path);
+        if (existing == null) return;
         if (kind != null) { placeOnTrack(existing, kind); return; }
         Project.Media m = existing;
         long len = m.durationMs != null ? m.durationMs : probe.durationMs(real).orElse(5000);
         String cid = nextId("c", project.allClips().stream().map(x -> x.id).toList());
-        edit(t("pôs {0} no fim da timeline", real.getFileName()), () -> {
+        int at = insertIndexAtCursor();
+        edit(t("pôs {0} na timeline, no corte mais perto do cursor", real.getFileName()), () -> {
             Project.Clip c = new Project.Clip();
             c.id = cid; c.mediaId = m.id; c.sourceInMs = 0; c.sourceOutMs = len;
-            project.clips.add(c);
+            project.clips.add(at, c);
         });
+        seekTo(new Timeline(project).clipStartMs(cid));
     }
 
-    /** Adiciona cada arquivo como mídia + um trecho inteiro no fim da timeline. */
+    /**
+     * Onde um vídeo ou imagem novo entra na faixa principal: no corte (começo de trecho ou fim) mais perto do cursor,
+     * em vez de sempre no fim. Nunca divide um trecho.
+     */
+    int insertIndexAtCursor() {
+        int n = project.clips.size();
+        if (n == 0) return 0;
+        Timeline tl = new Timeline(project);
+        long pos = player.positionMs();
+        int best = n;
+        long bestD = Math.abs(tl.mainTotalMs() - pos);
+        for (int i = 0; i < n; i++) {
+            long d = Math.abs(tl.clipStartMs(i) - pos);
+            if (d < bestD) { best = i; bestD = d; }
+        }
+        return best;
+    }
+
+    /** Adiciona cada arquivo como mídia + um trecho inteiro no corte mais perto do cursor. */
     void addMediaFiles(List<Path> files) {
         if (project == null) return;
         for (Path f : files) importFile(f, this::addMediaEntry);
@@ -1828,6 +2119,7 @@ public final class EditorApp extends Application {
             placeOnTrack(project.media(mid), Project.TrackKind.AUDIO);
             return;
         }
+        int at = insertIndexAtCursor();
         edit(t("adicionou {0}", real.getFileName()), () -> {
             Project.Media m = new Project.Media();
             m.id = mid; m.path = path; m.durationMs = dur.getAsLong();
@@ -1835,8 +2127,9 @@ public final class EditorApp extends Application {
             project.media.add(m);
             Project.Clip c = new Project.Clip();
             c.id = cid; c.mediaId = mid; c.sourceInMs = 0; c.sourceOutMs = dur.getAsLong();
-            project.clips.add(c);
+            project.clips.add(at, c);
         });
+        seekTo(new Timeline(project).clipStartMs(cid));
         offerSplitAudio(cid, real);
     }
 
@@ -1928,6 +2221,7 @@ public final class EditorApp extends Application {
 
     boolean save() {
         if (project == null) return false;
+        flushLiveText();
         if (jsonTouched && !ask(t("Há mudanças no JSON não aplicadas"), t("Salvar sem elas?"))) return false;
         String prevAuthor = project.createdBy;
         project.createdBy = "editor";
@@ -2015,7 +2309,10 @@ public final class EditorApp extends Application {
         keys.add(edit, k("Entrada do trecho = cursor"), false, ed, () -> clipFromCursor(true), "I");
         keys.add(edit, k("Saída do trecho = cursor"), false, ed, () -> clipFromCursor(false), "O");
         keys.add(edit, k("Nova legenda no cursor"), false, ed, this::addCaptionAtCursor, "T");
+        keys.add(edit, k("Novo texto no cursor"), false, ed, this::addTextAtCursor, "Shift+T");
         keys.add(edit, k("Apagar o selecionado"), false, ed, this::deleteSelected, "Delete", "Backspace");
+        keys.add(edit, k("Agrupar em bloco"), true, ed, this::groupSelected, "Shortcut+G");
+        keys.add(edit, k("Desfazer o bloco"), true, ed, this::ungroupSelected, "Shortcut+Shift+G");
         keys.add(edit, k("Mover trecho para antes"), false, ed, () -> moveClip(-1), "Alt+Up");
         keys.add(edit, k("Mover trecho para depois"), false, ed, () -> moveClip(1), "Alt+Down");
         keys.add(edit, k("Desfazer"), true, ed, this::undo, "Shortcut+Z");
@@ -2104,6 +2401,7 @@ public final class EditorApp extends Application {
         HBox volRow = new HBox(8, new Label(t("Volume")), vol, volText);
         volRow.setAlignment(Pos.CENTER_LEFT);
         javafx.scene.control.CustomMenuItem volItem = new javafx.scene.control.CustomMenuItem(volRow, false);
+        vol.valueProperty().addListener((o, a, b) -> { if (vol.isValueChanging()) previewTrackVolume(t, b.doubleValue()); });
         vol.setOnMouseReleased(e -> setTrackVolume(t, vol.getValue()));
         vol.setOnKeyReleased(e -> setTrackVolume(t, vol.getValue()));
         menu.getItems().add(volItem);
@@ -2118,6 +2416,7 @@ public final class EditorApp extends Application {
     }
 
     void setTrackVolume(Project.Track t, double pct) {
+        if (t == liveTrack) { t.volume = liveTrackBefore; liveTrack = null; }
         Double v = Math.abs(pct - 100) < 0.5 ? null : Math.round(pct) / 100.0;
         if (Objects.equals(v, t.volume)) return;
         edit(t("volume da faixa {0} em {1} %", t.id.toUpperCase(java.util.Locale.ROOT), Math.round(pct)), () -> t.volume = v);
@@ -2166,39 +2465,59 @@ public final class EditorApp extends Application {
      * nesse tempo, ou numa faixa nova. Devolve o ID do trecho.
      */
     String placeOnTrack(Project.Media m, Project.TrackKind kind) {
+        return placeAt(m, kind, player.positionMs(), null, null, false);
+    }
+
+    /**
+     * Põe a mídia inteira numa faixa extra a partir de start. exact = false: numa faixa desse tipo livre nesse tempo,
+     * ou numa nova. exact = true (soltou na timeline): na faixa trackId0 se ela continuar livre; senão numa faixa
+     * nova perto de nearId (ou de trackId0). Devolve o ID do trecho.
+     */
+    String placeAt(Project.Media m, Project.TrackKind kind, long start, String trackId0, String nearId, boolean exact) {
         if (project == null || m == null) return null;
-        long dur = m.durationMs != null ? m.durationMs : -1;
+        long dur = m.durationMs != null ? m.durationMs : MediaPaths.isImage(m.path) ? 5000 : -1;
         if (dur <= 0) {
             Path f = MediaPaths.resolve(file.getParent(), m.path);
             dur = Files.isRegularFile(f) ? probe.durationMs(f).orElse(-1) : -1;
         }
         if (dur <= 0) { setStatus(t("Não sei a duração de {0}", m.path)); return null; }
-        long start = player.positionMs(), len = dur;
+        long len = dur;
         Project.Track target = null;
-        for (Project.Track t : project.extraTracks()) {
+        if (exact) {
+            Project.Track t = trackId0 == null ? null : project.track(trackId0);
+            if (t != null && t.kind == kind && !t.main && !t.locked && t.clips.stream().allMatch(c -> c.timelineStartMs == null
+                    || c.timelineStartMs + c.durationMs() <= start || c.timelineStartMs >= start + len)) target = t;
+            if (target == null && nearId == null) nearId = trackId0;
+        } else for (Project.Track t : project.extraTracks()) {
             if (t.kind != kind || t.locked) continue;
             boolean free = t.clips.stream().allMatch(c -> c.timelineStartMs == null
                     || c.timelineStartMs + c.durationMs() <= start || c.timelineStartMs >= start + len);
             if (free) { target = t; break; }
         }
-        String trackId = target != null ? target.id
-                : nextId(kind == Project.TrackKind.AUDIO ? "a" : "v", project.tracks.stream().map(x -> x.id).toList());
         boolean create = target == null;
+        String targetId = target == null ? null : target.id, near = nearId;
+        String[] made = new String[1];
         String cid = nextId("c", project.allClips().stream().map(x -> x.id).toList());
         String what = t(kind == Project.TrackKind.AUDIO ? "pôs como música {0} em {1}" : "pôs por cima {0} em {1}", m.path, Main.fmt(start));
         edit(what, () -> {
-            Project.Track t = create ? new Project.Track() : project.track(trackId);
-            if (create) {
-                t.id = trackId;
-                t.kind = kind;
-                t.label = kind == Project.TrackKind.AUDIO ? t("Música") : t("Vídeo por cima");
-                project.tracks.add(t);
-            }
+            Project.Track nearT = near == null ? null : project.track(near);
+            Project.Track t;
+            if (!create) t = project.track(targetId);
+            else if (nearT != null && nearT.main) {
+                // logo acima da principal (imagem solta em cima dela)
+                t = ClipEdit.newTrack(project, kind, null);
+                project.tracks.remove(t);
+                project.tracks.add(project.tracks.indexOf(nearT) + 1, t);
+            } else t = ClipEdit.newTrack(project, kind, nearT != null && nearT.kind == kind ? nearT : null);
+            if (create && kind == Project.TrackKind.AUDIO) t.label = t("Música");
+            made[0] = t.id;
             Project.Clip c = new Project.Clip();
             c.id = cid; c.mediaId = m.id; c.sourceInMs = 0; c.sourceOutMs = len; c.timelineStartMs = start;
             t.clips.add(c);
             t.clips.sort(java.util.Comparator.comparingLong(x -> x.timelineStartMs == null ? 0 : x.timelineStartMs));
         });
+        String trackId = made[0];
+        if (trackId == null) return null;
         timelineView.selectTrack(trackId);
         selectClip(cid);
         if (start + len > new Timeline(project).mainTotalMs())
@@ -2251,8 +2570,63 @@ public final class EditorApp extends Application {
         seekTo(target);
     }
 
+    /** Ctrl+G: junta os itens escolhidos das faixas extras num bloco (andam juntos). */
+    void groupSelected() {
+        if (project == null) return;
+        List<String> ids = timelineView.selection().stream()
+                .filter(id -> project.clip(id) != null && !project.trackOf(project.clip(id)).main).toList();
+        if (ids.size() < 2) {
+            setStatus(t("Escolha 2 ou mais itens das faixas de cima (Ctrl+clique ou Shift+arrastar no vazio). A faixa principal não entra em bloco."));
+            return;
+        }
+        String[] gid = new String[1];
+        edit(t("juntou {0} itens num bloco", ids.size()), () -> gid[0] = ClipEdit.group(project, ids));
+        if (gid[0] == null) return;
+        timelineView.select(project.groupClips(gid[0]).stream().map(c -> c.id).toList());
+        setStatus(t("Bloco {0}: os {1} itens andam juntos. Clique duplo entra no bloco; {2} desfaz o bloco.",
+                gid[0].toUpperCase(java.util.Locale.ROOT), ids.size(), keys.find("Desfazer o bloco").keys()) + undoHint());
+    }
+
+    /** Ctrl+Shift+G: desfaz os blocos dos itens escolhidos (eles ficam onde estão). */
+    void ungroupSelected() {
+        if (project == null) return;
+        java.util.Set<String> groups = new java.util.LinkedHashSet<>();
+        for (String id : timelineView.selection()) {
+            Project.Clip c = project.clip(id);
+            if (c != null && c.groupId != null) groups.add(c.groupId);
+        }
+        if (timelineView.insideGroup() != null) groups.add(timelineView.insideGroup());
+        Project.Clip sc = selectedClip();
+        if (groups.isEmpty() && sc != null && sc.groupId != null) groups.add(sc.groupId);
+        if (groups.isEmpty()) { setStatus(t("Nenhum bloco escolhido")); return; }
+        edit(t("desfez o bloco {0}", String.join(", ", groups).toUpperCase(java.util.Locale.ROOT)), () -> {
+            for (String g : groups) ClipEdit.ungroup(project, g);
+        });
+        timelineView.leaveGroup();
+        setStatus(t("Bloco desfeito: cada item anda sozinho") + undoHint());
+    }
+
+    /** Apaga vários trechos de uma vez (a faixa principal fica com pelo menos um). */
+    private void deleteMany(java.util.Set<String> ids) {
+        List<Project.Clip> cs = new ArrayList<>();
+        for (String id : ids) { Project.Clip c = project.clip(id); if (c != null && !locked(c)) cs.add(c); }
+        if (cs.isEmpty()) return;
+        long mains = cs.stream().filter(c -> project.trackOf(c).main).count();
+        if (mains >= project.clips.size()) { setStatus(t("A faixa principal precisa de pelo menos um trecho")); return; }
+        java.util.Set<String> gone = new java.util.HashSet<>();
+        for (Project.Clip c : cs) gone.add(c.id);
+        long caps = project.captions.stream().filter(x -> gone.contains(x.clipId)).count();
+        if (caps > 0 && !ask(t("Excluir {0} itens?", cs.size()), t("As {0} legenda(s) desses trechos também serão removidas.", caps))) return;
+        edit(t("excluiu {0} itens", cs.size()), () -> {
+            for (Project.Clip c : cs) project.trackOf(c).clips.remove(c);
+            project.captions.removeIf(x -> gone.contains(x.clipId));
+        });
+        setStatus(t("{0} itens apagados", cs.size()) + undoHint());
+    }
+
     /** Delete: apaga o trecho ou a legenda que você escolheu por último. */
     void deleteSelected() {
+        if (!"caption".equals(lastSelection) && timelineView.selection().size() > 1) { deleteMany(timelineView.selection()); return; }
         if ("caption".equals(lastSelection) && selectedCaption() != null) {
             String id = selectedCaption().id;
             deleteCaption();
@@ -2484,7 +2858,19 @@ public final class EditorApp extends Application {
             HBox row = new HBox(10, thumb, text);
             row.setAlignment(Pos.CENTER_LEFT);
             setGraphic(row);
-            setTooltip(new Tooltip(m.path + (m.durationMs != null ? "\n" + Main.fmt(m.durationMs) : "")));
+            setTooltip(new Tooltip(m.path + (m.durationMs != null ? "\n" + Main.fmt(m.durationMs) : "") + "\n" + t("Arraste para a timeline")));
+            String mediaId = m.id;
+            setOnDragDetected(e -> {
+                if (getItem() == null) return;
+                javafx.scene.input.Dragboard db = startDragAndDrop(javafx.scene.input.TransferMode.COPY);
+                javafx.scene.input.ClipboardContent cc = new javafx.scene.input.ClipboardContent();
+                cc.putString(DRAG_MEDIA + mediaId);
+                db.setContent(cc);
+                javafx.scene.SnapshotParameters sp = new javafx.scene.SnapshotParameters();
+                sp.setFill(javafx.scene.paint.Color.TRANSPARENT);
+                db.setDragView(thumb.snapshot(sp, null));
+                e.consume();
+            });
         }
     }
 

@@ -42,6 +42,36 @@ public interface MediaProbe {
             return cache.computeIfAbsent(key, k -> run(file));
         }
 
+        private final java.util.Set<String> pending = ConcurrentHashMap.newKeySet();
+        private final java.util.concurrent.ExecutorService worker = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+            Thread t = new Thread(r, "newz-ffprobe");
+            t.setDaemon(true);
+            return t;
+        });
+
+        /**
+         * Para a thread da tela: devolve na hora o que já está no cache; se ainda não leu, devolve vazio,
+         * roda o ffprobe em segundo plano e chama {@code onReady} (em outra thread) quando terminar.
+         */
+        public MediaProbe later(Runnable onReady) {
+            return file -> {
+                String key;
+                try {
+                    key = file.toAbsolutePath() + "|" + Files.getLastModifiedTime(file).toMillis() + "|" + Files.size(file);
+                } catch (IOException e) {
+                    return OptionalLong.empty();
+                }
+                OptionalLong hit = cache.get(key);
+                if (hit != null) return hit;
+                if (pending.add(key)) worker.execute(() -> {
+                    cache.put(key, run(file));
+                    pending.remove(key);
+                    onReady.run();
+                });
+                return OptionalLong.empty();
+            };
+        }
+
         private static OptionalLong run(Path file) {
             try {
                 Process p = new ProcessBuilder(executable(), "-v", "error",

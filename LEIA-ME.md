@@ -13,7 +13,7 @@ No PowerShell, dentro desta pasta:
 Ele abre no **menu inicial**: seus projetos em cartões (com capa e duração), os usados por último primeiro. Um clique abre; a casinha no canto volta para o menu.
 
 - **Novo projeto**: dá um nome e ele cria a pasta em `projetos\<nome>\` com `midia\` dentro.
-- **Arraste um vídeo** para a janela: no menu, vira um projeto novo; dentro de um projeto, entra no fim da timeline. Arrastar um `.newz.json` abre o projeto.
+- **Arraste um vídeo** para a janela: no menu, vira um projeto novo; dentro de um projeto, entra no corte mais perto do cursor (no começo, entre dois trechos ou no fim). Arrastar um `.newz.json` abre o projeto.
 - **Vídeo de qualquer pasta ou disco**: o editor pergunta *Copiar para o projeto* (recomendado: a pasta fica completa e pode ir para outro PC) ou *Usar de onde está* (não ocupa espaço, mas só funciona neste PC). Dá para marcar "Lembrar minha escolha". O original nunca é alterado.
 - **Abrir outro…** abre um projeto que está em qualquer lugar; ele passa a aparecer no menu. Botão direito num cartão: "Mostrar na pasta" ou "Tirar da lista de recentes".
 
@@ -55,7 +55,7 @@ Os divisores lembram o tamanho. Ctrl+1 e Ctrl+2 escondem ou mostram a biblioteca
 | Barra de cima | Casinha = menu inicial. Menus **Arquivo**, **Editar** e **Exibir** (cada item mostra a tecla). Disquete = salvar, setas = desfazer e refazer. No meio, o nome do projeto e "salvo" / "não salvo". Copiar = pedido para IA. Meio círculo = tema escuro/claro. Paleta = cor de destaque (Azul EMGN, Verde EMGN, Roxo APSO, Rosa APSO). Teclado = tela de atalhos (F1). |
 | Biblioteca | Mídias do projeto e se o arquivo foi encontrado. **Importar** (Ctrl+I) traz um vídeo de qualquer pasta (MP3/WAV/M4A entram como música). **Música** e **Por cima** põem a mídia escolhida numa faixa extra, a partir do cursor. **Relocalizar** ou **Procurar automaticamente** quando a mídia mudou de pasta. |
 | Prévia | Toca a montagem com áudio, pulando os trechos removidos, junto com as músicas e o vídeo por cima das outras faixas. A legenda aparece por cima de tudo. Botões: início, corte anterior, tocar, próximo corte. |
-| Timeline | Uma linha por faixa: legendas, vídeos (a de cima cobre a de baixo) e áudios, com miniaturas e forma de onda. No cabeçalho de cada faixa: olho (esconder), cadeado (travar), **M** (mudo) e **S** (solo, só na prévia). Botão direito no nome: volume, renomear, nova faixa, apagar faixa. Zoom: **−**, **+**, **Tudo** ou Ctrl+roda do mouse. **Altura das faixas**: régua ↕ ao lado do zoom, Alt+roda do mouse ou Shift+↑/↓ (a timeline cresce para caber; a divisória entre prévia e timeline também pode ser arrastada). Clique ou arraste no vazio ou na régua para mover o cursor. **Arraste um trecho** para qualquer lugar: na faixa principal ele entra na posição e o resto encosta; nas outras faixas fica no instante solto. Pode trocar de faixa (vídeo com vídeo, áudio com áudio), sair da principal ou entrar nela. Soltar em cima de outro trecho, na linha das legendas (vídeo) ou abaixo de tudo (áudio) **cria uma faixa nova sozinho**. **Puxe a borda** de um trecho ou legenda para cortar ou esticar (para encostado no vizinho). O arrasto gruda no cursor e nas bordas dos outros itens (segure Alt para não grudar); Ctrl+Z desfaz. Clique num trecho ou legenda para editar. Item com erro fica vermelho. |
+| Timeline | Uma linha por faixa: legendas, vídeos (a de cima cobre a de baixo) e áudios, com miniaturas e forma de onda. No cabeçalho de cada faixa: olho (esconder), cadeado (travar), **M** (mudo) e **S** (solo, só na prévia). Botão direito no nome: volume, renomear, nova faixa, apagar faixa. Zoom: **−**, **+**, **Tudo** ou Ctrl+roda do mouse. **Altura das faixas**: régua ↕ ao lado do zoom, Alt+roda do mouse ou Shift+↑/↓ (a timeline cresce para caber; a divisória entre prévia e timeline também pode ser arrastada). Clique ou arraste no vazio ou na régua para mover o cursor. **Arraste um trecho** para qualquer lugar: na faixa principal ele entra na posição e o resto encosta; nas outras faixas fica no instante solto. Pode trocar de faixa (vídeo com vídeo, áudio com áudio), sair da principal ou entrar nela. Soltar em cima de outro trecho, na linha das legendas (vídeo) ou abaixo de tudo (áudio) **cria uma faixa nova sozinho**. **Puxe a borda** de um trecho ou legenda para cortar ou esticar (para encostado no vizinho). O arrasto gruda no cursor e nas bordas dos outros itens (segure Alt para não grudar); Ctrl+Z desfaz. **Da biblioteca para a timeline:** arraste uma mídia (ou um arquivo das pastas vinculadas) e solte onde quiser: em cima da faixa principal entra no corte mais perto (uma linha mostra onde); numa faixa de cima começa no ponto do mouse; se ali já tem algo, ou se soltar nas legendas, cria uma faixa nova. Enquanto arrasta, a timeline mostra o lugar e o tempo. **Blocos:** Ctrl+clique escolhe vários itens, Shift+arrastar no vazio faz uma caixa de seleção; Ctrl+G junta os itens das faixas de cima num bloco (andam juntos, cada um na sua faixa), clique duplo entra no bloco para mexer num item sozinho, Ctrl+Shift+G desfaz o bloco. Delete apaga todos os escolhidos. Clique num trecho ou legenda para editar. Item com erro fica vermelho. |
 | Detalhes › Trechos (sem ícone; os botões estão na timeline) | Trechos de todas as faixas. Entrada/saída em ms do original, "Na timeline" (onde começa a música ou o vídeo por cima), volume em %, cortar começo/fim no cursor, dividir no cursor, excluir, mudar a ordem. |
 | Detalhes › Legendas | Trecho, início/fim (ms a partir do início do trecho), texto, nova legenda no cursor. |
 | Detalhes › JSON | O mesmo JSON que a IA escreve. Dá para mexer e **Aplicar JSON**. |
@@ -75,7 +75,8 @@ Os divisores lembram o tamanho. Ctrl+1 e Ctrl+2 escondem ou mostram a biblioteca
 | Alt+S | Dividir só o trecho escolhido |
 | I / O | Cortar o começo / o fim do trecho no cursor |
 | T | Nova legenda no cursor |
-| Delete | Apagar o trecho ou a legenda que você escolheu |
+| Delete | Apagar o trecho ou a legenda que você escolheu (ou todos os itens escolhidos) |
+| Ctrl+G / Ctrl+Shift+G | Juntar os itens escolhidos num bloco / desfazer o bloco |
 | Alt+↑ / Alt+↓ | Mover o trecho para antes / depois |
 | Ctrl+Z / Ctrl+Y | Desfazer / refazer (Ctrl+Shift+Z também refaz) |
 | Ctrl+S, Ctrl+E | Salvar, exportar MP4 |
@@ -91,7 +92,7 @@ Com o cursor numa caixa de texto, as teclas sem Ctrl escrevem normalmente; só o
 
 | Mais | O que faz |
 | --- | --- |
-| Exportar MP4 (Ctrl+E) | Gera um MP4 igual à prévia, com as legendas no vídeo, em `exportado\`. Mostra o progresso; no fim, "Abrir vídeo" ou "Mostrar na pasta". Exporta o que está na prévia, mesmo sem salvar. |
+| Exportar MP4 (Ctrl+E) | Gera um MP4 igual à prévia, com todas as faixas (vídeo e imagem por cima, música, texto animado) e as legendas no vídeo, em `exportado\`. Mostra o progresso; no fim, "Abrir vídeo" ou "Mostrar na pasta". Exporta o que está na prévia, mesmo sem salvar. |
 | Salvar | Valida antes. Se um corte ou legenda estiver errado, não grava e aponta o item. |
 | Rodapé | "Sem problemas" ou a contagem de erros e avisos. Clique para abrir a lista. |
 | Copiar pedido para IA | Copia regras, mídias com duração e o JSON atual para colar no Claude ou no GPT. |

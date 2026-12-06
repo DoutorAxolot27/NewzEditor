@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Projeto NewzEditor (formato v2). Tempos sempre em milissegundos inteiros.
+ * Projeto NewzEditor (formato v3: v2 + faixa de texto animado e blocos). Tempos sempre em milissegundos inteiros.
  * <p>
  * {@link #tracks} tem todas as faixas, na ordem das camadas (as de depois ficam por cima).
  * Uma delas é a faixa principal ({@link #main}): trechos em sequência, sem buraco, como na v1.
@@ -12,7 +12,7 @@ import java.util.List;
  */
 public final class Project {
     public static final String FORMAT = "newzeditor-project";
-    public static final int FORMAT_VERSION = 2;
+    public static final int FORMAT_VERSION = 3;
     public static final String TIME_UNIT = "ms";
 
     public String title;
@@ -26,6 +26,8 @@ public final class Project {
     public final Track main = new Track();
     public final List<Track> tracks = new ArrayList<>();
     public final List<Caption> captions = new ArrayList<>();
+    /** Blocos (v3): itens das faixas extras que andam juntos; cada trecho aponta com groupId. */
+    public final List<Group> groups = new ArrayList<>();
 
     public Project() {
         main.id = "v1";
@@ -68,6 +70,19 @@ public final class Project {
         return tracks.stream().filter(t -> t != main).toList();
     }
 
+    public Group group(String id) {
+        for (Group g : groups) if (g.id.equals(id)) return g;
+        return null;
+    }
+
+    /** Trechos de um bloco, em qualquer faixa. */
+    public List<Clip> groupClips(String groupId) {
+        List<Clip> out = new ArrayList<>();
+        if (groupId == null) return out;
+        for (Track t : tracks) for (Clip c : t.clips) if (groupId.equals(c.groupId)) out.add(c);
+        return out;
+    }
+
     public List<Clip> allClips() {
         List<Clip> out = new ArrayList<>();
         for (Track t : tracks) out.addAll(t.clips);
@@ -75,7 +90,7 @@ public final class Project {
     }
 
     public enum TrackKind {
-        VIDEO("video"), AUDIO("audio");
+        VIDEO("video"), AUDIO("audio"), TEXT("text");
         public final String json;
         TrackKind(String json) { this.json = json; }
         public static TrackKind of(String s) {
@@ -124,9 +139,50 @@ public final class Project {
         public Long timelineStartMs;
         /** Volume do trecho (1 = original); null = 1. */
         public Double volume;
+        /** Bloco (v3) a que o trecho pertence; só fora da faixa principal. */
+        public String groupId;
+        /** Só na faixa de texto (v3): o texto e o estilo. Trecho de texto não tem mídia: sourceInMs = 0 e sourceOutMs = durationMs. */
+        public Text text;
+        /** Animação de entrada e de saída (v3, trechos de texto). */
+        public Anim animIn, animOut;
         public String label;
 
         public long durationMs() { return sourceOutMs - sourceInMs; }
+
+        public boolean isText() { return text != null; }
+    }
+
+    /** Texto de um trecho da faixa de texto. Posição e tamanho são relativos ao quadro do vídeo. */
+    public static final class Text {
+        public String content;
+        public String font;
+        /** Altura da letra, em % da altura do vídeo (padrão 8). */
+        public Double sizePct;
+        /** Cor #RRGGBB ou #RRGGBBAA (padrão branco). */
+        public String color;
+        public Boolean bold, italic;
+        /** Centro do texto no quadro, de 0 a 1 (padrão 0,5 e 0,5). */
+        public Double x, y;
+        /** left, center (padrão) ou right. */
+        public String align;
+        public String outlineColor;
+        public String background;
+
+        public static final java.util.Set<String> ALIGNS = java.util.Set.of("left", "center", "right");
+    }
+
+    /** Animação de entrada ou saída. */
+    public static final class Anim {
+        public String type;
+        public long durationMs;
+
+        public static final List<String> TYPES = List.of("fade", "slide-up", "slide-down", "slide-left", "slide-right", "zoom", "pop", "typewriter");
+    }
+
+    /** Bloco: itens que andam juntos (vem de um modelo ou de "agrupar"). */
+    public static final class Group {
+        public String id;
+        public String label;
     }
 
     public static final class Caption {

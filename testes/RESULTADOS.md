@@ -1,10 +1,74 @@
 # Resultados dos testes
 
+## 06/12/2026 (2): arrastar da biblioteca para a timeline e M4 blocos
+
+- **Pedido do usuário:** "por que não consigo arrastar de mídias para onde eu quero na timeline?" Antes, a mídia só entrava pelo botão ou clique duplo, no corte mais perto do cursor.
+- **Arrastar para a timeline:** mídias da biblioteca, arquivos das pastas vinculadas e arquivos do Windows. Em cima da principal entra no corte mais perto do mouse (linha mostra onde); numa faixa de cima do mesmo tipo começa no mouse (gruda nos cortes e no cursor); se o lugar está ocupado, faixa nova logo acima; nas legendas, faixa nova de vídeo por cima; imagem nunca vai para a principal. A timeline mostra o fantasma com nome, tempo e faixa. A duração de um arquivo de pasta é lida em segundo plano (o arrasto não trava). Corrigido no caminho: soltar depois do último trecho quebrava (posição do fim).
+- **Autoteste fase B:** principal em 0:01 → 1º trecho; perto do fim → no fim; nas legendas em 0:02 → faixa nova começando em 2000 ms; em cima de trecho ocupado → faixa nova logo acima; espaço livre → a própria faixa; música em 0:01,5 → faixa de áudio em 1500 ms; sem erro de validação; Ctrl+Z volta tudo. Print: `testes/prova-soltar-biblioteca.png`.
+- **M4 blocos:** Ctrl+clique e Shift+caixa escolhem vários; Ctrl+G junta os itens das faixas de cima num bloco (`groups` + `groupId`, v3); arrastar um item leva o bloco todo, cada um na sua faixa (para não cair em cima de outro trecho, o bloco não anda); clique duplo entra no bloco (contorno tracejado) e o item anda sozinho; clique fora sai; Ctrl+Shift+G desfaz; Delete apaga todos os escolhidos; dividir mantém as duas metades no bloco; bloco que fica com 1 item se desfaz.
+- **Autoteste fase M4** (eventos de mouse de verdade): 15 itens OK, entre eles "arrastar um item do bloco leva os dois (texto 2000, vídeo 2000)" e "dentro do bloco, o texto anda sozinho (texto 2500, vídeo 2000)". Print: `testes/prova-blocos.png`.
+- **Testes de unidade:** novo `blocoAndaJuntoEDesagrupa`; todos passam. **Autoteste completo:** PASSOU.
+
+## 06/12/2026: M3 MP4 com todas as faixas e texto animado
+
+- **O que entrou no MP4:** vídeo e imagem por cima (centralizados, encaixados no quadro, só no intervalo deles), som de todas as faixas misturado (volume da faixa × trecho; faixa muda fica fora), texto animado desenhado pelo editor (mesma conta da prévia; só os quadros das animações são desenhados um a um, o meio parado é uma imagem só) e as legendas por cima de tudo. Faixa oculta não aparece. O MP4 continua com a duração da faixa principal.
+- **Novo teste `ExportLayersTest`** (exemplo + imagem vermelha 1–2 s, vídeo por cima do original 8–9 s em 2,5–3,5 s, texto "TESTE" com caixa preta 6,6–8,6 s, tom de 2000 Hz numa faixa de música a partir de 7 s): exportou em 3,6 s; duração 9000 ms; centro vermelho rgb[251,1,0] em 1,5 s e normal em 2,2 s; vídeo por cima difere 0,04 do original 8,5 s (o de baixo, 5,20) e some em 3,7 s; texto no meio da tela 0,0 antes, 17,0 entrando, 43,4 inteiro, 0,0 depois; tom de 2000 Hz 1446 em 7,5 s e 0 em 5 s; em 3,25 s o som principal e o do vídeo por cima com a mesma força (2896 e 2896).
+- **Avisos antigos tirados:** "ainda não entra no MP4" (validação e painel Áudio). O aviso de trecho que passa do fim da faixa principal continua.
+- **Testes de unidade:** 61, todos passam. **Autoteste completo:** PASSOU.
+
+## 05/12/2026 (noite, 10): travada ao entrar no projeto
+
+- **Pista do usuário:** "acho que é só quando entra e tem que esperar". A caixa-preta mostrou, ao abrir, o `ffprobe` de cada mídia rodando na thread da tela (até 1 s cada, com os vídeos de 9 min).
+- **Correção:** a validação na tela não espera mais o `ffprobe`: usa a duração escrita no projeto, roda o `ffprobe` em segundo plano (`MediaProbe.Ffprobe.later`) e valida de novo quando ele termina. Ao abrir a cópia do aaa2, o `ffprobe` sumiu das travadas.
+- **Nova fase Y do autoteste** (`$env:NEWZ_AUTOTESTE_FASE="tocar"`, opcionais `NEWZ_AUTOTESTE_ESPERA` e `NEWZ_AUTOTESTE_TEXTO`): toca 10 s e mede se a agulha empaca. Na cópia do aaa2, tocando logo ao entrar e com um texto entrando: andou 9,7 s em 10 s, agulha parada no máximo 359 ms (a partida), janela no máximo 127 ms, nenhuma busca repetida do reserva.
+- **Autoteste completo:** PASSOU. Testes de unidade passam.
+- **Ainda não repetido:** a travada longa que o usuário viu tocando. A janela dele não parou acima de 0,3 s naquela hora, então a suspeita é o player de vídeo empacar.
+
+## 05/12/2026 (noite, 9): arrastar com o vídeo tocando
+
+- **Pedido:** "tentei mover o vídeo ou texto com o vídeo aberto e travou".
+- **Nova fase Z do autoteste:** arrasta como a mão (um passo por quadro, 45 quadros) com o vídeo tocando: texto, vídeo por cima, áudio e trecho principal. Mede a maior parada da janela arrastando, ao soltar e depois.
+- **Medido numa cópia do projeto aaa2** (vídeos de 9 min e 1,2 GB; só o JSON copiado, mídias só lidas), sem zoom, com zoom 2× e 20×: arrastando no máximo 46 ms por quadro; soltar até 186 ms (trecho principal, que precisa reposicionar o vídeo); o vídeo continua tocando. Não repetiu a travada.
+- **Caixa-preta mais sensível:** agora grava paradas a partir de 0,3 s (antes 1 s), para pegar engasgos curtos seguidos; passa de 1 MB e vira `travadas.old.log`.
+- **Para medir de novo:** `$env:NEWZ_AUTOTESTE_FASE="arrastar"` (e opcional `$env:NEWZ_AUTOTESTE_ZOOM="2"`) antes do `autoteste <projeto>`: roda só a fase Z numa cópia.
+- **Autoteste completo:** PASSOU.
+
+## 05/12/2026 (noite, 8): régua do texto sem travar e faixa vazia some sozinha
+
+- **Travada na régua Horizontal:** a caixa-preta (`travadas.log`) mostrou a causa: cada mudança no texto refazia a prévia principal, que buscava o vídeo de novo (até 2 s parada). Agora a prévia principal só se refaz quando a faixa principal muda de verdade; arrastando a régua, só o texto é redesenhado. Medido: 0,44 ms por passo arrastando; 48 ms num clique com o vídeo tocando (e ele continua tocando).
+- **Faixa vazia some:** a faixa extra que tinha itens e ficou sem nada (apagou ou arrastou o último para fora) sai sozinha, como no Clipchamp. Faixa criada vazia pelo **+ Faixa** fica até receber algo. Ctrl+Z traz de volta.
+- **Testes:** `FormatV3Test.faixaQueFicaVaziaSome` passa.
+- **Autoteste:** PASSOU (novos: régua horizontal leve, clique tocando sem travar, faixa TX2 some ao apagar o único texto).
+
+## 05/12/2026 (noite, 7): M2 texto animado na prévia, painel Texto e faixa automática
+
+- **Ícone Texto (à esquerda, ou Shift+T):** cria um texto animado de 3 s no cursor. Se já tem texto naquele pedaço, vai para uma **faixa de texto nova sozinho** (como no Clipchamp), em vez de ficar um por cima do outro. A legenda (tecla T, painel Legendas) continua existindo.
+- **Prévia:** os textos aparecem por cima do vídeo (acima do vídeo por cima, abaixo da legenda), com as animações (esmaecer, subir, descer, deslizar, zoom, pop, máquina de escrever). A conta fica em `TextRenderer`, para o MP4 (M3) sair igual.
+- **Painel Texto (ícone Texto à direita; abre ao clicar num texto):** conteúdo, fonte, negrito/itálico, tamanho, cor, contorno, caixa atrás, alinhamento, posição e animação de entrada/saída. Muda na prévia na hora; cada mudança vira um passo do Ctrl+Z (a digitação vira um passo depois de uma pausa).
+- **Legendas:** legenda nova com o cursor em cima de outra entra logo depois dela, e para antes da próxima.
+- **Testes:** `TextRendererTest` (animações e cores) e `FormatV3Test` (texto por cima de outro cria faixa nova) passam.
+- **Autoteste:** PASSOU (nova fase "M2) TEXTO ANIMADO NA PRÉVIA E PAINEL TEXTO", print `prova-texto-previa.png`). Agulha: 0,82 ms por quadro.
+- **Ainda não:** o texto não sai no MP4 (M3).
+
+## 05/12/2026 (noite, 6): M1 formato v3, volume ao vivo e caixa-preta das travadas
+
+- **M1 (formato v3):** faixa de texto (`kind: "text"`) com conteúdo, fonte, tamanho, cor, posição, contorno, caixa e animação de entrada/saída (fade, slide-*, zoom, pop, typewriter); `groups` na raiz e `groupId` nos trechos das faixas extras. O editor lê v1 a v3 e grava v3. Esquema `formato/newzeditor-projeto.v3.schema.json`, `docs/FORMATO.md` e o pedido para a IA atualizados. Na timeline o texto aparece numa faixa rosa "Texto" por cima; na prévia ainda não (é o M2).
+- **Volume ao vivo:** arrastar o volume (do trecho ou da faixa) já muda o som na hora; soltar vira um passo só de desfazer.
+- **Caixa-preta:** se a janela travar mais de 1 s, o editor grava o que estava fazendo em `travadas.log` (fora do git).
+- **Testes:** `FormatV3Test` (ida e volta, esquema, v2 recusa texto e blocos, mensagens de erro, texto cresce para a esquerda) e os demais passam.
+- **Autoteste:** PASSOU (novo: fase "M1) TEXTO ANIMADO NO FORMATO v3", print `prova-texto-timeline.png`; checa o volume ao vivo). Agulha: 0,98 ms por quadro.
+
+## 05/12/2026 (noite, 5): vídeo e imagem entram no cursor
+
+- **O que mudou:** importar, arrastar para a janela ou clicar duas vezes num vídeo das pastas agora põe o trecho no **corte mais perto do cursor** (começo, entre dois trechos ou fim), em vez de sempre no fim. Nunca divide um trecho; a agulha vai para o começo do trecho novo.
+- **Autoteste:** PASSOU (novo: com o cursor em 0:00.300, o vídeo entra no começo).
+- **Plano novo:** modelos salvos + texto animado (M1 a M5) em `docs/PLANEJAMENTO.md`.
+
 ## 05/12/2026 (noite, 4): pastas vinculadas (ex.: Músicas) para todos os projetos e para o Claude
 
 - **O que mudou:**
   - seção **PASTAS** na biblioteca: + vincula uma pasta; ela aparece em todos os projetos, com as subpastas (abrem ao clicar);
-  - clique duplo num arquivo põe no projeto **sem copiar** (caminho completo com /): música vai para uma faixa de áudio no cursor; vídeo, no fim da timeline. Botão direito: pôr como música, pôr por cima, mostrar no Explorador, desvincular;
+  - clique duplo num arquivo põe no projeto **sem copiar** (caminho completo com /): música vai para uma faixa de áudio no cursor; vídeo, no corte mais perto do cursor. Botão direito: pôr como música, pôr por cima, mostrar no Explorador, desvincular;
   - a lista fica em `pastas-vinculadas.json`, ao lado do editor (fora do git). O Claude lê o mesmo arquivo (regras no `CLAUDE.md`), e o "Copiar pedido para IA" inclui as pastas, as subpastas e os arquivos;
   - o editor relê as pastas ao abrir um projeto e ao voltar para a janela.
 - **Testes automáticos:** novo `LinkedFoldersTest` (gravar/ler, subpastas primeiro, só mídias, arquivo com defeito). **Autoteste:** nova fase P (pasta e subpasta na biblioteca, música pelo caminho completo sem cópia, no cursor, Ctrl+Z). Usa um arquivo de pastas só do teste. Print: `testes/prova-pastas.png`.

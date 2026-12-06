@@ -21,7 +21,9 @@ public final class ClipEdit {
         TRIM_IN,
         /** Puxa o fim. */
         TRIM_OUT,
-        CAP_MOVE, CAP_IN, CAP_OUT
+        CAP_MOVE, CAP_IN, CAP_OUT,
+        /** Vários trechos das faixas extras andam juntos (um bloco ou uma seleção); id = os IDs separados por vírgula. */
+        MOVE_MANY
     }
 
     /**
@@ -36,6 +38,9 @@ public final class ClipEdit {
         /** Para a faixa principal (vindo de qualquer faixa de vídeo), na posição toIndex. */
         public static Op toMain(String id, String mainId, int toIndex) { return new Op(Kind.MOVE, id, 0, mainId, toIndex); }
         public static Op of(Kind k, String id, long delta) { return new Op(k, id, delta, null, -1); }
+        /** Anda com vários trechos das faixas extras ao mesmo tempo, cada um na sua faixa. */
+        public static Op moveMany(java.util.Collection<String> ids, long delta) { return new Op(Kind.MOVE_MANY, String.join(",", ids), delta, null, -1); }
+        public java.util.List<String> ids() { return java.util.List.of(id.split(",")); }
     }
 
     /** Destino "faixa nova": vídeo entra em cima de todos, áudio embaixo de todos. */
@@ -50,6 +55,7 @@ public final class ClipEdit {
             case CAP_MOVE -> t("arrastou a legenda {0}", op.id());
             case CAP_IN -> t("puxou o começo da legenda {0}", op.id());
             case CAP_OUT -> t("puxou o fim da legenda {0}", op.id());
+            case MOVE_MANY -> t("arrastou {0} itens juntos", op.ids().size());
         };
     }
 
@@ -83,6 +89,7 @@ public final class ClipEdit {
                 b.sourceOutMs = c.sourceOutMs;
                 b.volume = c.volume;
                 b.label = c.label;
+                b.groupId = c.groupId; // as duas metades continuam no bloco
                 if (!t.main) b.timelineStartMs = start + inClip;
                 c.sourceOutMs = b.sourceInMs;
                 t.clips.add(i + 1, b);
@@ -101,6 +108,7 @@ public final class ClipEdit {
     public static String apply(Project p, Op op) {
         return switch (op.kind()) {
             case MOVE, TRIM_IN, TRIM_OUT -> clip(p, op);
+            case MOVE_MANY -> many(p, op);
             default -> caption(p, op);
         };
     }
@@ -126,7 +134,8 @@ public final class ClipEdit {
                         floor = Math.max(floor, o.timelineStartMs + o.durationMs());
                 in = Math.max(in, c.sourceInMs - (c.timelineStartMs - floor));
             }
-            in = Math.max(0, Math.min(in, c.sourceOutMs - MIN_MS));
+            // texto não tem arquivo: pode crescer para a esquerda (depois volta a ter sourceInMs = 0)
+            in = Math.max(c.isText() ? Long.MIN_VALUE / 4 : 0, Math.min(in, c.sourceOutMs - MIN_MS));
             long moved = in - c.sourceInMs;
             if (moved == 0) return null;
             if (c.timelineStartMs != null) c.timelineStartMs = c.timelineStartMs + moved;
@@ -160,7 +169,8 @@ public final class ClipEdit {
         Project.Track to = op.toTrack() == null ? from : NEW_TRACK.equals(op.toTrack()) ? null : p.track(op.toTrack());
         if (op.toTrack() != null && !NEW_TRACK.equals(op.toTrack()) && to == null) return t("faixa {0} não existe", op.toTrack());
         if (to != null && to.kind != from.kind)
-            return from.kind == Project.TrackKind.AUDIO ? t("áudio só vai para faixas de áudio") : t("vídeo só vai para faixas de vídeo");
+            return from.kind == Project.TrackKind.AUDIO ? t("áudio só vai para faixas de áudio")
+                    : from.kind == Project.TrackKind.TEXT ? t("texto só vai para faixas de texto") : t("vídeo só vai para faixas de vídeo");
         if (to != null && to != from && to.locked) return t("a faixa {0} está travada", up(to.id));
 
         // para a faixa principal: entra na posição (a principal não tem buracos)
@@ -170,6 +180,7 @@ public final class ClipEdit {
             if (from.main && p.clips.indexOf(c) == j) return null;
             from.clips.remove(c);
             c.timelineStartMs = null;
+            c.groupId = null; // a principal não tem blocos
             p.clips.add(j, c);
             return null;
         }
@@ -192,19 +203,57 @@ public final class ClipEdit {
      */
     public static Project.Track newTrack(Project p, Project.TrackKind kind, Project.Track near) {
         Project.Track t = new Project.Track();
-        String prefix = kind == Project.TrackKind.AUDIO ? "a" : "v";
+        String prefix = kind == Project.TrackKind.AUDIO ? "a" : kind == Project.TrackKind.TEXT ? "tx" : "v";
         int n = 1;
         while (p.track(prefix + n) != null) n++;
         t.id = prefix + n;
         t.kind = kind;
-        t.label = kind == Project.TrackKind.AUDIO ? t("Áudio") : t("Vídeo por cima");
+        t.label = kind == Project.TrackKind.AUDIO ? t("Áudio") : kind == Project.TrackKind.TEXT ? t("Texto") : t("Vídeo por cima");
         if (near == null) p.tracks.add(t);
         else {
             int i = p.tracks.indexOf(near);
             // na tela os vídeos aparecem de trás para frente: "acima" de um vídeo é depois dele na lista
-            p.tracks.add(kind == Project.TrackKind.VIDEO ? i + 1 : i, t);
+            p.tracks.add(kind != Project.TrackKind.AUDIO ? i + 1 : i, t);
         }
         return t;
+    }
+
+    /** Faixas extras que têm algum trecho (para {@link #removeEmptied} saber quais ficaram vazias). */
+    public static java.util.Set<String> withClips(Project p) {
+        java.util.Set<String> s = new java.util.HashSet<>();
+        for (Project.Track t : p.extraTracks()) if (!t.clips.isEmpty()) s.add(t.id);
+        return s;
+    }
+
+    /**
+     * Tira as faixas extras que tinham trechos e ficaram vazias (como no Clipchamp). Faixa criada vazia de propósito
+     * (botão + Faixa) fica até receber algo.
+     *
+     * @return os IDs das faixas tiradas
+     */
+    public static java.util.List<String> removeEmptied(Project p, java.util.Set<String> hadClips) {
+        java.util.List<String> gone = new java.util.ArrayList<>();
+        p.tracks.removeIf(t -> {
+            boolean drop = !t.main && t.clips.isEmpty() && hadClips.contains(t.id);
+            if (drop) gone.add(t.id);
+            return drop;
+        });
+        return gone;
+    }
+
+    /**
+     * Põe um trecho novo (com timelineStartMs) na primeira faixa do tipo que está livre naquele pedaço;
+     * se todas estão ocupadas (ou travadas), cria uma faixa nova sozinho, como no Clipchamp.
+     */
+    public static Project.Track placeOnFreeTrack(Project p, Project.Clip c, Project.TrackKind kind) {
+        long s = c.timelineStartMs == null ? 0 : c.timelineStartMs, e = s + c.durationMs();
+        Project.Track to = null;
+        for (Project.Track t : p.extraTracks())
+            if (t.kind == kind && !t.locked && overlap(t, c, s, e) == null) { to = t; break; }
+        if (to == null) to = newTrack(p, kind, null);
+        to.clips.add(c);
+        to.clips.sort((a, b) -> Long.compare(a.timelineStartMs, b.timelineStartMs));
+        return to;
     }
 
     private static boolean isImage(Project p, Project.Clip c) {
@@ -252,4 +301,75 @@ public final class ClipEdit {
     }
 
     private static String up(String id) { return id.toUpperCase(Locale.ROOT); }
+
+    // ---------------------------------------------------------------- blocos (M4)
+
+    /** Anda com vários trechos juntos, cada um na sua faixa. Não passa do 0 e não pode cair em cima de outro trecho. */
+    private static String many(Project p, Op op) {
+        java.util.List<Project.Clip> cs = new java.util.ArrayList<>();
+        for (String id : op.ids()) {
+            Project.Clip c = p.clip(id);
+            if (c == null) return t("trecho {0} não existe", id);
+            Project.Track tr = p.trackOf(c);
+            if (tr.main) return t("trechos da faixa principal não andam em bloco");
+            if (tr.locked) return t("a faixa {0} está travada", up(tr.id));
+            cs.add(c);
+        }
+        if (cs.isEmpty()) return null;
+        long first = cs.stream().mapToLong(c -> c.timelineStartMs == null ? 0 : c.timelineStartMs).min().orElse(0);
+        long d = Math.max(-first, op.deltaMs());
+        if (d == 0) return null;
+        java.util.Set<Project.Clip> members = new java.util.HashSet<>(cs);
+        for (Project.Clip c : cs) {
+            long s = c.timelineStartMs + d, e = s + c.durationMs();
+            for (Project.Clip o : p.trackOf(c).clips) {
+                if (members.contains(o) || o.timelineStartMs == null) continue;
+                if (s < o.timelineStartMs + o.durationMs() && e > o.timelineStartMs) return t("o bloco esbarra no trecho {0}", o.id);
+            }
+        }
+        for (Project.Clip c : cs) c.timelineStartMs = c.timelineStartMs + d;
+        for (Project.Clip c : cs) p.trackOf(c).clips.sort((a, b) -> Long.compare(a.timelineStartMs, b.timelineStartMs));
+        return null;
+    }
+
+    /**
+     * Junta os trechos num bloco novo (os que já estavam em outro bloco passam para este). Só trechos das faixas extras.
+     *
+     * @return o ID do bloco novo, ou null se não deu (menos de 2 trechos das faixas extras)
+     */
+    public static String group(Project p, java.util.Collection<String> ids) {
+        java.util.List<Project.Clip> cs = new java.util.ArrayList<>();
+        for (String id : ids) {
+            Project.Clip c = p.clip(id);
+            if (c != null && !p.trackOf(c).main) cs.add(c);
+        }
+        if (cs.size() < 2) return null;
+        int n = 1;
+        while (p.group("g" + n) != null) n++;
+        Project.Group g = new Project.Group();
+        g.id = "g" + n;
+        g.label = t("Bloco {0}", n);
+        p.groups.add(g);
+        for (Project.Clip c : cs) c.groupId = g.id;
+        pruneGroups(p);
+        return g.id;
+    }
+
+    /** Desfaz o bloco: os trechos ficam soltos, no mesmo lugar. */
+    public static boolean ungroup(Project p, String groupId) {
+        if (groupId == null || p.group(groupId) == null) return false;
+        for (Project.Clip c : p.groupClips(groupId)) c.groupId = null;
+        p.groups.removeIf(g -> g.id.equals(groupId));
+        return true;
+    }
+
+    /** Tira os blocos que ficaram com menos de 2 itens (o que sobrou fica solto). */
+    public static void pruneGroups(Project p) {
+        p.groups.removeIf(g -> {
+            java.util.List<Project.Clip> cs = p.groupClips(g.id);
+            if (cs.size() >= 2) return false;
+            for (Project.Clip c : cs) c.groupId = null;
+            return true;
+        });
+    }
 }

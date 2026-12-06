@@ -56,7 +56,7 @@ final class ExportDialog {
     /** Exporta mostrando o progresso. onFinished (pode ser null) recebe o erro, ou null se deu certo. */
     static void export(EditorApp app, Path out, Consumer<String> onFinished) {
         Project snapshot = ProjectFile.copy(app.project);
-        Exporter exporter = new Exporter(snapshot, app.file.getParent(), Exporter.Settings.auto());
+        Exporter exporter = new Exporter(snapshot, app.file.getParent(), Exporter.Settings.auto()).withTextFrames(new TextFramesFx());
         long totalMs = new Timeline(snapshot).mainTotalMs();
 
         Stage st = new Stage();

@@ -36,6 +36,7 @@ public final class ProjectDiff {
         for (Project.Clip a : after.allClips()) {
             Project.Clip b = before.clip(a.id);
             String where = a.timelineStartMs == null ? "" : " " + t("na faixa {0} em {1} ms", after.trackOf(a).id, a.timelineStartMs);
+            if (b == null && a.isText()) { out.add(t("Texto {0} adicionado: \"{1}\", {2} ms", a.id, a.text.content, a.durationMs()) + where); continue; }
             if (b == null) { out.add(t("Trecho {0} adicionado: {1} {2} → {3} ms", a.id, a.mediaId, a.sourceInMs, a.sourceOutMs) + where); continue; }
             Project.Track tb = before.trackOf(b), ta = after.trackOf(a);
             field(out, t("Trecho {0}", a.id), t("faixa"), tb == null ? null : tb.id, ta == null ? null : ta.id);
@@ -45,6 +46,13 @@ public final class ProjectDiff {
             field(out, t("Trecho {0}", a.id), t("posição"), b.timelineStartMs, a.timelineStartMs);
             field(out, t("Trecho {0}", a.id), t("volume"), b.volume, a.volume);
             field(out, t("Trecho {0}", a.id), t("nome"), b.label, a.label);
+            field(out, t("Trecho {0}", a.id), t("bloco"), b.groupId, a.groupId);
+            if (a.isText() || b.isText()) {
+                field(out, t("Texto {0}", a.id), t("texto"), b.text == null ? null : b.text.content, a.text == null ? null : a.text.content);
+                field(out, t("Texto {0}", a.id), t("estilo"), style(b.text), style(a.text));
+                field(out, t("Texto {0}", a.id), t("animação de entrada"), anim(b.animIn), anim(a.animIn));
+                field(out, t("Texto {0}", a.id), t("animação de saída"), anim(b.animOut), anim(a.animOut));
+            }
         }
         for (Project.Clip b : before.allClips())
             if (after.clip(b.id) == null) out.add(t("Trecho {0} removido", b.id));
@@ -79,6 +87,18 @@ public final class ProjectDiff {
     private static Project.Caption caption(Project p, String id) {
         for (Project.Caption c : p.captions) if (c.id.equals(id)) return c;
         return null;
+    }
+
+    private static String anim(Project.Anim a) { return a == null ? null : a.type + " " + a.durationMs + " ms"; }
+
+    /** Estilo do texto numa linha (só o que foi escrito), para comparar. */
+    private static String style(Project.Text t) {
+        if (t == null) return null;
+        StringBuilder sb = new StringBuilder();
+        Object[][] parts = {{"fonte", t.font}, {"tamanho", t.sizePct}, {"cor", t.color}, {"negrito", t.bold}, {"itálico", t.italic},
+                {"x", t.x}, {"y", t.y}, {"alinhar", t.align}, {"contorno", t.outlineColor}, {"fundo", t.background}};
+        for (Object[] p : parts) if (p[1] != null) sb.append(sb.length() == 0 ? "" : ", ").append(p[0]).append(' ').append(p[1]);
+        return sb.toString();
     }
 
     private static void field(List<String> out, String who, String name, Object b, Object a) {

@@ -1,4 +1,4 @@
-# Formato de projeto NewzEditor, versão 2
+# Formato de projeto NewzEditor, versão 3
 
 Um projeto é **um arquivo `.newz.json`** dentro de uma pasta, com as mídias ao lado (normalmente em `midia/`).
 
@@ -9,19 +9,41 @@ meu-video/
     └── clipe.mp4
 ```
 
-Esquema: `formato/newzeditor-projeto.v2.schema.json`. A versão 1 (`newzeditor-projeto.v1.schema.json`) continua abrindo; veja [Projetos da versão 1](#projetos-da-versão-1).
+Esquema: `formato/newzeditor-projeto.v3.schema.json`. A v3 é a v2 mais **texto animado** e **blocos** (veja [Texto animado e blocos](#texto-animado-e-blocos-v3)). As versões 1 e 2 (`newzeditor-projeto.v1.schema.json`, `v2`) continuam abrindo; ao salvar, o editor grava na v3.
 
 ## Regras principais
 
 1. **Unidade de tempo:** milissegundos inteiros. O arquivo declara isso com `"timeUnit": "ms"`. 2,5 s = `2500`.
 2. **Mídias** (`media`): cada uma tem um `id` e um `path`, sempre com `/`. O normal é **relativo à pasta do `.newz.json`** (ex.: `midia/clipe.mp4`): assim a pasta do projeto pode ser movida ou levada para outro PC. Caminho absoluto com `/` (ex.: `D:/Videos/bruto.mp4`) também abre, mas gera um aviso: só funciona neste computador. `\` é erro.
-3. **Faixas** (`tracks`): cada uma tem `id`, `kind` (`"video"` ou `"audio"`) e `clips`. A ordem da lista é a ordem das camadas: as que vêm depois ficam por cima (como V1, V2…).
+3. **Faixas** (`tracks`): cada uma tem `id`, `kind` (`"video"`, `"audio"` ou `"text"`) e `clips`. A ordem da lista é a ordem das camadas: as que vêm depois ficam por cima (como V1, V2…).
 4. **Faixa principal:** exatamente uma faixa tem `"main": true`, e ela é de vídeo. Nela, a **ordem dos trechos é a ordem na timeline**, sem buracos, como na v1. A posição não é escrita: o 1º trecho começa em 0 e cada um começa onde o anterior terminou.
 5. **Outras faixas** (música, vídeo por cima): cada trecho diz onde começa na timeline (`timelineStartMs`). Na mesma faixa, dois trechos não podem ocupar o mesmo tempo.
 6. **Trecho:** aponta para uma mídia (`mediaId`) e diz onde começa e termina **dentro do arquivo original** (`sourceInMs` e `sourceOutMs`; a saída é exclusiva). Para imagem (PNG, JPG), `sourceOutMs − sourceInMs` é o tempo na tela.
 7. **Legendas** (`captions`): cada uma fica presa a um trecho de qualquer faixa (`clipId`). `startMs` e `endMs` contam a partir do **início daquele trecho na timeline**. A legenda pode passar do fim do trecho, mas não do fim da montagem.
 8. **IDs** são curtos: `m1`, `v1`, `a1`, `c1`, `t1`… Letras, números, `_` e `-`. Os IDs de trecho são únicos no projeto inteiro (as legendas apontam para eles).
 9. **Campos desconhecidos são erro.** Isso pega erros de digitação das IAs (ex.: `sourceIn` em vez de `sourceInMs`).
+
+## Texto animado e blocos (v3)
+
+**Faixa de texto** (`"kind": "text"`): cada trecho é um texto na tela, sem mídia. Ele tem `timelineStartMs`, `durationMs` e o objeto `text`:
+
+```json
+{ "id": "tx1", "kind": "text", "label": "Texto", "clips": [
+  { "id": "x1", "timelineStartMs": 500, "durationMs": 3000, "groupId": "g1",
+    "text": { "content": "Inscreva-se!", "sizePct": 10, "color": "#ffcc00", "bold": true, "x": 0.5, "y": 0.85,
+              "outlineColor": "#000000", "background": "#00000099" },
+    "animIn": { "type": "slide-up", "durationMs": 400 },
+    "animOut": { "type": "fade", "durationMs": 300 } } ] }
+```
+
+- `content`: o texto (uma quebra de linha vira linha nova). Obrigatório.
+- `sizePct`: altura da letra em % da altura do vídeo (1 a 50; padrão 8). `x` e `y`: centro do texto no quadro, de 0 a 1 (padrão 0,5 e 0,5; `y` 0 = topo).
+- `font` (padrão Segoe UI), `bold`, `italic`, `align` (`left`, `center`, `right`).
+- Cores `#RRGGBB` ou `#RRGGBBAA` (as duas últimas letras são a transparência): `color` (padrão branco), `outlineColor` (contorno), `background` (caixa atrás do texto).
+- `animIn` começa no início do trecho; `animOut` termina no fim. Tipos: `fade`, `slide-up`, `slide-down`, `slide-left`, `slide-right`, `zoom`, `pop`, `typewriter` (digitando).
+- A faixa de texto nunca é a principal. Pode haver várias; as de depois ficam por cima.
+
+**Blocos** (`groups`): itens das faixas extras que andam juntos (por exemplo, um título com fundo e música, vindo de um modelo). A raiz tem `"groups": [{ "id": "g1", "label": "Abertura" }]` e cada trecho do bloco tem `"groupId": "g1"`. Trecho da faixa principal não entra em bloco.
 
 ## Posição no arquivo × posição na timeline
 
@@ -38,7 +60,7 @@ O trecho de 4000 a 7000 do arquivo foi removido. Uma legenda com `clipId: "c2"` 
 ```json
 {
   "format": "newzeditor-project",
-  "formatVersion": 2,
+  "formatVersion": 3,
   "timeUnit": "ms",
   "title": "Corte simples (exemplo)",
   "output": { "width": 1080, "height": 1920, "fps": 30 },
@@ -59,23 +81,27 @@ O trecho de 4000 a 7000 do arquivo foi removido. Uma legenda com `clipId: "c2"` 
 | Campo | Obrigatório | Descrição |
 | --- | --- | --- |
 | `format` | sim | Sempre `"newzeditor-project"` |
-| `formatVersion` | sim | `2` nesta versão |
+| `formatVersion` | sim | `3` nesta versão (1 e 2 também abrem) |
 | `timeUnit` | sim | Sempre `"ms"` |
 | `title`, `createdBy`, `notes` | não | Texto livre. `createdBy`: `claude`, `gpt`, `editor` ou `humano` |
 | `output.width`, `height`, `fps` | não (os três juntos) | Tamanho e fps do MP4. Largura e altura pares, de 16 a 7680; fps de 1 a 120. Sem `output`, vale o da 1ª mídia de vídeo |
 | `media[].id`, `media[].path` | sim | Identificador e caminho (relativo, de preferência) |
 | `media[].durationMs`, `sizeBytes`, `label` | não | Dicas; o editor confere a duração real com o ffprobe |
-| `tracks[].id`, `kind`, `clips` | sim | Faixa: `"video"` ou `"audio"` |
+| `tracks[].id`, `kind`, `clips` | sim | Faixa: `"video"`, `"audio"` ou `"text"` (v3) |
 | `tracks[].main` | uma faixa | `true` na faixa principal |
 | `tracks[].label`, `muted`, `hidden`, `locked`, `volume` | não | Nome, mudo, escondida, travada, volume da faixa |
 | `clips[].id`, `mediaId`, `sourceInMs`, `sourceOutMs` | sim | Trecho do arquivo original |
 | `clips[].timelineStartMs` | fora da principal | Onde o trecho começa na timeline. Proibido na faixa principal |
 | `clips[].volume`, `label` | não | Volume (0 = mudo, 1 = original, 2 = dobro) e nome do trecho |
+| `clips[].groupId` | não (v3) | Bloco a que o trecho pertence (fora da principal) |
+| trecho de texto: `id`, `timelineStartMs`, `durationMs`, `text.content` | sim (v3) | Texto na tela; `animIn`, `animOut` e o resto de `text` são opcionais |
+| `groups[].id`, `label` | não (v3) | Blocos |
 | `captions[].id`, `clipId`, `startMs`, `endMs`, `text` | sim | Legenda presa ao trecho |
 
 ## O que o editor confere ao abrir e ao salvar
 
-- Estrutura igual ao esquema v2 (ou v1, para arquivos antigos).
+- Estrutura igual ao esquema v3 (ou v1/v2, para arquivos antigos).
+- Texto: conteúdo, tamanho, posição, cores e tipos de animação válidos; `groupId` que existe em `groups` (bloco vazio gera aviso).
 - IDs repetidos; `mediaId` e `clipId` que não existem.
 - Uma, e só uma, faixa principal de vídeo.
 - `timelineStartMs` só fora da faixa principal, e obrigatório lá; trechos da mesma faixa sem sobreposição.
@@ -84,7 +110,7 @@ O trecho de 4000 a 7000 do arquivo foi removido. Uma legenda com `clipId: "c2"` 
 - Volume de 0 a 2; `output` com tamanho par e fps de 1 a 120.
 - Caminho com `\` (erro) ou absoluto (aviso).
 - Projeto sem trechos abre normalmente, com o aviso "projeto vazio" (é assim que um projeto novo começa). Só a exportação exige pelo menos um trecho.
-- Faixa extra com trechos gera um aviso: a prévia já toca todas as faixas, mas o MP4 ainda usa só a faixa principal (as outras entram na F4). Trecho extra que passa do fim da faixa principal também gera aviso: a parte que passa não toca.
+- A prévia e o MP4 usam todas as faixas: vídeo e imagem por cima (centralizados, encaixados no quadro), som de cada faixa misturado (volume da faixa × volume do trecho), texto animado e legendas por cima de tudo. Faixa oculta (`hidden`) não aparece (o som dela continua); faixa muda (`muted`) fica em silêncio. Trecho extra que passa do fim da faixa principal gera aviso: a parte que passa não toca nem entra no MP4.
 
 Cada problema aponta o item, por exemplo: `tracks[0] (v1).clips[1] (c2): sourceOutMs (13000) passa da duração da mídia m1 (12000)`.
 

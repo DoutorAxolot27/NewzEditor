@@ -115,6 +115,16 @@ public final class PreviewPlayer {
 
     /** Troca o projeto (ao abrir ou após cada edição), mantendo a posição quando possível. */
     public void setProject(Project project, Path dir) {
+        // a faixa principal não mudou (ex.: mexeu num texto ou numa música): só troca a referência,
+        // sem parar nem buscar de novo (a busca do player pode segurar a janela por até 2 s)
+        this.dir = dir; // fileOf usa a pasta
+        String sig = mainSignature(project, dir);
+        if (this.project != null && sig.equals(mainSig)) {
+            this.project = project;
+            this.timeline = new Timeline(project);
+            return;
+        }
+        mainSig = sig;
         boolean wasPlaying = playing;
         if (playing) pauseInternal();
         this.project = project;
@@ -137,6 +147,19 @@ public final class PreviewPlayer {
         preparedPlayer = null;
         seek(Math.min(positionMs, Math.max(0, timeline.mainTotalMs() - 1)));
         if (wasPlaying) play();
+    }
+
+    private String mainSig = "";
+
+    /** O que a prévia principal toca: pasta, e de cada trecho da principal o arquivo e o pedaço. */
+    private String mainSignature(Project p, Path dir) {
+        StringBuilder sb = new StringBuilder(String.valueOf(dir));
+        for (Project.Clip c : p.clips) {
+            Project.Media m = p.media(c.mediaId);
+            Path f = m == null ? null : fileOf(m);
+            sb.append('|').append(c.id).append(',').append(f).append(',').append(c.sourceInMs).append(',').append(c.sourceOutMs);
+        }
+        return sb.toString();
     }
 
     public void togglePlay() { if (playing) pause(); else play(); }

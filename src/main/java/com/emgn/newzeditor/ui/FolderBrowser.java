@@ -32,7 +32,7 @@ import java.util.function.BiConsumer;
 
 /**
  * Seção "PASTAS" da biblioteca: pastas vinculadas (ex.: Músicas), com as subpastas, iguais em todos os projetos.
- * Clique duplo num arquivo põe no projeto (música vai para uma faixa de áudio no cursor; vídeo, no fim da timeline).
+ * Clique duplo num arquivo põe no projeto (música vai para uma faixa de áudio no cursor; vídeo, no corte mais perto do cursor).
  * O arquivo é usado de onde está (caminho completo), sem cópia.
  */
 final class FolderBrowser {
@@ -225,7 +225,16 @@ final class FolderBrowser {
             }
             setText(name);
             setGraphic(Icons.icon(dir ? Icons.OPEN : EditorApp.isAudioOnly(p.toString()) ? Icons.MUSIC : Icons.MOVIE));
-            setTooltip(new Tooltip(dir ? p.toString() : p + "\n" + t("Clique duplo: pôr no projeto (sem copiar)")));
+            setTooltip(new Tooltip(dir ? p.toString() : p + "\n" + t("Clique duplo: pôr no projeto (sem copiar)") + "\n" + t("Arraste para a timeline")));
+            setOnDragDetected(e -> {
+                Path f = getItem();
+                if (f == null || getTreeItem() instanceof DirItem || !Files.isRegularFile(f)) return;
+                javafx.scene.input.Dragboard db = startDragAndDrop(javafx.scene.input.TransferMode.COPY);
+                javafx.scene.input.ClipboardContent cc = new javafx.scene.input.ClipboardContent();
+                cc.putString(EditorApp.DRAG_FILE + f.toAbsolutePath().normalize());
+                db.setContent(cc);
+                e.consume();
+            });
         }
     }
 }

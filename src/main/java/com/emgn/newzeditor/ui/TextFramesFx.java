@@ -1,0 +1,131 @@
+package com.emgn.newzeditor.ui;
+
+import com.emgn.newzeditor.io.Exporter;
+import com.emgn.newzeditor.model.Project;
+import javafx.application.Platform;
+import javafx.scene.SnapshotParameters;
+import javafx.scene.canvas.Canvas;
+import javafx.scene.image.PixelFormat;
+import javafx.scene.image.WritableImage;
+import javafx.scene.paint.Color;
+
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * Quadros do texto animado para o MP4, desenhados por {@link TextRenderer} (a mesma conta da prévia).
+ * Só os quadros das animações são desenhados um a um; o meio, que fica parado, é uma imagem só com a duração dele.
+ */
+public final class TextFramesFx implements Exporter.TextFrames {
+
+    /** Quadros desenhados de uma vez na thread da tela (o resto do tempo ela fica livre). */
+    private static final int BATCH = 6;
+    private int lastFrameCount;
+
+    /** Quantos PNG o último texto gerou (para os testes). */
+    int lastFrameCount() { return lastFrameCount; }
+
+    /** Liga o JavaFX quando a exportação vem do terminal (sem janela). */
+    static void ensureFx() {
+        try {
+            Platform.startup(() -> { });
+            Platform.setImplicitExit(false);
+        } catch (IllegalStateException alreadyRunning) {
+            // já está ligado (exportando pela janela)
+        }
+    }
+
+    /** Um quadro: o instante (ms no trecho) e quanto tempo ele fica na tela. */
+    record Frame(long atMs, double seconds) {}
+
+    /** Quais quadros desenhar: cada quadro das animações e um só para o meio parado. */
+    static List<Frame> plan(Project.Clip c, double fps) {
+        long dur = c.durationMs();
+        int n = Math.max(1, (int) Math.round(dur * fps / 1000.0));
+        double step = 1.0 / fps;
+        int in = c.animIn == null ? 0 : (int) Math.ceil(c.animIn.durationMs * fps / 1000.0);
+        int out = c.animOut == null ? 0 : (int) Math.ceil(c.animOut.durationMs * fps / 1000.0);
+        if (in + out > n) { in = Math.min(in, n); out = Math.max(0, n - in); }
+        List<Frame> frames = new ArrayList<>();
+        for (int j = 0; j < in; j++) frames.add(new Frame(Math.round(j * 1000 / fps), step));
+        int still = n - in - out;
+        if (still > 0) frames.add(new Frame(Math.round(in * 1000 / fps), still * step));
+        for (int j = n - out; j < n; j++) frames.add(new Frame(Math.min(dur - 1, Math.round(j * 1000 / fps)), step));
+        return frames;
+    }
+
+    @Override
+    public Path render(Project.Clip clip, int width, int height, double fps, Path dir) throws IOException {
+        ensureFx();
+        Files.createDirectories(dir);
+        List<Frame> frames = plan(clip, fps);
+        StringBuilder list = new StringBuilder("ffconcat version 1.0\n");
+        String lastName = null;
+        for (int start = 0; start < frames.size(); start += BATCH) {
+            List<Frame> batch = frames.subList(start, Math.min(frames.size(), start + BATCH));
+            List<int[]> pixels = drawOnFx(clip, width, height, batch);
+            for (int k = 0; k < batch.size(); k++) {
+                String name = String.format(Locale.ROOT, "q%05d.png", start + k);
+                BufferedImage img = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+                img.setRGB(0, 0, width, height, pixels.get(k), 0, width);
+                ImageIO.write(img, "png", dir.resolve(name).toFile());
+                list.append("file '").append(name).append("'\n")
+                    .append(String.format(Locale.ROOT, "duration %.6f%n", batch.get(k).seconds()));
+                lastName = name;
+            }
+        }
+        // o ffmpeg ignora a duração do último item da lista: repete o último quadro
+        if (lastName != null) list.append("file '").append(lastName).append("'\n");
+        lastFrameCount = frames.size();
+        Path file = dir.resolve("quadros.ffconcat");
+        Files.writeString(file, list.toString(), StandardCharsets.UTF_8);
+        return file;
+    }
+
+    /** Desenha os quadros na thread da tela e devolve os pixels (ARGB). */
+    private static List<int[]> drawOnFx(Project.Clip clip, int w, int h, List<Frame> batch) throws IOException {
+        AtomicReference<List<int[]>> result = new AtomicReference<>();
+        AtomicReference<Throwable> error = new AtomicReference<>();
+        CountDownLatch done = new CountDownLatch(1);
+        Platform.runLater(() -> {
+            try {
+                Canvas canvas = new Canvas(w, h);
+                SnapshotParameters sp = new SnapshotParameters();
+                sp.setFill(Color.TRANSPARENT);
+                WritableImage img = new WritableImage(w, h);
+                List<int[]> out = new ArrayList<>();
+                for (Frame f : batch) {
+                    canvas.getGraphicsContext2D().clearRect(0, 0, w, h);
+                    TextRenderer.draw(canvas.getGraphicsContext2D(), w, h, clip, f.atMs());
+                    canvas.snapshot(sp, img);
+                    int[] px = new int[w * h];
+                    img.getPixelReader().getPixels(0, 0, w, h, PixelFormat.getIntArgbInstance(), px, 0, w);
+                    out.add(px);
+                }
+                result.set(out);
+            } catch (Throwable t) {
+                error.set(t);
+            } finally {
+                done.countDown();
+            }
+        });
+        try {
+            if (!done.await(60, TimeUnit.SECONDS)) throw new IOException("o desenho do texto demorou demais");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("exportação interrompida");
+        }
+        if (error.get() != null) throw new IOException("não consegui desenhar o texto: " + error.get().getMessage(), error.get());
+        return result.get();
+    }
+}

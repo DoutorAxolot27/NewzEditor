@@ -67,7 +67,9 @@ final class AudioPanel {
         // enquanto arrasta só mostra o número; ao soltar (ou clicar na régua) grava um passo do desfazer
         volume.valueProperty().addListener((o, a, b) -> {
             volumeText.setText(Math.round(b.doubleValue()) + "%");
-            if (!filling && !volume.isValueChanging()) apply();
+            if (filling) return;
+            if (volume.isValueChanging()) { if (clipId != null) app.previewClipVolume(clipId, b.doubleValue()); } // ouve na hora enquanto arrasta
+            else apply();
         });
         volume.valueChangingProperty().addListener((o, a, b) -> { if (!b && !filling) apply(); });
 
@@ -102,9 +104,7 @@ final class AudioPanel {
         volumeText.setText(Math.round(pct) + "%");
         if (pct > 0) beforeMute = pct;
         Project.Track tr = app.project == null ? null : app.project.trackOf(c);
-        boolean main = tr == null || tr == app.project.main;
-        previewNote.setText(main ? t("A prévia toca até 100 %; o MP4 vale até 200 %.")
-                : t("A prévia toca até 100 %. Esta faixa ainda não vai para o MP4 (só a principal)."));
+        previewNote.setText(t("A prévia toca até 100 %; o MP4 vale até 200 %."));
         double tv = tr == null || tr.volume == null ? 1 : tr.volume;
         boolean showTotal = tr != null && (tr.muted || Math.abs(tv - 1) > 0.0005);
         totalNote.setVisible(showTotal); totalNote.setManaged(showTotal);

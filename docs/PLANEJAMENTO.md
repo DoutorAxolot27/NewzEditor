@@ -70,7 +70,7 @@ Cada etapa termina com testes automáticos, uma fase no autoteste com prints e u
 | **F1** | Formato v2 com faixas | `tracks` (vídeo, imagem, áudio, texto). A faixa principal continua "magnética" (trechos em sequência, sem buraco), como hoje. As outras faixas têm posição explícita na timeline (`timelineStartMs`). `output` com largura, altura e fps (ex.: 1080×1920, 60 fps). Volume por trecho. Projetos v1 abrem e são convertidos sozinhos; o original v1 vira `.v1.bak`. Esquema, prompt e `CLAUDE.md` atualizados juntos. |
 | **F2** | Imagens e música | PNG/JPG como trecho com duração (ex.: o logo por cima). Áudio só (MP3/WAV) em faixa própria. Formatos que o JavaFX não toca (MKV, WebM, HEVC) ganham uma cópia de prévia gerada pelo ffmpeg. |
 | **F3** | Prévia com várias faixas | Vídeo da faixa principal + imagens por cima + legendas; várias músicas tocando juntas no tempo certo; mudo, solo e volume por faixa; o corte suave continua valendo. |
-| **F4** | Exportar com várias faixas | ffmpeg com sobreposição de imagem, mistura de áudios e tamanho/fps do projeto (vertical 9:16 incluso). Testes comparando prévia × MP4 em cada faixa. |
+| **F4** ✅ | Exportar com várias faixas (feito no M3) | ffmpeg com sobreposição de imagem, mistura de áudios e tamanho/fps do projeto (vertical 9:16 incluso). Testes comparando prévia × MP4 em cada faixa. |
 | **F5** | Tempo em quadros | Timecode `00:00:00:00` (horas:min:seg:quadro) na tela; cortes encaixam no quadro. No arquivo continua ms. |
 
 ### D: design seguindo a referência
@@ -148,6 +148,20 @@ Também entrou (além do Clipchamp): **pastas vinculadas** para todos os projeto
 
 Fora por agora: biblioteca de conteúdo e modelos (precisam de um acervo de mídias), aumentar resolução com IA e legendas automáticas (precisam de um serviço).
 Cada item com formato novo vai junto para o esquema, `docs/FORMATO.md`, o pedido para a IA, a prévia e o MP4.
+
+### Modelos salvos e texto animado (pedido de 05/12/2026)
+
+Salvar itens escolhidos (imagem, texto animado, vídeo, música) como **modelo** e pôr em qualquer projeto como **um bloco só**, que abre com clique duplo para editar. Decidido com o usuário: salva os itens escolhidos; entra como bloco; o texto animado vem junto.
+
+| Código | Entrega | O que faz | Formato |
+| --- | --- | --- | --- |
+| **M1** ✅ | Formato v3 (pronto em 05/12/2026) | Faixa de texto (`kind: "text"`): trecho com `text` (conteúdo, fonte, tamanho, cor, posição, caixa) e animação de entrada/saída (`fade`, `deslizar`, `digitar`, `zoom`, `pop`). `groups` na raiz e `groupId` nos trechos das faixas extras. Esquema, FORMATO, pedido para a IA, `ProjectFile`, `ProjectValidator`, testes; v2 continua abrindo | v3 |
+| **M2** ✅ | Texto na prévia e na timeline (pronto em 05/12/2026) | Camada de texto por cima do vídeo, animada pelo relógio da prévia; ícone Texto cria um texto no cursor; painel Texto (conteúdo, estilo, animação) | — |
+| **M3** ✅ | MP4 com várias faixas (= **F4**) + texto (pronto em 06/12/2026) | Vídeo/imagem por cima, mistura das músicas e o texto animado no MP4. O texto é desenhado pelo próprio editor quadro a quadro (igual à prévia) e sobreposto pelo ffmpeg | — |
+| **M4** ✅ | Blocos na timeline (pronto em 06/12/2026) | Escolher vários itens (Ctrl+clique / arrastar uma caixa), agrupar e desagrupar; o bloco move junto; clique duplo entra no bloco para editar por dentro | — |
+| **M5** | Modelos | "Salvar como modelo": pasta global `modelos/<nome>/` (mídias copiadas + `modelo.newz.json`), seção MODELOS na biblioteca, clique duplo põe o bloco no cursor; o Claude também lê e usa | — |
+
+Ordem: M1 → M2 → M3 → M4 → M5. Os blocos só valem nas faixas extras (a faixa principal continua magnética).
 
 ## Decisões tomadas
 
