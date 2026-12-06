@@ -574,5 +574,11 @@
   "bloco {0}": "bloque {0}",
   "pôs o modelo {0} em {1}": "puso la plantilla {0} en {1}",
   "{0} itens": "{0} elementos",
-  "{0} não é um modelo": "{0} no es una plantilla"
+  "{0} não é um modelo": "{0} no es una plantilla",
+  "Ligado: ao mover, cortar, dividir ou apagar um trecho de vídeo, os áudios separados dele vão junto. Se você mexer só no áudio, ele passa a andar sozinho.": "Activado: al mover, recortar, dividir o borrar un fragmento de vídeo, sus audios separados van con él. Si mueves solo el audio, pasa a moverse solo.",
+  "OPÇÕES": "OPCIONES",
+  "Áudio separado anda junto com o vídeo da faixa principal": "El audio separado va con el vídeo de la pista principal",
+  "Áudio separado junto com o vídeo (liga / desliga)": "Audio separado con el vídeo (activar / desactivar)",
+  "Áudio separado junto com o vídeo: desligado. Cada um anda sozinho.": "Audio separado con el vídeo: desactivado. Cada uno va por su cuenta.",
+  "Áudio separado junto com o vídeo: ligado. Ao mover, cortar, dividir ou apagar o vídeo da faixa principal, o áudio dele vai junto.": "Audio separado con el vídeo: activado. Al mover, recortar, dividir o borrar el vídeo de la pista principal, su audio va con él."
 }

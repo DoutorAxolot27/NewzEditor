@@ -1,0 +1,151 @@
+package com.emgn.newzeditor.model;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+
+/**
+ * Áudios separados de um vídeo ("vídeo (áudio 2).m4a", criados ao separar os áudios) que andam junto com o trecho
+ * do vídeo na faixa principal: se o trecho muda de lugar, é cortado, dividido ou apagado, o áudio vai junto.
+ * <p>
+ * Não há campo novo no formato: a ligação é deduzida. Um trecho de áudio está ligado a um trecho de vídeo quando a
+ * mídia dele é um áudio separado daquele vídeo e os dois estão alinhados (o mesmo instante do original toca no mesmo
+ * instante da timeline). Se você mexe no áudio sozinho, ele sai do alinhamento e para de seguir o vídeo.
+ */
+public final class LinkedAudio {
+    private LinkedAudio() { }
+
+    public record Link(String audioId, String videoId) { }
+
+    /** O áudio a saiu do vídeo do trecho v (pelo nome do arquivo que o separador cria)? */
+    static boolean belongs(Project p, Project.Clip a, Project.Clip v) {
+        Project.Media am = a.mediaId == null ? null : p.media(a.mediaId), vm = v.mediaId == null ? null : p.media(v.mediaId);
+        if (am == null || vm == null || am.path == null || vm.path == null) return false;
+        String an = am.path.replaceFirst("^.*/", ""), vn = vm.path.replaceFirst("^.*/", "").replaceFirst("\\.[^.]+$", "");
+        return an.startsWith(vn + " (áudio ") && an.endsWith(").m4a");
+    }
+
+    /** Pares áudio → trecho da faixa principal que estão ligados agora. */
+    public static List<Link> find(Project p) {
+        List<Link> out = new ArrayList<>();
+        if (p.clips.isEmpty()) return out;
+        Timeline tl = new Timeline(p);
+        Set<String> taken = new HashSet<>();
+        for (int i = 0; i < p.clips.size(); i++) {
+            Project.Clip v = p.clips.get(i);
+            long vs = tl.clipStartMs(i);
+            for (Project.Track t : p.extraTracks()) {
+                if (t.kind != Project.TrackKind.AUDIO) continue;
+                for (Project.Clip a : t.clips) {
+                    if (a.timelineStartMs == null || taken.contains(a.id) || !belongs(p, a, v)) continue;
+                    boolean aligned = a.timelineStartMs - vs == a.sourceInMs - v.sourceInMs;
+                    boolean overlaps = a.sourceInMs < v.sourceOutMs && a.sourceOutMs > v.sourceInMs;
+                    if (aligned && overlaps) { out.add(new Link(a.id, v.id)); taken.add(a.id); }
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Depois de uma mudança: os áudios que estavam ligados em {@code before} vão para onde o vídeo foi.
+     * Áudio que a própria mudança mexeu fica como está (você mexeu nele de propósito).
+     *
+     * @return quantos áudios mudaram (criados, movidos, cortados ou apagados)
+     */
+    public static int follow(Project before, Project p) {
+        List<Link> links = find(before);
+        if (links.isEmpty()) return 0;
+        Set<String> beforeIds = new HashSet<>();
+        for (Project.Clip c : before.allClips()) beforeIds.add(c.id);
+        Timeline tl = new Timeline(p);
+        int changed = 0;
+        List<Project.Clip> moved = new ArrayList<>();
+        for (Link l : links) {
+            Project.Clip a0 = before.clip(l.audioId()), v0 = before.clip(l.videoId());
+            Project.Clip a = p.clip(l.audioId()), v = p.clip(l.videoId());
+            if (a == null || !same(a0, a)) continue;
+            Project.Track at = p.trackOf(a);
+            if (v == null) { at.clips.remove(a); changed++; continue; } // o vídeo foi apagado: o áudio vai junto
+            Project.Track vt = p.trackOf(v);
+            long vs = vt.main ? tl.clipStartMs(v.id) : v.timelineStartMs == null ? 0 : v.timelineStartMs;
+            Long dur = p.media(a.mediaId) == null ? null : p.media(a.mediaId).durationMs;
+            boolean full = a0.sourceInMs == v0.sourceInMs && a0.sourceOutMs == cap(v0.sourceOutMs, dur);
+            long in = full ? v.sourceInMs : a.sourceInMs, out = full ? cap(v.sourceOutMs, dur) : a.sourceOutMs;
+            long start = Math.max(0, vs + (in - v.sourceInMs));
+            if (in != a.sourceInMs || out != a.sourceOutMs || !Objects.equals(start, a.timelineStartMs)) {
+                a.sourceInMs = in;
+                a.sourceOutMs = out;
+                a.timelineStartMs = start;
+                moved.add(a);
+                changed++;
+            }
+            // o vídeo foi dividido sozinho (só ele): a parte nova também ganha o seu pedaço de áudio
+            if (full && vt.main) {
+                Set<String> linkedNow = new HashSet<>();
+                for (Link x : find(p)) linkedNow.add(x.videoId());
+                for (Project.Clip n : new ArrayList<>(p.clips)) {
+                    if (beforeIds.contains(n.id) || linkedNow.contains(n.id) || !Objects.equals(n.mediaId, v0.mediaId)) continue;
+                    if (n.sourceInMs < v0.sourceInMs || n.sourceOutMs > v0.sourceOutMs) continue;
+                    long nout = cap(n.sourceOutMs, dur);
+                    if (nout <= n.sourceInMs) continue;
+                    Project.Clip c = new Project.Clip();
+                    c.id = nextId(p, "c");
+                    c.mediaId = a.mediaId;
+                    c.sourceInMs = n.sourceInMs;
+                    c.sourceOutMs = nout;
+                    c.timelineStartMs = tl.clipStartMs(n.id);
+                    c.volume = a.volume;
+                    at.clips.add(c);
+                    moved.add(c);
+                    changed++;
+                }
+            }
+        }
+        // ficou em cima de outro trecho da mesma faixa? vai para uma faixa de áudio livre (ou nova)
+        for (Project.Clip a : moved) {
+            Project.Track t = p.trackOf(a);
+            if (t == null || !overlapsOther(t, a)) continue;
+            t.clips.remove(a);
+            Project.Track free = null;
+            for (Project.Track o : p.extraTracks())
+                if (o != t && o.kind == Project.TrackKind.AUDIO && !o.locked && !overlapsOther(o, a)) { free = o; break; }
+            if (free == null) {
+                free = ClipEdit.newTrack(p, Project.TrackKind.AUDIO, null);
+                free.label = t.label;
+            }
+            free.clips.add(a);
+        }
+        for (Project.Track t : p.extraTracks())
+            if (t.kind == Project.TrackKind.AUDIO) t.clips.sort(Comparator.comparingLong(c -> c.timelineStartMs == null ? 0 : c.timelineStartMs));
+        return changed;
+    }
+
+    private static long cap(long out, Long dur) { return dur == null ? out : Math.min(out, dur); }
+
+    private static boolean same(Project.Clip x, Project.Clip y) {
+        return Objects.equals(x.timelineStartMs, y.timelineStartMs) && x.sourceInMs == y.sourceInMs
+                && x.sourceOutMs == y.sourceOutMs && Objects.equals(x.mediaId, y.mediaId);
+    }
+
+    private static boolean overlapsOther(Project.Track t, Project.Clip a) {
+        long s = a.timelineStartMs == null ? 0 : a.timelineStartMs, e = s + a.durationMs();
+        for (Project.Clip o : t.clips) {
+            if (o == a) continue;
+            long os = o.timelineStartMs == null ? 0 : o.timelineStartMs;
+            if (os < e && s < os + o.durationMs()) return true;
+        }
+        return false;
+    }
+
+    private static String nextId(Project p, String prefix) {
+        Set<String> ids = new HashSet<>();
+        for (Project.Clip c : p.allClips()) ids.add(c.id);
+        int n = 1;
+        while (ids.contains(prefix + n)) n++;
+        return prefix + n;
+    }
+}

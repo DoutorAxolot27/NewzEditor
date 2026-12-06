@@ -286,6 +286,9 @@ final class Shortcuts {
     // ---------------------------------------------------------------- tela F1
 
     /** Tela de atalhos: cartão por cima da janela. Clique numa tecla para trocar. Esc, F1 ou clique fora fecham. */
+    /** Opções que aparecem no alto da tela F1 (ligar / desligar), montadas pela janela. */
+    java.util.function.Supplier<Node> options;
+
     Node helpOverlay(Runnable close) {
         VBox card = new VBox(18);
         card.getStyleClass().add("cartao-atalhos");
@@ -349,6 +352,7 @@ final class Shortcuts {
         Label how = new Label(t("Clique numa tecla e aperte a nova para trocar. Se outra ação usava essa tecla, ela fica sem."));
         how.getStyleClass().add("dica");
         VBox top = new VBox(4, head, how);
+        if (options != null) top.getChildren().add(options.get());
         Label msg = new Label(lastMessage);
         msg.getStyleClass().add("dica");
         Button resetAll = new Button(t("Voltar todas ao padrão"));

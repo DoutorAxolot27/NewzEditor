@@ -1,5 +1,14 @@
 # Resultados dos testes
 
+## 06/12/2026 (4): áudio separado junto com o vídeo, imagem de 40 ms e tamanhos guardados
+
+- **Pedidos do usuário:** botão na F1 para escolher se os áudios separados andam junto com o vídeo da faixa principal; imagem continuava fininha; guardar o tamanho das coisas.
+- **Áudio junto com o vídeo** (`model/LinkedAudio.java`, sem campo novo no formato): áudio "vídeo (áudio N).m4a" alinhado ao trecho do vídeo segue o trecho ao mover, cortar, dividir (inclusive Alt+S) e apagar. Se você mexe só no áudio, ele anda sozinho. Liga/desliga na tela F1 (OPÇÕES), em Configurações › Ao importar e em Editar (sem tecla; dá para pôr uma). Padrão: ligado.
+- **Imagem fininha:** a importação gravava a duração que o ffprobe lê de uma foto (1 quadro = 40 ms). Agora imagem sempre entra por cima, com 5 s, e a duração gravada de imagem é ignorada. Projetos que já têm o item de 40 ms: apague e ponha de novo (ou puxe a borda).
+- **Tamanhos guardados:** largura da biblioteca e dos detalhes e altura da timeline ficam em pixels (antes eram proporção da janela, que muda ao abrir pequena e maximizar). O zoom da timeline fica guardado por projeto.
+- **Testes de unidade:** novo `LinkedAudioTest` (achar, trocar a ordem, cortar, apagar, dividir só o vídeo, áudio mexido anda sozinho); todos passam.
+- **Autoteste:** "mover o vídeo para o começo leva o áudio separado junto", "a tela F1 mostra a caixa marcada", "desmarcar na F1 desliga", "desligado: o áudio fica onde estava". Print: `testes/prova-f1-opcoes.png`. **Autoteste completo:** PASSOU.
+
 ## 06/12/2026 (3): M5 modelos, item fininho e filtro da janela de mídia
 
 - **Pedido do usuário:** imagem solta na timeline ficava fininha (5 s num vídeo longo, com a timeline afastada) e não dava para mexer; e seguir para o M5.

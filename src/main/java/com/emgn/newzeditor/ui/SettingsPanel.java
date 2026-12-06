@@ -110,7 +110,7 @@ final class SettingsPanel {
         importHint.setWrapText(true);
         importHint.getStyleClass().add("dica");
         root.getChildren().add(group(t("Ao importar"),
-                row(t("Vídeo com vários áudios"), audios), row(t("Arquivo de outra pasta"), importing), importHint));
+                row(t("Vídeo com vários áudios"), audios), row(t("Arquivo de outra pasta"), importing), importHint, app.audioFollowsBox()));
 
         // ---- atalhos e pastas
         Button keys = new Button(t("Ver e trocar atalhos do teclado"));

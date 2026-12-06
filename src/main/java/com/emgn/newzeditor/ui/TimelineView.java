@@ -229,6 +229,26 @@ public final class TimelineView extends Pane {
         relayout();
     }
 
+    /** Zoom de agora: "tudo" ou "pxPorMs;inicioMs" (para lembrar por projeto). */
+    public String zoomState() {
+        return fit ? "tudo" : pxPerMs + ";" + Math.round(scrollMs);
+    }
+
+    /** Volta o zoom guardado com {@link #zoomState()} (na largura de agora). */
+    public void restoreZoom(String s) {
+        if (s == null || timeline == null || getWidth() <= 0) return;
+        if (s.equals("tudo")) { fit(); return; }
+        String[] p = s.split(";");
+        try {
+            double px = clamp(Double.parseDouble(p[0]), fitPx(), 2.0);
+            if (px <= fitPx() * 1.0001) { fit(); return; }
+            fit = false;
+            pxPerMs = px;
+            relayout();
+            setScroll(p.length > 1 ? Double.parseDouble(p[1]) : 0);
+        } catch (NumberFormatException ignored) { }
+    }
+
     /** Largura mínima (px) para um item novo dar para pegar; abaixo disso a timeline aproxima até {@link #REVEAL_PX}. */
     static final double REVEAL_MIN_PX = 48, REVEAL_PX = 180;
 

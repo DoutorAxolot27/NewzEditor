@@ -231,6 +231,13 @@ public final class EditorApp extends Application {
         boolean autotest = !getParameters().getRaw().isEmpty() && getParameters().getRaw().get(0).equals("--autoteste");
         keys = new Shortcuts(autotest ? null : PREFS.node("atalhos"));
         registerShortcuts();
+        keys.options = () -> {
+            Label title = new Label(t("OPÇÕES"));
+            title.getStyleClass().add("titulo-secao");
+            VBox box = new VBox(6, title, audioFollowsBox());
+            box.setPadding(new Insets(10, 0, 0, 0));
+            return box;
+        };
         BorderPane root = new BorderPane();
         editorRoot = root;
         root.setTop(buildToolbar());
@@ -244,7 +251,11 @@ public final class EditorApp extends Application {
         SplitPane.setResizableWithParent(timelinePane, false);
         vsplit.setOrientation(javafx.geometry.Orientation.VERTICAL);
         vsplit.getItems().setAll(previewPane, timelinePane);
-        vsplit.getDividers().get(0).positionProperty().addListener((o, a, b) -> { if (layoutReady && !AutoTest.running) PREFS.putDouble("divTimeline", b.doubleValue()); });
+        vsplit.getDividers().get(0).positionProperty().addListener((o, a, b) -> {
+            if (!layoutReady || AutoTest.running) return;
+            PREFS.putDouble("divTimeline", b.doubleValue());
+            if (vsplit.getHeight() > 200) PREFS.putDouble("pxTimeline", (1 - b.doubleValue()) * vsplit.getHeight());
+        });
         layoutTopRow();
         root.setLeft(buildLeftRail());
         root.setRight(buildRightRail());
@@ -319,6 +330,7 @@ public final class EditorApp extends Application {
         if (shell.getChildren().contains(home)) { home.refresh(); return; }
         if (!confirmDiscard(t("Voltar ao início?"))) return;
         player.pause();
+        rememberZoom();
         if (layers != null) layers.pauseAll();
         if (watcher != null) { watcher.close(); watcher = null; }
         file = null;
@@ -572,7 +584,11 @@ public final class EditorApp extends Application {
             boolean isLib = lib && i == 0;
             hsplit.getDividers().get(i).positionProperty().addListener((o, a, b) -> {
                 // só guarda depois que a janela abriu com o tamanho de verdade (antes os valores são provisórios)
-                if (layoutReady && !AutoTest.running) PREFS.putDouble(isLib ? "divEsquerda" : "divDireita", b.doubleValue());
+                if (layoutReady && !AutoTest.running) {
+                    PREFS.putDouble(isLib ? "divEsquerda" : "divDireita", b.doubleValue());
+                    double w = hsplit.getWidth();
+                    if (w > 200) PREFS.putDouble(isLib ? "pxBiblioteca" : "pxDetalhes", isLib ? b.doubleValue() * w : (1 - b.doubleValue()) * w);
+                }
             });
         }
     }
@@ -582,12 +598,21 @@ public final class EditorApp extends Application {
         boolean lib = hsplit.getItems().contains(libraryPane), det = hsplit.getItems().contains(detailsPane);
         // o autoteste sempre parte das larguras padrão (não das que o usuário deixou)
         double l = AutoTest.running ? 0.17 : PREFS.getDouble("divEsquerda", 0.17), r = AutoTest.running ? 0.74 : PREFS.getDouble("divDireita", 0.74);
+        // larguras guardadas em pixels: a janela pode abrir de outro tamanho (pequena e depois maximizada)
+        double w = hsplit.getWidth();
+        if (!AutoTest.running && w > 200) {
+            double lpx = PREFS.getDouble("pxBiblioteca", -1), rpx = PREFS.getDouble("pxDetalhes", -1);
+            if (lpx > 0) l = lpx / w;
+            if (rpx > 0) r = 1 - rpx / w;
+        }
         if (l < 0.05 || l > 0.45) l = 0.17;
         if (r < 0.5 || r > 0.97) r = 0.74;
         if (lib && det) hsplit.setDividerPositions(l, r);
         else if (lib) hsplit.setDividerPositions(l);
         else if (det) hsplit.setDividerPositions(r);
         double t = AutoTest.running ? 0.68 : PREFS.getDouble("divTimeline", 0.68);
+        double hh = vsplit.getHeight(), tpx = AutoTest.running ? -1 : PREFS.getDouble("pxTimeline", -1);
+        if (tpx > 0 && hh > 200) t = 1 - tpx / hh;
         if (vsplit.getDividers().size() == 1) vsplit.setDividerPositions(t < 0.2 || t > 0.9 ? 0.68 : t);
     }
 
@@ -1167,6 +1192,7 @@ public final class EditorApp extends Application {
             return;
         }
         boolean sameFile = f.equals(file);
+        if (!sameFile) rememberZoom();
         Project before = sameFile ? project : null;
         file = f;
         diskText = text;
@@ -1185,6 +1211,7 @@ public final class EditorApp extends Application {
         log(sameFile ? t("Recarregado do disco") : t("Aberto: {0}", f.getFileName()), before == null ? List.of() : ProjectDiff.describe(before, p));
         refreshAll(parse);
         if (!sameFile) player.seek(0);
+        if (!sameFile) restoreZoomSoon();
         offerMissingMediaSearch();
     }
 
@@ -1368,6 +1395,7 @@ public final class EditorApp extends Application {
         Project before = ProjectFile.copy(project);
         java.util.Set<String> hadClips = ClipEdit.withClips(project);
         change.run();
+        if (audioFollows()) com.emgn.newzeditor.model.LinkedAudio.follow(before, project); // áudios separados andam junto com o vídeo
         ClipEdit.removeEmptied(project, hadClips); // faixa que ficou sem nada some sozinha
         if (!project.groups.isEmpty()) ClipEdit.pruneGroups(project); // bloco que ficou com 1 item se desfaz
         dirty = true;
@@ -1774,7 +1802,7 @@ public final class EditorApp extends Application {
 
     void relocate(Project.Media m, Path newFile) {
         importFile(newFile, (path, real) -> {
-            OptionalLong dur = probe.durationMs(real);
+            OptionalLong dur = MediaPaths.isImage(path) ? OptionalLong.empty() : probe.durationMs(real);
             long size;
             try { size = Files.size(real); } catch (IOException e) { size = -1; }
             long finalSize = size;
@@ -1937,7 +1965,7 @@ public final class EditorApp extends Application {
             if (s.startsWith(DRAG_MEDIA)) {
                 Project.Media m = project.media(s.substring(DRAG_MEDIA.length()));
                 if (m == null) return null;
-                long len = m.durationMs != null ? m.durationMs : MediaPaths.isImage(m.path) ? 5000 : -1;
+                long len = MediaPaths.isImage(m.path) ? 5000 : m.durationMs != null ? m.durationMs : -1;
                 return dragged(m, List.of(), false, m.path, len);
             }
             if (s.startsWith(DRAG_FILE)) {
@@ -2098,7 +2126,7 @@ public final class EditorApp extends Application {
         if (existing == null) return;
         if (kind != null) { placeOnTrack(existing, kind); return; }
         Project.Media m = existing;
-        long len = m.durationMs != null ? m.durationMs : probe.durationMs(real).orElse(5000);
+        long len = MediaPaths.isImage(m.path) ? 5000 : m.durationMs != null ? m.durationMs : probe.durationMs(real).orElse(5000);
         String cid = nextId("c", project.allClips().stream().map(x -> x.id).toList());
         int at = insertIndexAtCursor();
         edit(t("pôs {0} na timeline, no corte mais perto do cursor", real.getFileName()), () -> {
@@ -2134,6 +2162,13 @@ public final class EditorApp extends Application {
     }
 
     private void addMediaEntry(String path, Path real) {
+        if (MediaPaths.isImage(path)) {
+            // imagem não tem duração (o ffprobe lê 1 quadro, 40 ms): entra por cima, no cursor, com 5 s
+            Project.Media im = project.media.stream().filter(x -> x.path.equals(path)).findFirst().orElse(null);
+            if (im == null) im = addFolderMedia(real, path);
+            if (im != null) placeOnTrack(im, Project.TrackKind.VIDEO);
+            return;
+        }
         OptionalLong dur = probe.durationMs(real);
         if (dur.isEmpty()) { alert(Alert.AlertType.WARNING, t("Não consegui ler a duração"), t("O ffprobe não leu {0}.", real.getFileName())); return; }
         long size;
@@ -2354,6 +2389,7 @@ public final class EditorApp extends Application {
         keys.add(edit, k("Agrupar em bloco"), true, ed, this::groupSelected, "Shortcut+G");
         keys.add(edit, k("Desfazer o bloco"), true, ed, this::ungroupSelected, "Shortcut+Shift+G");
         keys.add(edit, k("Salvar como modelo"), false, ed, this::saveAsModel);
+        keys.add(edit, k("Áudio separado junto com o vídeo (liga / desliga)"), false, always, this::toggleAudioFollows);
         keys.add(edit, k("Mover trecho para antes"), false, ed, () -> moveClip(-1), "Alt+Up");
         keys.add(edit, k("Mover trecho para depois"), false, ed, () -> moveClip(1), "Alt+Down");
         keys.add(edit, k("Desfazer"), true, ed, this::undo, "Shortcut+Z");
@@ -2516,7 +2552,7 @@ public final class EditorApp extends Application {
      */
     String placeAt(Project.Media m, Project.TrackKind kind, long start, String trackId0, String nearId, boolean exact) {
         if (project == null || m == null) return null;
-        long dur = m.durationMs != null ? m.durationMs : MediaPaths.isImage(m.path) ? 5000 : -1;
+        long dur = MediaPaths.isImage(m.path) ? 5000 : m.durationMs != null ? m.durationMs : -1;
         if (dur <= 0) {
             Path f = MediaPaths.resolve(file.getParent(), m.path);
             dur = Files.isRegularFile(f) ? probe.durationMs(f).orElse(-1) : -1;
@@ -2646,6 +2682,47 @@ public final class EditorApp extends Application {
         });
         timelineView.leaveGroup();
         setStatus(t("Bloco desfeito: cada item anda sozinho") + undoHint());
+    }
+
+    // ---------------------------------------------------------------- áudio separado junto com o vídeo
+
+    /** Preferência: os áudios separados de um vídeo seguem o trecho dele na faixa principal (padrão: sim). */
+    static final String PREF_AUDIO_FOLLOWS = "audioJunto";
+
+    static boolean audioFollows() {
+        if (AutoTest.running && autoTestAudioFollows != null) return autoTestAudioFollows;
+        return PREFS.getBoolean(PREF_AUDIO_FOLLOWS, true);
+    }
+
+    /** Liga ou desliga (botão na tela F1, em Configurações e no menu Editar). */
+    void setAudioFollows(boolean on) {
+        if (!AutoTest.running) PREFS.putBoolean(PREF_AUDIO_FOLLOWS, on);
+        else autoTestAudioFollows = on;
+        audioFollowsChanged.forEach(r -> r.accept(on));
+        setStatus(on ? t("Áudio separado junto com o vídeo: ligado. Ao mover, cortar, dividir ou apagar o vídeo da faixa principal, o áudio dele vai junto.")
+                : t("Áudio separado junto com o vídeo: desligado. Cada um anda sozinho."));
+    }
+
+    void toggleAudioFollows() { setAudioFollows(!audioFollows()); }
+
+    /** No autoteste a escolha não vai para as suas preferências. */
+    static Boolean autoTestAudioFollows;
+    /** Caixas que mostram a escolha (F1 e Configurações) ficam iguais. */
+    // static: o painel Configurações é criado junto com os campos da janela, antes desta linha
+    static final List<java.util.function.Consumer<Boolean>> audioFollowsChanged = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    /** Caixa de marcar "áudio separado junto com o vídeo" (a mesma escolha em todo lugar). */
+    javafx.scene.control.CheckBox audioFollowsBox() {
+        javafx.scene.control.CheckBox cb = new javafx.scene.control.CheckBox(t("Áudio separado anda junto com o vídeo da faixa principal"));
+        cb.setSelected(audioFollows());
+        cb.setWrapText(true);
+        cb.setFocusTraversable(false);
+        cb.setTooltip(new Tooltip(t("Ligado: ao mover, cortar, dividir ou apagar um trecho de vídeo, os áudios separados dele vão junto. Se você mexer só no áudio, ele passa a andar sozinho.")));
+        java.util.function.Consumer<Boolean> sync = on -> { if (cb.isSelected() != on) cb.setSelected(on); };
+        audioFollowsChanged.add(sync);
+        cb.selectedProperty().addListener((o, a, b) -> { if (b != audioFollows()) setAudioFollows(b); });
+        cb.sceneProperty().addListener((o, a, b) -> { if (a != null && b == null) audioFollowsChanged.remove(sync); });
+        return cb;
     }
 
     // ---------------------------------------------------------------- modelos (M5)
@@ -2925,7 +3002,31 @@ public final class EditorApp extends Application {
         return s;
     }
 
+    // ---------------------------------------------------------------- zoom da timeline por projeto
+
+    private static String zoomKey(Path f) {
+        return Integer.toHexString(f.toAbsolutePath().normalize().toString().toLowerCase(java.util.Locale.ROOT).hashCode());
+    }
+
+    /** Guarda o zoom da timeline do projeto aberto (volta igual na próxima vez que ele abrir). */
+    void rememberZoom() {
+        if (file == null || project == null || AutoTest.running) return;
+        PREFS.node("zoom").put(zoomKey(file), timelineView.zoomState());
+    }
+
+    /** Depois de abrir: põe o zoom que o projeto tinha (espera a timeline ter largura). */
+    private void restoreZoomSoon() {
+        if (AutoTest.running || file == null) return;
+        String z = PREFS.node("zoom").get(zoomKey(file), null);
+        if (z == null) return;
+        Path f = file;
+        javafx.animation.PauseTransition p = new javafx.animation.PauseTransition(javafx.util.Duration.millis(layoutReady ? 50 : 1400));
+        p.setOnFinished(e -> { if (f.equals(file)) timelineView.restoreZoom(z); });
+        p.play();
+    }
+
     private void rememberWindow() {
+        rememberZoom();
         PREFS.putBoolean("janelaMax", chrome.isMaximized());
         // sem a moldura do Windows, a janela e a cena têm o mesmo tamanho
         javafx.geometry.Rectangle2D b = chrome.normalBounds();

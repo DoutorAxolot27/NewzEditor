@@ -574,5 +574,11 @@
   "bloco {0}": "block {0}",
   "pôs o modelo {0} em {1}": "placed template {0} at {1}",
   "{0} itens": "{0} items",
-  "{0} não é um modelo": "{0} is not a template"
+  "{0} não é um modelo": "{0} is not a template",
+  "Ligado: ao mover, cortar, dividir ou apagar um trecho de vídeo, os áudios separados dele vão junto. Se você mexer só no áudio, ele passa a andar sozinho.": "On: when you move, trim, split or delete a video clip, its separated audio goes along. If you change only the audio, it starts moving on its own.",
+  "OPÇÕES": "OPTIONS",
+  "Áudio separado anda junto com o vídeo da faixa principal": "Separated audio moves with the main track video",
+  "Áudio separado junto com o vídeo (liga / desliga)": "Separated audio with the video (on / off)",
+  "Áudio separado junto com o vídeo: desligado. Cada um anda sozinho.": "Separated audio with the video: off. Each moves on its own.",
+  "Áudio separado junto com o vídeo: ligado. Ao mover, cortar, dividir ou apagar o vídeo da faixa principal, o áudio dele vai junto.": "Separated audio with the video: on. When you move, trim, split or delete the main track video, its audio goes along."
 }

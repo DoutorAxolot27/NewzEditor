@@ -55,6 +55,7 @@ final class AutoTest {
 
     void start() {
         running = true;
+        EditorApp.autoTestAudioFollows = true; // a escolha do usuário não muda o teste
         // mesmas condições em toda execução: faixas na altura normal e janela maximizada (sem gravar nas suas preferências)
         app.timelineView.setRowScale(1.0);
         app.chrome.setMaximized(true);
@@ -1405,12 +1406,33 @@ final class AutoTest {
             check(mc != null && mc.timelineStartMs == mainEnd && mc.sourceInMs == 0,
                     "alinhado ao trecho do vídeo (começa em " + (mc == null ? "?" : Main.fmt(mc.timelineStartMs)) + ", o vídeo entrou em " + Main.fmt(mainEnd) + ")");
             check(Files.isRegularFile(midia.resolve("dois-audios (áudio 2).m4a")), "o áudio separado está em midia/ e o vídeo original continua lá");
+            // áudio junto com o vídeo: o vídeo vai para o começo e o áudio dele vai junto
+            int last = app.project.clips.size() - 1;
+            app.edit("teste: vídeo para o começo", () -> app.project.clips.add(0, app.project.clips.remove(last)));
+            Project.Clip mc2 = mc == null ? null : app.project.clip(mc.id);
+            check(mc2 != null && mc2.timelineStartMs == 0, "mover o vídeo para o começo leva o áudio separado junto ("
+                    + (mc2 == null ? "?" : Main.fmt(mc2.timelineStartMs)) + ")");
+            // a caixa na tela F1 desliga: aí o vídeo anda e o áudio fica
+            app.toggleHelp();
+            app.helpOverlay.applyCss();
+            if (app.helpOverlay instanceof javafx.scene.Parent hp) hp.layout();
+            javafx.scene.control.CheckBox box = app.helpOverlay == null ? null : (javafx.scene.control.CheckBox) app.helpOverlay.lookupAll(".check-box")
+                    .stream().findFirst().orElse(null);
+            check(box != null && box.isSelected(), "a tela F1 mostra a caixa \"Áudio separado anda junto\" marcada");
+            if (box != null) box.setSelected(false);
+            check(!EditorApp.audioFollows(), "desmarcar na F1 desliga");
+            after(500, () -> {
+            shot("prova-f1-opcoes.png");
+            after(400, () -> {
+            app.toggleHelp();
+            app.edit("teste: vídeo para o fim", () -> app.project.clips.add(app.project.clips.remove(0)));
+            check(mc2 != null && app.project.clip(mc2.id) != null && app.project.clip(mc2.id).timelineStartMs == 0, "desligado: o áudio fica onde estava");
+            app.setAudioFollows(true);
             after(800, () -> {
                 shot("prova-dois-audios.png");
                 after(300, () -> {
-                    press(KeyCode.Z, "ctrl");
-                    press(KeyCode.Z, "ctrl");
-                    check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z 2× tira o vídeo e o áudio separado");
+                    for (int i = 0; i < 6 && !ProjectFile.toJson(app.project).equals(start); i++) press(KeyCode.Z, "ctrl");
+                    check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z tira o vídeo e o áudio separado");
                     EditorApp.testSplitAnswer = null;
                     // volta ao arquivo do disco (nada disso foi salvo)
                     app.dirty = false;
@@ -1419,6 +1441,8 @@ final class AutoTest {
                     check(app.project.tracks.size() == 1, "reaberto do disco: só a faixa principal (as faixas do teste não foram salvas)");
                     after(300, this::phaseE);
                 });
+            });
+            });
             });
         });
     }
