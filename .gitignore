@@ -6,6 +6,10 @@ build/
 projetos/*
 !projetos/LEIA-ME.txt
 
+# modelos do usuário (cópias de mídias pesadas): só o LEIA-ME vai para o git
+modelos/*
+!modelos/LEIA-ME.txt
+
 # gerados pelo editor
 .newz-cache/
 exportado/
@@ -15,6 +19,7 @@ exportado/
 # gerados pelos testes (o autoteste refaz tudo)
 testes/autoteste-trabalho/
 testes/autoteste-pasta-vinculada/
+testes/autoteste-modelos/
 testes/*.png
 testes/*-resultado.txt
 

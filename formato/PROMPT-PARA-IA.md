@@ -55,5 +55,6 @@ Para o pedido acima, com um projeto novo:
 - Salve a resposta como `projeto.newz.json` na pasta do vídeo e abra no NewzEditor. Se algo estiver errado, o editor mostra qual item tem problema.
 - Projetos antigos (`formatVersion` 1, com `clips` na raiz) continuam abrindo. Ao salvar, o editor grava na v3 e guarda o original como `projeto.newz.json.v1.bak` (ou `.v2.bak`).
 - Faixas extras (música, vídeo ou imagem por cima, texto) aparecem na prévia e entram no MP4. O MP4 dura o mesmo que a faixa principal: o que passa do fim dela é cortado.
+- Modelos (blocos prontos) ficam em `modelos/<nome>/modelo.newz.json`, na pasta do editor: é um projeto v3 com a principal vazia e os itens a partir do 0. Para usar, copie os itens com IDs novos, some o instante escolhido no `timelineStartMs` e ponha num bloco novo (ver `docs/FORMATO.md`, "Modelos").
 - Para descobrir a duração de uma mídia: `ffprobe -v error -show_entries format=duration -of csv=p=0 "midia\clipe.mp4"` (resultado em segundos; multiplique por 1000).
 - Ainda não testado nas duas IAs: o resultado do Claude e do GPT vai em `testes/RESULTADOS.md` na entrega 2B.

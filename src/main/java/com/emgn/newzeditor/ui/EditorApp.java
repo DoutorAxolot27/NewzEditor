@@ -157,6 +157,8 @@ public final class EditorApp extends Application {
     /** Pastas vinculadas (ex.: Músicas): as mesmas em todos os projetos; o Claude lê o mesmo arquivo. */
     final FolderBrowser folders = new FolderBrowser(
             new com.emgn.newzeditor.io.LinkedFolders(com.emgn.newzeditor.io.LinkedFolders.defaultFile()), this::useFromFolder, this::setStatus);
+    /** Modelos (M5): blocos guardados em modelos/, os mesmos em todos os projetos; o Claude lê a mesma pasta. */
+    final ModelBrowser modelBrowser = new ModelBrowser(new com.emgn.newzeditor.io.Models(com.emgn.newzeditor.io.Models.defaultDir()), this);
     final TimelineView timelineView = new TimelineView();
     final javafx.scene.control.Slider rowHeight = new javafx.scene.control.Slider();
     final Button playButton = new Button();
@@ -215,7 +217,7 @@ public final class EditorApp extends Application {
         if (!AutoTest.running) new FreezeWatch(java.nio.file.Path.of("travadas.log").toAbsolutePath()).start();
         chrome = new WindowChrome(stage);
         // voltar para a janela relê as pastas vinculadas (o Claude pode ter mudado o arquivo)
-        stage.focusedProperty().addListener((o, a, b) -> { if (b) folders.refresh(); });
+        stage.focusedProperty().addListener((o, a, b) -> { if (b) { folders.refresh(); modelBrowser.refresh(); } });
         player = new PreviewPlayer(mediaView);
         player.setCopies(copies);
         player.setOnPosition(this::onPosition);
@@ -628,7 +630,8 @@ public final class EditorApp extends Application {
         place.setVisible(false);
         place.setManaged(false); // ficam na barra de ícones da esquerda
         VBox.setVgrow(folders.node(), Priority.ALWAYS);
-        VBox box = new VBox(10, head, mediaList, tools, place, folders.node(),
+        VBox.setVgrow(modelBrowser.node(), Priority.ALWAYS);
+        VBox box = new VBox(10, head, mediaList, tools, place, folders.node(), modelBrowser.node(),
                 hint(t("Os arquivos de mídia nunca são alterados.")));
         box.setPadding(new Insets(12));
         box.setMinWidth(170);
@@ -1256,6 +1259,7 @@ public final class EditorApp extends Application {
         soloTracks.removeIf(id -> project.track(id) == null);
         copies.setProjectDir(file.getParent());
         folders.refresh(); // o Claude (ou outra janela) pode ter vinculado pastas
+        modelBrowser.refresh();
         timelineView.setProject(project, file.getParent(), bad, soloTracks);
         layers.setProject(project, file.getParent(), soloTracks);
         textLayer.setProject(project);
@@ -1652,6 +1656,7 @@ public final class EditorApp extends Application {
         edit(t("criou o texto {0}", id), () ->
                 track[0] = ClipEdit.placeOnFreeTrack(project, TextRenderer.newTextClip(id, at, 3000, t("Seu texto")), Project.TrackKind.TEXT).id);
         selectClip(id);
+        timelineView.reveal(id);
         showDetails(TEXT_TAB);
         textPanel.focusContent();
         setStatus(t("Texto {0} na faixa {1}: escreva no painel Texto", id, track[0].toUpperCase(java.util.Locale.ROOT)) + undoHint());
@@ -1973,8 +1978,26 @@ public final class EditorApp extends Application {
         return -1;
     }
 
+    /** Modelo sendo arrastado da seção MODELOS (null se não é um modelo). */
+    com.emgn.newzeditor.io.Models.Model draggedModel(javafx.scene.input.Dragboard db) {
+        if (project == null || !db.hasString() || db.getString() == null || !db.getString().startsWith(ModelBrowser.DRAG_MODEL)) return null;
+        return modelBrowser.byDir(db.getString().substring(ModelBrowser.DRAG_MODEL.length()));
+    }
+
+    /** Tipo da 1ª faixa do modelo (só para a cor da dica ao arrastar). */
+    private static Project.TrackKind modelKind(com.emgn.newzeditor.io.Models.Model m) {
+        return m.project().extraTracks().stream().filter(t -> !t.clips.isEmpty()).map(t -> t.kind).findFirst().orElse(Project.TrackKind.VIDEO);
+    }
+
     private void setupTimelineDrop() {
         timelineView.setOnDragOver(e -> {
+            com.emgn.newzeditor.io.Models.Model mm = draggedModel(e.getDragboard());
+            if (mm != null) {
+                e.acceptTransferModes(javafx.scene.input.TransferMode.COPY);
+                timelineView.showDrop(e.getX(), e.getY(), modelKind(mm), true, mm.durationMs(), mm.name());
+                e.consume();
+                return;
+            }
             Dragged d = draggedFrom(e.getDragboard());
             if (d == null) return;
             e.acceptTransferModes(javafx.scene.input.TransferMode.COPY);
@@ -1983,6 +2006,15 @@ public final class EditorApp extends Application {
         });
         timelineView.setOnDragExited(e -> timelineView.clearDrop());
         timelineView.setOnDragDropped(e -> {
+            com.emgn.newzeditor.io.Models.Model mm = draggedModel(e.getDragboard());
+            if (mm != null) {
+                TimelineView.Drop drop = timelineView.dropAt(e.getX(), e.getY(), modelKind(mm), true, mm.durationMs());
+                timelineView.clearDrop();
+                e.setDropCompleted(drop != null);
+                e.consume();
+                if (drop != null) javafx.application.Platform.runLater(() -> insertModel(mm, drop.startMs()));
+                return;
+            }
             Dragged d = draggedFrom(e.getDragboard());
             if (d == null) return;
             TimelineView.Drop drop = timelineView.dropAt(e.getX(), e.getY(), d.kind(), d.image(), d.lenMs() > 0 ? d.lenMs() : 5000);
@@ -2039,6 +2071,7 @@ public final class EditorApp extends Application {
             project.clips.add(at, c);
         });
         selectClip(cid);
+        timelineView.reveal(cid);
         setStatus(t("Entrou na faixa principal em {0}", Main.fmt(new Timeline(project).clipStartMs(cid))) + undoHint());
         if (fresh) offerSplitAudio(cid, real);
         return cid;
@@ -2269,6 +2302,13 @@ public final class EditorApp extends Application {
             sb.append("\nMINHAS PASTAS VINCULADAS (valem para todos os projetos; use o caminho completo, com /, e nunca altere os arquivos)\n");
             sb.append(folders.linked.catalog(300));
         }
+        List<com.emgn.newzeditor.io.Models.Model> models = modelBrowser.models.list();
+        if (!models.isEmpty()) {
+            sb.append("\nMEUS MODELOS (blocos prontos; para usar, copie os itens das faixas extras com timelineStartMs somado ao instante escolhido, IDs novos e um bloco em groups)\n");
+            for (com.emgn.newzeditor.io.Models.Model m : models)
+                sb.append("- ").append(m.name()).append(" — ").append(m.items()).append(" itens, ").append(m.durationMs())
+                  .append(" ms — ").append(m.file().toString().replace('\\', '/')).append('\n');
+        }
         sb.append("\nMEU PEDIDO\n(escreva aqui o que você quer mudar)\n\nPROJETO ATUAL\n").append(ProjectFile.toJson(project));
         ClipboardContent cc = new ClipboardContent();
         cc.putString(sb.toString());
@@ -2313,6 +2353,7 @@ public final class EditorApp extends Application {
         keys.add(edit, k("Apagar o selecionado"), false, ed, this::deleteSelected, "Delete", "Backspace");
         keys.add(edit, k("Agrupar em bloco"), true, ed, this::groupSelected, "Shortcut+G");
         keys.add(edit, k("Desfazer o bloco"), true, ed, this::ungroupSelected, "Shortcut+Shift+G");
+        keys.add(edit, k("Salvar como modelo"), false, ed, this::saveAsModel);
         keys.add(edit, k("Mover trecho para antes"), false, ed, () -> moveClip(-1), "Alt+Up");
         keys.add(edit, k("Mover trecho para depois"), false, ed, () -> moveClip(1), "Alt+Down");
         keys.add(edit, k("Desfazer"), true, ed, this::undo, "Shortcut+Z");
@@ -2520,6 +2561,7 @@ public final class EditorApp extends Application {
         if (trackId == null) return null;
         timelineView.selectTrack(trackId);
         selectClip(cid);
+        timelineView.reveal(cid);
         if (start + len > new Timeline(project).mainTotalMs())
             setStatus(t("Entrou em {0}. Aviso: passa do fim do vídeo principal; essa parte não toca na prévia.", trackId.toUpperCase(java.util.Locale.ROOT)));
         else setStatus(t("Entrou em {0} a partir de {1}", trackId.toUpperCase(java.util.Locale.ROOT), Main.fmt(start)) + undoHint());
@@ -2604,6 +2646,114 @@ public final class EditorApp extends Application {
         });
         timelineView.leaveGroup();
         setStatus(t("Bloco desfeito: cada item anda sozinho") + undoHint());
+    }
+
+    // ---------------------------------------------------------------- modelos (M5)
+
+    /** Onde o cursor (agulha) está. */
+    long cursorMs() { return Math.max(0, player.positionMs()); }
+
+    /** Itens que entram no modelo: os escolhidos; sem escolha, o item selecionado (com o bloco dele). Só faixas extras. */
+    List<String> modelCandidates() {
+        if (project == null) return List.of();
+        java.util.LinkedHashSet<String> ids = new java.util.LinkedHashSet<>(timelineView.selection());
+        Project.Clip sc = selectedClip();
+        if (ids.isEmpty() && sc != null) {
+            ids.add(sc.id);
+            if (sc.groupId != null) project.groupClips(sc.groupId).forEach(c -> ids.add(c.id));
+        }
+        return com.emgn.newzeditor.io.Models.usable(project, ids).stream().map(c -> c.id).toList();
+    }
+
+    /** Editar > Salvar como modelo: pede o nome e guarda os itens escolhidos em modelos/ (vale para todos os projetos). */
+    void saveAsModel() {
+        if (project == null) return;
+        List<String> ids = modelCandidates();
+        if (ids.isEmpty()) {
+            setStatus(t("Escolha itens das faixas de cima para salvar como modelo (a faixa principal não entra)"));
+            return;
+        }
+        java.util.Set<String> gs = new java.util.HashSet<>();
+        for (String id : ids) gs.add(String.valueOf(project.clip(id).groupId));
+        Project.Group g = gs.size() == 1 ? project.group(gs.iterator().next()) : null;
+        javafx.scene.control.TextInputDialog d = new javafx.scene.control.TextInputDialog(g != null && g.label != null ? g.label : t("Meu modelo"));
+        d.setTitle(t("Salvar como modelo"));
+        d.setHeaderText(n(ids.size(), "Nome do modelo (1 item)", "Nome do modelo ({0} itens)"));
+        d.setContentText(null);
+        styleDialog(d);
+        String name = d.showAndWait().map(String::trim).orElse("");
+        if (name.isEmpty()) return;
+        if (modelBrowser.models.exists(name)
+                && !ask(t("Já existe o modelo {0}", name), t("Trocar pelo que está escolhido agora?"))) return;
+        saveModel(name, ids, null);
+    }
+
+    /** Grava o modelo em segundo plano (as mídias são copiadas). done recebe o modelo, ou null se deu errado. */
+    void saveModel(String name, List<String> ids, java.util.function.Consumer<com.emgn.newzeditor.io.Models.Model> done) {
+        Project snap = ProjectFile.copy(project);
+        Path dir = file.getParent();
+        setStatus(t("Salvando o modelo {0}…", name));
+        Thread th = new Thread(() -> {
+            com.emgn.newzeditor.io.Models.Model m = null;
+            String err = null;
+            try { m = modelBrowser.models.save(name, snap, dir, ids); }
+            catch (IOException | RuntimeException ex) { err = ex.getMessage(); }
+            com.emgn.newzeditor.io.Models.Model r = m;
+            String e = err;
+            javafx.application.Platform.runLater(() -> {
+                modelBrowser.refresh();
+                if (r != null) {
+                    for (com.emgn.newzeditor.io.Models.Model x : modelBrowser.list.getItems())
+                        if (x.file().equals(r.file())) modelBrowser.list.getSelectionModel().select(x);
+                    setStatus(t("Modelo {0} salvo ({1}). Está em MODELOS, na biblioteca, para qualquer projeto.", r.name(),
+                            n(r.items(), "1 item", "{0} itens")));
+                } else setStatus(t("Não consegui salvar o modelo: {0}", e));
+                if (done != null) done.accept(r);
+            });
+        }, "salvar-modelo");
+        th.setDaemon(true);
+        th.start();
+    }
+
+    /** Põe o modelo a partir de atMs: copia as mídias dele para midia/ (em segundo plano) e entra como um bloco. */
+    void insertModel(com.emgn.newzeditor.io.Models.Model m, long atMs) {
+        insertModel(m, atMs, null);
+    }
+
+    void insertModel(com.emgn.newzeditor.io.Models.Model m, long atMs, java.util.function.Consumer<List<String>> done) {
+        if (project == null || m == null) return;
+        Path dir = file.getParent();
+        setStatus(t("Pondo o modelo {0}…", m.name()));
+        Thread th = new Thread(() -> {
+            java.util.Map<String, String> paths = null;
+            String err = null;
+            try { paths = com.emgn.newzeditor.io.Models.copyMedia(m, dir); }
+            catch (IOException | RuntimeException ex) { err = ex.getMessage(); }
+            java.util.Map<String, String> ps = paths;
+            String e = err;
+            javafx.application.Platform.runLater(() -> {
+                if (ps == null || project == null || !dir.equals(file.getParent())) {
+                    setStatus(t("Não consegui pôr o modelo: {0}", e));
+                    if (done != null) done.accept(List.of());
+                    return;
+                }
+                List<String> made = new ArrayList<>();
+                edit(t("pôs o modelo {0} em {1}", m.name(), Main.fmt(atMs)),
+                        () -> made.addAll(com.emgn.newzeditor.io.Models.insert(project, m, ps, atMs)));
+                if (!made.isEmpty()) {
+                    timelineView.select(made);
+                    selectClip(made.get(0));
+                    timelineView.reveal(made.get(0));
+                    Project.Clip c = project.clip(made.get(0));
+                    setStatus(t("Modelo {0} entrou em {1}", m.name(), Main.fmt(atMs))
+                            + (c != null && c.groupId != null ? " · " + t("bloco {0}", c.groupId.toUpperCase(java.util.Locale.ROOT)) : "")
+                            + undoHint());
+                }
+                if (done != null) done.accept(made);
+            });
+        }, "por-modelo");
+        th.setDaemon(true);
+        th.start();
     }
 
     /** Apaga vários trechos de uma vez (a faixa principal fica com pelo menos um). */

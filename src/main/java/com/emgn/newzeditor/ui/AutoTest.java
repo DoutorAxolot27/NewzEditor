@@ -1,6 +1,7 @@
 package com.emgn.newzeditor.ui;
 
 import com.emgn.newzeditor.Main;
+import com.emgn.newzeditor.io.Models;
 import com.emgn.newzeditor.io.ProjectFile;
 import com.emgn.newzeditor.model.Project;
 import com.emgn.newzeditor.model.Timeline;
@@ -64,6 +65,11 @@ final class AutoTest {
             // pastas vinculadas: um arquivo só do teste (o seu pastas-vinculadas.json não é lido nem mudado)
             app.folders.linked.useFile(work.resolve(com.emgn.newzeditor.io.LinkedFolders.FILE));
             app.folders.refresh();
+            // modelos: uma pasta só do teste (a sua pasta modelos/ não é lida nem mudada)
+            Path models = outDir.resolve("autoteste-modelos");
+            deleteTree(models);
+            app.modelBrowser.models.useDir(models);
+            app.modelBrowser.refresh();
         } catch (IOException e) {
             finish("não consegui preparar a cópia: " + e.getMessage());
             return;
@@ -844,7 +850,7 @@ final class AutoTest {
                         "arrastar o vídeo por cima para a principal: entra no começo (" + app.project.clips.stream().map(c -> c.id).toList() + ")");
                 press(KeyCode.Z, "ctrl");
                 check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z volta tudo como estava");
-                linkedFoldersTest(() -> libraryDropTest(() -> blocksTest(() -> textTrackTest(() -> textPreviewTest(() -> dragWhilePlayingTest(this::splitAudioTest))))));
+                linkedFoldersTest(() -> libraryDropTest(() -> blocksTest(() -> modelsTest(() -> textTrackTest(() -> textPreviewTest(() -> dragWhilePlayingTest(this::splitAudioTest)))))));
             });
         });
     }
@@ -909,6 +915,79 @@ final class AutoTest {
             for (int i = 0; i < 10 && !ProjectFile.toJson(app.project).equals(start); i++) app.undo();
             check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z volta tudo");
             then.run();
+            });
+        });
+    }
+
+    /** M5: item fininho dá para pegar (e a timeline aproxima num item novo fino); salvar como modelo e pôr o modelo. */
+    private void modelsTest(Runnable then) {
+        line("");
+        line("M5) MODELOS E ITEM FININHO");
+        TimelineView tv = app.timelineView;
+        String start = ProjectFile.toJson(app.project);
+
+        // item fininho: com a timeline afastada, 40 ms viram poucos pixels; mesmo assim dá para pegar
+        tv.fit();
+        String thin = nextFreeId("x");
+        app.edit("teste: texto fininho", () -> com.emgn.newzeditor.model.ClipEdit.placeOnFreeTrack(app.project,
+                TextRenderer.newTextClip(thin, 3000, 40, "FINO"), Project.TrackKind.TEXT));
+        String ttx = app.project.trackOf(app.project.clip(thin)).id;
+        tv.redraw();
+        double w0 = tv.xOf(3040) - tv.xOf(3000);
+        tv.clickForTest(tv.xOf(3020) + 4, tv.yOf(ttx), false, false, 1);
+        check(w0 < 10 && tv.selection().contains(thin), "item de " + Math.round(w0 * 10) / 10.0 + " px dá para pegar com o mouse");
+        boolean zoomed = tv.reveal(thin);
+        double w1 = tv.xOf(3040) - tv.xOf(3000), cx = tv.xOf(3020);
+        check(zoomed && w1 >= TimelineView.REVEAL_MIN_PX && cx > 0 && cx < tv.getWidth(),
+                "item novo fininho: a timeline aproxima nele (" + Math.round(w1) + " px)");
+        tv.fit();
+        app.undo();
+        check(app.project.clip(thin) == null, "Ctrl+Z tira o item fininho");
+
+        // texto + vídeo por cima num bloco → salvar como modelo
+        String xid = nextFreeId("x"), oid = nextFreeId("c");
+        app.edit("teste: itens do modelo", () -> {
+            Project.Clip x = TextRenderer.newTextClip(xid, 1000, 2000, "MODELO");
+            com.emgn.newzeditor.model.ClipEdit.placeOnFreeTrack(app.project, x, Project.TrackKind.TEXT);
+            Project.Clip o = new Project.Clip();
+            o.id = oid; o.mediaId = "m1"; o.timelineStartMs = 1000L; o.sourceInMs = 0; o.sourceOutMs = 2000;
+            com.emgn.newzeditor.model.ClipEdit.placeOnFreeTrack(app.project, o, Project.TrackKind.VIDEO);
+        });
+        tv.select(List.of(xid, oid));
+        app.groupSelected();
+        check(new java.util.HashSet<>(app.modelCandidates()).equals(java.util.Set.of(xid, oid)), "os itens escolhidos vão para o modelo");
+        app.saveModel("Abertura teste", app.modelCandidates(), m -> {
+            check(m != null && m.items() == 2 && m.durationMs() == 2000, "salvou o modelo com 2 itens de 2 s"
+                    + (m == null ? "" : " (" + m.items() + ", " + m.durationMs() + " ms)"));
+            if (m == null) { then.run(); return; }
+            check(Files.isRegularFile(m.dir().resolve("midia").resolve("clipe-teste.mp4")) && Files.isRegularFile(m.file()),
+                    "a mídia foi copiada para a pasta do modelo");
+            Models.Model listed = app.modelBrowser.list.getItems().stream().filter(x -> x.name().equals("Abertura teste")).findFirst().orElse(null);
+            check(listed != null && listed == app.modelBrowser.selected(), "aparece escolhido na seção MODELOS");
+            // soltar o modelo na timeline: começa onde o mouse está
+            TimelineView.Drop d = tv.dropAt(tv.xOf(6000), tv.yOf("v1"), Project.TrackKind.TEXT, true, m.durationMs());
+            check(d != null && !d.main() && Math.abs(d.startMs() - 6000) < 200, "arrastar o modelo: entra no ponto do mouse (" + (d == null ? "-" : d.startMs()) + ")");
+            int tracks = app.project.tracks.size();
+            app.insertModel(listed, 6000, made -> {
+                check(made.size() == 2, "o modelo entrou com 2 itens (" + made + ")");
+                Project.Clip a = made.isEmpty() ? null : app.project.clip(made.get(0));
+                check(a != null && a.timelineStartMs == 6000, "a partir do instante escolhido (6 s)");
+                String g = a == null ? null : a.groupId;
+                check(g != null && app.project.group(g) != null && "Abertura teste".equals(app.project.group(g).label)
+                        && made.stream().allMatch(id -> g.equals(app.project.clip(id).groupId)), "num bloco com o nome do modelo");
+                check(app.project.tracks.size() == tracks, "cabe nas faixas que já existem (livres ali)");
+                check(new java.util.HashSet<>(tv.selection()).equals(new java.util.HashSet<>(made)), "o bloco novo fica escolhido");
+                after(400, () -> {
+                    shot("prova-modelos.png");
+                    after(300, () -> {
+                        for (int i = 0; i < 10 && !ProjectFile.toJson(app.project).equals(start); i++) app.undo();
+                        check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z volta tudo");
+                        try { app.modelBrowser.models.delete(listed); } catch (IOException e) { fail("não apagou o modelo: " + e.getMessage()); }
+                        app.modelBrowser.refresh();
+                        check(app.modelBrowser.list.getItems().isEmpty() && !Files.exists(listed.dir()), "apagar o modelo tira a pasta dele");
+                        then.run();
+                    });
+                });
             });
         });
     }
@@ -1672,6 +1751,13 @@ final class AutoTest {
                 line("   (não consegui salvar o print " + name + ": " + e.getMessage() + ")");
             }
         });
+    }
+
+    private static void deleteTree(Path d) throws IOException {
+        if (!Files.exists(d)) return;
+        try (Stream<Path> s = Files.walk(d)) {
+            for (Path p : s.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(p);
+        }
     }
 
     private static void copyDir(Path from, Path to) throws IOException {

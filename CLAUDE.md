@@ -30,6 +30,12 @@ Editor de vídeo da EMGN Studio / Gota Studio para revisar edições feitas pelo
 - Para usar um arquivo delas num projeto, ponha em `media` o **caminho completo com `/`** (ex.: `"G:/Musicas/Calmas/piano.mp3"`), sem copiar para `midia/`. Descubra a duração com `ffprobe` antes.
 - Para vincular uma pasta a pedido do usuário, acrescente-a no mesmo arquivo (UTF-8); o editor relê ao voltar para a janela.
 
+### Modelos (blocos prontos)
+
+- Ficam em `modelos/<nome>/modelo.newz.json` (raiz do editor, valem para todos os projetos), com as cópias das mídias em `modelos/<nome>/midia/`. É um projeto v3 com a principal vazia, `title` = nome, itens nas faixas extras a partir do 0 e, com 2+ itens, um bloco.
+- Para usar um modelo num projeto ("põe a abertura no começo"): siga `docs/FORMATO.md`, seção "Modelos" (copiar as mídias para `midia/` do projeto, IDs novos, `timelineStartMs` + instante, faixa livre ou nova, bloco novo com o nome do modelo). Liste os modelos com `ls modelos`.
+- Para criar um modelo a pedido do usuário: crie a pasta e o `modelo.newz.json` nesse formato, copiando as mídias para `midia/` do modelo, e valide com `validar`. Não mexa nos modelos que já existem sem o usuário pedir.
+
 ## Quando o usuário pedir para mexer no código do editor
 
 - Java 17 + JavaFX 17 + Gradle 8.8. Rodar: `.\gradlew.bat run`. Testes: `.\gradlew.bat test`.
@@ -37,7 +43,7 @@ Editor de vídeo da EMGN Studio / Gota Studio para revisar edições feitas pelo
 - Prova completa com a janela de verdade: `.\gradlew.bat run --args="autoteste exemplos\corte-simples\projeto.newz.json"` → grava `testes/autoteste-resultado.txt` e prints em `testes/`. Só o arrasto com o vídeo tocando, num projeto qualquer (cópia): `$env:NEWZ_AUTOTESTE_FASE="arrastar"` antes (opcional `$env:NEWZ_AUTOTESTE_ZOOM="2"`). Travadas da janela (acima de 0,3 s) ficam em `travadas.log`.
 - Mapa do código (`src/main/java/com/emgn/newzeditor/`):
   - `model/Project.java`: dados do projeto · `model/Timeline.java`: timeline ↔ original · `model/ProjectDiff.java`: resumo de mudanças
-  - `io/ProjectFile.java`: ler/gravar JSON (estrito) · `io/ProjectValidator.java`: regras · `io/MediaProbe.java`: ffprobe · `io/MediaPaths.java`, `io/MediaLocator.java`: caminhos (relativos ou absolutos com `/`) e relocalização · `io/ProjectStore.java`: criar projeto, listar projetos, capa, importar mídia (copiar ou usar de onde está) · `io/LinkedFolders.java` + `ui/FolderBrowser.java`: pastas vinculadas (todos os projetos) · `io/PreviewCopies.java`: cópias da prévia para formatos que o JavaFX não toca
+  - `io/ProjectFile.java`: ler/gravar JSON (estrito) · `io/ProjectValidator.java`: regras · `io/MediaProbe.java`: ffprobe · `io/MediaPaths.java`, `io/MediaLocator.java`: caminhos (relativos ou absolutos com `/`) e relocalização · `io/ProjectStore.java`: criar projeto, listar projetos, capa, importar mídia (copiar ou usar de onde está) · `io/LinkedFolders.java` + `ui/FolderBrowser.java`: pastas vinculadas (todos os projetos) · `io/Models.java` + `ui/ModelBrowser.java`: modelos (salvar, listar, pôr no projeto como bloco) · `io/PreviewCopies.java`: cópias da prévia para formatos que o JavaFX não toca
   - `io/Exporter.java`: MP4 com ffmpeg (trechos, legendas queimadas, fade de 10 ms nos cortes) · `io/MediaInfo.java`: faixas, tamanho e fps
   - `ui/EditorApp.java`: janela no jeito dos editores do Windows (ícones | biblioteca | prévia sobre a timeline | detalhes | ícones), menus, recentes, arrastar arquivos, desfazer/refazer · `ui/Shortcuts.java`: todas as teclas de atalho (a mesma lista alimenta o teclado, os menus e a tela F1) · `ui/HomeView.java`: menu inicial com cartões · `ui/PreviewPlayer.java`: prévia com 2 players por mídia (corte suave) · `ui/LayerPlayer.java`: faixas extras (música, vídeo por cima) seguindo o relógio da prévia · `ui/TextRenderer.java`: desenha o texto animado (a mesma conta para a prévia e o MP4) · `ui/TextLayer.java`: textos por cima da prévia · `ui/TextPanel.java`: painel Texto · `ui/TimelineView.java`: timeline desenhada com várias faixas, zoom, miniaturas, forma de onda, arrasto, soltar mídia da biblioteca (`dropAt`) e seleção de vários itens / blocos · `model/ClipEdit.java`: regras do arrasto (mover entre faixas, faixa nova sozinha, `placeOnFreeTrack` para itens novos, cortar pelas bordas, legendas, blocos: `group`, `ungroup`, `MOVE_MANY`) · `io/AudioSplitter.java`: separar os áudios de um vídeo com várias faixas de som · `io/MediaCache.java`: miniaturas e forma de onda em `.newz-cache/` · `ui/ProjectWatcher.java`: recarregar quando o arquivo muda · `ui/ExportDialog.java`: janela de exportação · `ui/Theme.java` + `newzeditor.css`: estilos prontos, tema escuro/claro e cores · `ui/Icons.java`: ícones · `ui/SettingsPanel.java`: aba Configurações · `Idioma.java` + `resources/idiomas/*.json`: textos em outros idiomas · `ui/AutoTest.java`: autoteste
 - Prints de teste: use só o snapshot da própria janela (nunca captura de tela: pode pegar outras janelas do usuário).
@@ -50,7 +56,7 @@ Editor de vídeo da EMGN Studio / Gota Studio para revisar edições feitas pelo
 ## Git e GitHub
 
 - Repositório privado: https://github.com/DoutorAxolot27/NewzEditor (ramo `main`).
-- Fora do git (ver `.gitignore`): `projetos/` (só o LEIA-ME entra), `.newz-cache/`, `exportado/`, `.v1.bak` e o que o autoteste gera (prints e `autoteste-trabalho/`).
+- Fora do git (ver `.gitignore`): `projetos/` e `modelos/` (só o LEIA-ME entra), `.newz-cache/`, `exportado/`, `.v1.bak` e o que o autoteste gera (prints e `autoteste-trabalho/`).
 - Commit e push só quando o usuário pedir.
 
 ## Avisar o editor quando estiver editando (painel Claude)

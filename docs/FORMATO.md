@@ -45,6 +45,19 @@ Esquema: `formato/newzeditor-projeto.v3.schema.json`. A v3 é a v2 mais **texto 
 
 **Blocos** (`groups`): itens das faixas extras que andam juntos (por exemplo, um título com fundo e música, vindo de um modelo). A raiz tem `"groups": [{ "id": "g1", "label": "Abertura" }]` e cada trecho do bloco tem `"groupId": "g1"`. Trecho da faixa principal não entra em bloco.
 
+## Modelos (blocos prontos)
+
+Um modelo fica em `modelos/<nome>/modelo.newz.json`, na pasta do editor (vale para todos os projetos), com as cópias das mídias em `modelos/<nome>/midia/`. O arquivo é um **projeto v3 comum** com a faixa principal vazia (`"clips": []`) e `title` com o nome do modelo. Os itens ficam nas faixas extras, com `timelineStartMs` contado do **começo do modelo** (o 1º item começa em 0); com 2 ou mais itens, todos ficam num bloco (`groups` com um item, `label` = nome do modelo).
+
+Para pôr um modelo num projeto a partir do instante `T` (ms):
+
+1. copie as mídias de `modelos/<nome>/midia/` para `midia/` do projeto (se já existe um arquivo igual, use ele) e acrescente em `media` com IDs novos;
+2. copie cada item com **ID novo** (único no projeto todo), `mediaId` trocado e `timelineStartMs` = `T` + o do modelo;
+3. cada faixa do modelo vai numa faixa extra do mesmo tipo que esteja livre de `T` até o fim do item, ou numa faixa nova;
+4. crie um bloco novo em `groups` (ID livre, `label` = nome do modelo) e ponha o `groupId` nos itens.
+
+O editor faz isso no clique duplo do modelo (seção MODELOS da biblioteca) ou ao arrastar o modelo para a timeline.
+
 ## Posição no arquivo × posição na timeline
 
 | Trecho | Faixa | No arquivo original | Na timeline |

@@ -1,5 +1,14 @@
 # Resultados dos testes
 
+## 06/12/2026 (3): M5 modelos, item fininho e filtro da janela de mídia
+
+- **Pedido do usuário:** imagem solta na timeline ficava fininha (5 s num vídeo longo, com a timeline afastada) e não dava para mexer; e seguir para o M5.
+- **Item fininho:** item novo (soltar, música, por cima, texto, modelo) com menos de 48 px faz a timeline aproximar nele (~180 px) e rolar até ele. Item com menos de 10 px na tela é desenhado com 6 px e pega numa área de 10 px em volta do meio (mover; as bordas voltam quando ele fica largo).
+- **Janela Adicionar mídia:** abre em "Todas as mídias compatíveis" (vídeo, áudio e imagem); filtros Vídeo, Áudio, Imagem e Todos os arquivos.
+- **M5 modelos:** Editar › Salvar como modelo (ou + na seção MODELOS) guarda os itens escolhidos (ou o bloco) em `modelos/<nome>/modelo.newz.json` (projeto v3 com a principal vazia, itens a partir do 0, bloco com o nome) e copia as mídias para `modelos/<nome>/midia/`. Clique duplo põe no cursor; arrastar põe no ponto do mouse; entra como um bloco novo, em faixas livres do mesmo tipo ou faixas novas, com as mídias copiadas para `midia/` do projeto. Botão direito: apagar (pergunta antes). "Copiar pedido para IA" lista os modelos; `CLAUDE.md` e `docs/FORMATO.md` explicam como o Claude usa e cria modelos.
+- **Testes de unidade:** novo `ModelsTest` (salvar, copiar mídia, pôr em outro projeto, sem sobrepor, trocar e apagar); os 63 passam. **Autoteste completo:** PASSOU.
+- **Autoteste fase M5:** item fininho pega com o mouse e a timeline aproxima nele; salvar modelo de 2 itens (2 s), mídia copiada, aparece em MODELOS; arrastar entra no ponto do mouse (6000); pôr em 6 s com bloco "Abertura teste"; Ctrl+Z volta tudo; apagar tira a pasta. Print: `testes/prova-modelos.png`. Usa a pasta `testes/autoteste-modelos/`, nunca a sua `modelos/`.
+
 ## 06/12/2026 (2): arrastar da biblioteca para a timeline e M4 blocos
 
 - **Pedido do usuário:** "por que não consigo arrastar de mídias para onde eu quero na timeline?" Antes, a mídia só entrava pelo botão ou clique duplo, no corte mais perto do cursor.

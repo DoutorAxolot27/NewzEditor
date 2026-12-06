@@ -1,0 +1,10 @@
+Modelos: blocos prontos (ex.: abertura com texto e música) para usar em qualquer projeto, um por pasta:
+
+  modelos\abertura\modelo.newz.json
+  modelos\abertura\midia\musica.mp3     (cópias das mídias que o modelo usa)
+
+No editor: escolha itens das faixas de cima e use Editar > Salvar como modelo (ou o + da seção MODELOS).
+Para usar: clique duplo no modelo (entra no cursor) ou arraste para a timeline. Ele entra como um bloco.
+
+O modelo.newz.json é um projeto v3 com a faixa principal vazia; os itens ficam nas faixas extras,
+com timelineStartMs contado do começo do modelo (0). Ver docs/FORMATO.md.

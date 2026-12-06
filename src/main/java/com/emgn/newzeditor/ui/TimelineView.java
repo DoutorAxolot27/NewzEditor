@@ -88,7 +88,7 @@ public final class TimelineView extends Pane {
 
     // arrasto: o que foi pego e onde; durante o arrasto, base = projeto original e project = cópia com o resultado
     private record Grab(ClipEdit.Kind kind, String id, Project.Track track, double x, double y, long start, long end) {}
-    private static final double EDGE = 7, DRAG_START_PX = 4;
+    private static final double EDGE = 7, DRAG_START_PX = 4, MIN_GRAB = 10;
     private Grab grab;
     private boolean dragging;
     private Project base;
@@ -227,6 +227,31 @@ public final class TimelineView extends Pane {
         pxPerMs = next;
         setScroll(anchorMs - (x - HEAD_W) / pxPerMs);
         relayout();
+    }
+
+    /** Largura mínima (px) para um item novo dar para pegar; abaixo disso a timeline aproxima até {@link #REVEAL_PX}. */
+    static final double REVEAL_MIN_PX = 48, REVEAL_PX = 180;
+
+    /**
+     * Item que acabou de entrar: se ficou fino demais para pegar (vídeo longo com a timeline afastada),
+     * aproxima nele; se está fora da vista, rola até ele. Devolve true se mexeu no zoom.
+     */
+    public boolean reveal(String clipId) {
+        if (timeline == null || project == null || getWidth() <= 0) return false;
+        Project.Clip c = project.clip(clipId);
+        if (c == null) return false;
+        long s = timeline.clipStartMs(clipId), e = s + c.durationMs();
+        if (s < 0) return false;
+        boolean zoomed = false;
+        if ((e - s) * pxPerMs < REVEAL_MIN_PX) {
+            double next = clamp(REVEAL_PX / Math.max(1.0, e - s), fitPx(), 2.0);
+            if (next > pxPerMs * 1.0001) { fit = false; pxPerMs = next; zoomed = true; }
+        }
+        if (zoomed || (!fit && (s < scrollMs || e > scrollMs + visibleMs()))) {
+            relayout();
+            setScroll((s + e) / 2.0 - visibleMs() / 2);
+        }
+        return zoomed;
     }
 
     private double fitPx() { return contentWidth() / Math.max(1000.0, viewTotal()); }
@@ -904,6 +929,11 @@ public final class TimelineView extends Pane {
     }
 
     private static ClipEdit.Kind part(double x, double x0, double x1, ClipEdit.Kind body, ClipEdit.Kind in, ClipEdit.Kind out) {
+        if (x1 - x0 < MIN_GRAB) {
+            // item fininho: pega numa área de MIN_GRAB px em volta dele, só para mover
+            double mid = (x0 + x1) / 2;
+            return Math.abs(x - mid) <= MIN_GRAB / 2 ? body : null;
+        }
         if (x < x0 || x > x1) return null;
         double edge = Math.min(EDGE, (x1 - x0) / 4);
         if (x - x0 < edge) return in;
@@ -1034,6 +1064,13 @@ public final class TimelineView extends Pane {
         for (int i = 0; i < t.clips.size(); i++) {
             long s = clipStart(t, i);
             if (ms >= s && ms < s + t.clips.get(i).durationMs()) return t.clips.get(i).id;
+        }
+        // item fininho na tela: vale uma área de MIN_GRAB px em volta do meio dele (igual a hitAt)
+        for (int i = 0; i < t.clips.size(); i++) {
+            long d = t.clips.get(i).durationMs();
+            if (d * pxPerMs >= MIN_GRAB) continue;
+            double mid = clipStart(t, i) + d / 2.0;
+            if (Math.abs(ms - mid) * pxPerMs <= MIN_GRAB / 2) return t.clips.get(i).id;
         }
         return null;
     }
@@ -1258,6 +1295,7 @@ public final class TimelineView extends Pane {
 
     private void drawClip(GraphicsContext g, Project.Track t, Project.Clip c, int i, double x0, double x1, double top, double hgt) {
         double cw = Math.max(2, x1 - x0 - 2);
+        if (!t.main && cw < 6) { x0 = (x0 + x1) / 2 - 4; cw = 6; } // item fininho: aparece com 6 px para dar para ver e pegar
         Color fill = problemIds.contains(c.id) ? theme.error() : clipColor(t, c, i);
         g.setFill(fill);
         double rad = Math.min(CLIP_R, cw / 2);
