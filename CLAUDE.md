@@ -1,6 +1,6 @@
 # NewzEditor: instruções para o Claude
 
-Editor de vídeo da EMGN Studio / Gota Studio para revisar edições feitas pelo Claude ou pelo GPT. Fale em português do Brasil, simples e direto. Trabalhe só dentro desta pasta.
+Editor de vídeo da EMGN Studio / Gota Studio para revisar edições feitas pelo Claude ou pelo GPT. Fale em português do Brasil, simples e direto. Trabalhe só dentro desta pasta (fora dela, só **ler** as pastas vinculadas; ver abaixo).
 
 **Toda mensagem sobre o editor termina com o comando para abri-lo**, num bloco `powershell` próprio: `.\gradlew.bat run`.
 
@@ -22,6 +22,13 @@ Editor de vídeo da EMGN Studio / Gota Studio para revisar edições feitas pelo
 6. Se o editor estiver aberto com esse projeto, ele **recarrega sozinho** e mostra o que mudou na aba **Mudanças**. Diga ao usuário quais trechos e legendas mudaram, com os instantes da timeline (o `validar` imprime a tabela).
 7. Nunca altere, mova ou recodifique os arquivos de mídia.
 
+### Pastas vinculadas (ex.: Músicas)
+
+- O usuário pode vincular pastas que valem para **todos** os projetos. A lista fica em `pastas-vinculadas.json`, na raiz do editor: `{"format": "newzeditor-pastas", "pastas": [{"nome": "Músicas", "caminho": "G:/Musicas"}]}`.
+- Pode **ler** essas pastas e as subpastas (fora desta pasta, só para isso) para achar músicas e vídeos. Nunca crie, mude, mova ou apague nada nelas.
+- Para usar um arquivo delas num projeto, ponha em `media` o **caminho completo com `/`** (ex.: `"G:/Musicas/Calmas/piano.mp3"`), sem copiar para `midia/`. Descubra a duração com `ffprobe` antes.
+- Para vincular uma pasta a pedido do usuário, acrescente-a no mesmo arquivo (UTF-8); o editor relê ao voltar para a janela.
+
 ## Quando o usuário pedir para mexer no código do editor
 
 - Java 17 + JavaFX 17 + Gradle 8.8. Rodar: `.\gradlew.bat run`. Testes: `.\gradlew.bat test`.
@@ -29,7 +36,7 @@ Editor de vídeo da EMGN Studio / Gota Studio para revisar edições feitas pelo
 - Prova completa com a janela de verdade: `.\gradlew.bat run --args="autoteste exemplos\corte-simples\projeto.newz.json"` → grava `testes/autoteste-resultado.txt` e prints em `testes/`.
 - Mapa do código (`src/main/java/com/emgn/newzeditor/`):
   - `model/Project.java`: dados do projeto · `model/Timeline.java`: timeline ↔ original · `model/ProjectDiff.java`: resumo de mudanças
-  - `io/ProjectFile.java`: ler/gravar JSON (estrito) · `io/ProjectValidator.java`: regras · `io/MediaProbe.java`: ffprobe · `io/MediaPaths.java`, `io/MediaLocator.java`: caminhos (relativos ou absolutos com `/`) e relocalização · `io/ProjectStore.java`: criar projeto, listar projetos, capa, importar mídia (copiar ou usar de onde está)
+  - `io/ProjectFile.java`: ler/gravar JSON (estrito) · `io/ProjectValidator.java`: regras · `io/MediaProbe.java`: ffprobe · `io/MediaPaths.java`, `io/MediaLocator.java`: caminhos (relativos ou absolutos com `/`) e relocalização · `io/ProjectStore.java`: criar projeto, listar projetos, capa, importar mídia (copiar ou usar de onde está) · `io/LinkedFolders.java` + `ui/FolderBrowser.java`: pastas vinculadas (todos os projetos) · `io/PreviewCopies.java`: cópias da prévia para formatos que o JavaFX não toca
   - `io/Exporter.java`: MP4 com ffmpeg (trechos, legendas queimadas, fade de 10 ms nos cortes) · `io/MediaInfo.java`: faixas, tamanho e fps
   - `ui/EditorApp.java`: janela no jeito dos editores do Windows (ícones | biblioteca | prévia sobre a timeline | detalhes | ícones), menus, recentes, arrastar arquivos, desfazer/refazer · `ui/Shortcuts.java`: todas as teclas de atalho (a mesma lista alimenta o teclado, os menus e a tela F1) · `ui/HomeView.java`: menu inicial com cartões · `ui/PreviewPlayer.java`: prévia com 2 players por mídia (corte suave) · `ui/LayerPlayer.java`: faixas extras (música, vídeo por cima) seguindo o relógio da prévia · `ui/TimelineView.java`: timeline desenhada com várias faixas, zoom, miniaturas, forma de onda e arrasto · `model/ClipEdit.java`: regras do arrasto (mover entre faixas, faixa nova sozinha, cortar pelas bordas, legendas) · `io/AudioSplitter.java`: separar os áudios de um vídeo com várias faixas de som · `io/MediaCache.java`: miniaturas e forma de onda em `.newz-cache/` · `ui/ProjectWatcher.java`: recarregar quando o arquivo muda · `ui/ExportDialog.java`: janela de exportação · `ui/Theme.java` + `newzeditor.css`: estilos prontos, tema escuro/claro e cores · `ui/Icons.java`: ícones · `ui/SettingsPanel.java`: aba Configurações · `Idioma.java` + `resources/idiomas/*.json`: textos em outros idiomas · `ui/AutoTest.java`: autoteste
 - Prints de teste: use só o snapshot da própria janela (nunca captura de tela: pode pegar outras janelas do usuário).

@@ -127,6 +127,28 @@ Cada etapa termina com testes automáticos, uma fase no autoteste com prints e u
 | 9 | **Q4** | Executável |
 | 10 | **2B**, depois **3A** | Prova final com as duas IAs e nos outros sistemas |
 
+### No jeito do Clipchamp (a partir dos prints de 05/12/2026)
+
+Já entrou: barra de cima integrada à janela (sem a faixa branca do Windows), faixas com altura ajustável, cores suaves, miniaturas nítidas, tocar/pausar no meio da linha da timeline com voltar e avançar 5 s.
+**C1: começou** com o ícone **Áudio** (volume 0 a 200 % e mudo, com desfazer). Os outros ícones entram com C2 a C5.
+Também entrou (além do Clipchamp): **pastas vinculadas** para todos os projetos e para o Claude; prévia de qualquer formato (cópia leve no cache); volume no MP4.
+
+| Código | Entrega | Como no Clipchamp | Precisa de formato novo? |
+| --- | --- | --- | --- |
+| **C1** | Painel da direita por trecho | Ícones à direita: Áudio, Fade, Filtros, Efeitos, Ajustar cores, Velocidade; o painel mostra só o escolhido | não (só a tela) |
+| **C2** | Fade in / fade out do trecho | Dois controles deslizantes em segundos | sim (`fadeInMs`, `fadeOutMs`) |
+| **C3** | Velocidade | 0,1× a 16×, com marcas 1×, 2×, 4× | sim (`speed`) |
+| **C4** | Ajustar cores | Exposição, contraste, saturação, temperatura, transparência | sim (`color`) |
+| **C5** | Filtros prontos | Lista com miniatura de cada filtro aplicada ao trecho | sim (`filter`) |
+| **C6** | Transições entre trechos | Arrastar uma transição entre dois trechos (fade cruzado, escurecer, apagamento) | sim (`transition`) |
+| **C7** | Texto com estilos | Textos prontos (título, caixa, contorno) como trechos de texto numa faixa | sim (faixa de texto) |
+| **C8** | Tamanho do vídeo | 16:9, 9:16, 1:1, 4:5; cortar e girar o trecho na prévia | sim (`output`, `crop`, `rotate`) |
+| **C9** | Linhas "+ Adicionar texto" e "+ Adicionar áudio" na timeline | Linhas vazias que abrem a biblioteca | não |
+| **C10** | Desanexar áudio | Botão no painel Áudio (já temos "separar áudios" ao importar) | não |
+
+Fora por agora: biblioteca de conteúdo e modelos (precisam de um acervo de mídias), aumentar resolução com IA e legendas automáticas (precisam de um serviço).
+Cada item com formato novo vai junto para o esquema, `docs/FORMATO.md`, o pedido para a IA, a prévia e o MP4.
+
 ## Decisões tomadas
 
 - **Tempo em milissegundos inteiros** no arquivo. A tela pode mostrar quadros (F5).

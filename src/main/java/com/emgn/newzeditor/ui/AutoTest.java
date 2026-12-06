@@ -54,10 +54,16 @@ final class AutoTest {
 
     void start() {
         running = true;
+        // mesmas condições em toda execução: faixas na altura normal e janela maximizada (sem gravar nas suas preferências)
+        app.timelineView.setRowScale(1.0);
+        app.chrome.setMaximized(true);
         try {
             Files.createDirectories(outDir);
             work = outDir.resolve("autoteste-trabalho");
             copyDir(source.getParent(), work);
+            // pastas vinculadas: um arquivo só do teste (o seu pastas-vinculadas.json não é lido nem mudado)
+            app.folders.linked.useFile(work.resolve(com.emgn.newzeditor.io.LinkedFolders.FILE));
+            app.folders.refresh();
         } catch (IOException e) {
             finish("não consegui preparar a cópia: " + e.getMessage());
             return;
@@ -277,7 +283,8 @@ final class AutoTest {
                 "biblioteca, prévia e detalhes lado a lado, timeline embaixo");
         double w = app.stage.getScene().getWidth();
         double lib = ((javafx.scene.layout.Region) app.libraryPane).getWidth(), det = ((javafx.scene.layout.Region) app.detailsPane).getWidth();
-        line("   Larguras: biblioteca " + Math.round(lib) + " px, detalhes " + Math.round(det) + " px, janela " + Math.round(w) + " px");
+        line("   Larguras: biblioteca " + Math.round(lib) + " px, detalhes " + Math.round(det) + " px, janela " + Math.round(w) + " px"
+                + " (divisórias " + java.util.Arrays.toString(app.hsplit.getDividerPositions()) + ", painel " + Math.round(app.hsplit.getWidth()) + " px)");
         check(lib >= 0.1 * w && lib <= 0.45 * w && det >= 0.1 * w && det <= 0.45 * w, "biblioteca e detalhes com largura boa (nem espremidos, nem enormes)");
         app.player.pause();
         app.timelineView.requestFocus();
@@ -373,6 +380,22 @@ final class AutoTest {
         check(split.keys().equals("S") && app.keys.find("Tocar").keys().equals("L"), "voltar todas ao padrão");
         app.player.seek(4600);
         after(600, () -> {
+            // janela sem a barra branca do Windows: a barra do editor tem minimizar, maximizar e fechar
+            check(app.stage.getStyle() == javafx.stage.StageStyle.UNDECORATED
+                            && WindowChrome.buttonCount(app.editorRoot) == 3,
+                    "janela sem a barra do Windows, com os 3 botões na barra do editor");
+            boolean wasMax = app.chrome.isMaximized();
+            app.chrome.setMaximized(false);
+            double w0 = app.stage.getWidth();
+            app.chrome.setMaximized(true);
+            boolean grew = app.stage.getWidth() >= w0;
+            app.chrome.setMaximized(false);
+            check(grew && Math.abs(app.stage.getWidth() - w0) < 1, "maximizar e restaurar voltam ao mesmo tamanho");
+            app.chrome.setMaximized(wasMax);
+            // tudo cabe numa janela de 1280 px (sem cortar os lados nem o botão de fechar)
+            javafx.scene.layout.BorderPane er = app.editorRoot;
+            double minTop = er.getTop().minWidth(-1), minAll = er.minWidth(-1);
+            check(minAll <= 1280, "a janela cabe em 1280 px (mínimo " + Math.round(minAll) + " px; barra de cima " + Math.round(minTop) + " px)");
             shot("prova-janela.png");
             after(400, () -> {
                 press(KeyCode.F1);
@@ -536,10 +559,63 @@ final class AutoTest {
                 app.player.seek(5000);
                 after(300, () -> {
                     check(!app.layers.layerVisible("v2"), "em 5 s (fora do trecho) o vídeo por cima não aparece");
-                    phaseF3();
+                    mkvOverlayTest(this::phaseF3);
                 });
             });
         });
+    }
+
+    /** Vídeo em MKV por cima (o JavaFX não toca MKV): a prévia faz uma cópia em .newz-cache/previa e mostra o vídeo. */
+    private void mkvOverlayTest(Runnable then) {
+        Path mkv = app.file.getParent().resolve("midia").resolve("por-cima.mkv");
+        try {
+            Process proc = new ProcessBuilder(com.emgn.newzeditor.io.Exporter.ffmpegCommand(), "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+                    "-i", mkv.resolveSibling("clipe-teste.mp4").toString(), "-c", "copy", mkv.toString())
+                    .redirectErrorStream(true).start();
+            proc.getInputStream().transferTo(java.io.OutputStream.nullOutputStream());
+            proc.waitFor();
+        } catch (IOException | InterruptedException e) {
+            fail("não consegui gerar o MKV: " + e.getMessage());
+        }
+        long size;
+        try { size = Files.size(mkv); } catch (IOException e) { size = -1; }
+        long sizeBefore = size;
+        Path key = com.emgn.newzeditor.io.MediaPaths.resolve(app.file.getParent(), "midia/por-cima.mkv");
+        String start = ProjectFile.toJson(app.project);
+        app.edit("teste: mídia MKV", () -> {
+            Project.Media m = new Project.Media();
+            m.id = "mkv1"; m.path = "midia/por-cima.mkv"; m.durationMs = 12000L;
+            app.project.media.add(m);
+        });
+        app.player.seek(6000);
+        String cid = app.placeOnTrack(app.project.media("mkv1"), Project.TrackKind.VIDEO);
+        Project.Clip mc = app.project.clip(cid);
+        if (mc == null) { fail("o MKV não entrou na timeline"); return; }
+        app.edit("teste: MKV de 6 s a 8 s", () -> { mc.sourceInMs = 1000; mc.sourceOutMs = 3000; });
+        String track = app.project.trackOf(app.project.clip(cid)).id;
+        app.player.seek(7000);
+        long t0 = System.nanoTime();
+        waitMkv(track, 0, () -> {
+            long ms = (System.nanoTime() - t0) / 1_000_000;
+            check(app.copies.hasCopy(key), "MKV: a prévia fez uma cópia em .newz-cache/previa");
+            check(app.layers.layerVisible(track), "o MKV por cima aparece na prévia (em " + ms + " ms)");
+            long after;
+            try { after = Files.size(mkv); } catch (IOException e) { after = -2; }
+            check(after == sizeBefore, "o arquivo MKV original não mudou");
+            after(600, () -> {
+                shot("prova-mkv-por-cima.png");
+                after(200, () -> {
+                    for (int i = 0; i < 4 && !ProjectFile.toJson(app.project).equals(start); i++) press(KeyCode.Z, "ctrl");
+                    check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z tira o MKV de novo");
+                    then.run();
+                });
+            });
+        });
+    }
+
+    private void waitMkv(String track, int waited, Runnable then) {
+        if (app.layers.layerVisible(track) || waited >= 20000) { then.run(); return; }
+        after(200, () -> waitMkv(track, waited + 200, then));
     }
 
     /** Espera (até 3 s) o player do vídeo por cima chegar ao ponto certo; ele pode precisar ser reaberto. */
@@ -765,7 +841,58 @@ final class AutoTest {
                         "arrastar o vídeo por cima para a principal: entra no começo (" + app.project.clips.stream().map(c -> c.id).toList() + ")");
                 press(KeyCode.Z, "ctrl");
                 check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z volta tudo como estava");
-                splitAudioTest();
+                linkedFoldersTest(this::splitAudioTest);
+            });
+        });
+    }
+
+    /** Pasta vinculada com subpasta: aparece na biblioteca, e a música entra pelo caminho completo, sem cópia. */
+    private void linkedFoldersTest(Runnable then) {
+        line("");
+        line("P) PASTAS VINCULADAS (valem para todos os projetos)");
+        Path folder = work.resolveSibling("autoteste-pasta-vinculada"); // fora da pasta do projeto, como uma pasta de Músicas
+        Path song = folder.resolve("Calmas").resolve("piano.m4a");
+        try {
+            Files.createDirectories(song.getParent());
+            Files.copy(app.file.getParent().resolve("midia").resolve("musica-teste.m4a"), song, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) {
+            fail("não consegui preparar a pasta: " + e.getMessage());
+            then.run();
+            return;
+        }
+        String start = ProjectFile.toJson(app.project);
+        check(app.folders.link(folder), "vincular a pasta grava em pastas-vinculadas.json");
+        check(new com.emgn.newzeditor.io.LinkedFolders(app.folders.linked.file()).folders().size() == 1, "o arquivo tem a pasta (o Claude lê o mesmo arquivo)");
+        var top = app.folders.tree.getRoot().getChildren();
+        javafx.scene.control.TreeItem<Path> rootItem = top.isEmpty() ? null : top.get(0);
+        check(rootItem != null, "a pasta aparece na biblioteca");
+        if (rootItem != null) {
+            rootItem.setExpanded(true);
+            javafx.scene.control.TreeItem<Path> sub = rootItem.getChildren().isEmpty() ? null : rootItem.getChildren().get(0);
+            check(sub != null && sub.getValue().getFileName().toString().equals("Calmas"), "a subpasta Calmas aparece dentro dela");
+            if (sub != null) {
+                sub.setExpanded(true);
+                app.folders.tree.getSelectionModel().select(sub.getChildren().isEmpty() ? sub : sub.getChildren().get(0));
+            }
+        }
+        String cat = app.folders.linked.catalog(50);
+        check(cat.contains("Calmas/") && cat.contains("piano.m4a"), "o pedido para a IA lista a pasta, a subpasta e a música");
+        app.player.seek(1000);
+        app.useFromFolder(song, null);
+        Project.Media m = app.project.media.stream().filter(x -> x.path.endsWith("Calmas/piano.m4a")).findFirst().orElse(null);
+        check(m != null && com.emgn.newzeditor.io.MediaPaths.isAbsolute(m.path) && !m.path.contains("\\"),
+                "a música entra pelo caminho completo, com / (" + (m == null ? "?" : m.path) + ")");
+        check(!Files.exists(app.file.getParent().resolve("midia").resolve("piano.m4a")), "sem cópia em midia/");
+        Project.Clip pc = m == null ? null : app.project.allClips().stream().filter(c -> c.mediaId.equals(m.id)).findFirst().orElse(null);
+        Project.Track pt = pc == null ? null : app.project.trackOf(pc);
+        check(pt != null && pt.kind == Project.TrackKind.AUDIO && pc.timelineStartMs != null && pc.timelineStartMs == 1000,
+                "clique duplo numa música: vai para uma faixa de áudio, no cursor (1 s)");
+        after(700, () -> {
+            shot("prova-pastas.png");
+            after(200, () -> {
+                for (int i = 0; i < 4 && !ProjectFile.toJson(app.project).equals(start); i++) press(KeyCode.Z, "ctrl");
+                check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z tira a música de novo");
+                then.run();
             });
         });
     }
@@ -903,6 +1030,35 @@ final class AutoTest {
             app.theme.setAccent(wasAccent);
             app.applyTheme();
             line("   Sua escolha de tema foi restaurada.");
+            // C1: painel Áudio do trecho (ícone da direita, como no Clipchamp)
+            String cid = app.project.clips.get(0).id;
+            Double volStart = app.project.clips.get(0).volume;
+            app.tabs.getSelectionModel().select(EditorApp.AUDIO_TAB);
+            app.selectClip(cid);
+            check(app.audioRailB != null && !app.audioRailB.isDisabled(), "com um trecho escolhido, o ícone Áudio fica aceso");
+            app.audioPanel.volume.setValue(50);
+            check(Double.valueOf(0.5).equals(app.project.clip(cid).volume), "régua de volume em 50 % grava 0.5 no trecho " + cid);
+            app.audioPanel.mute.fire();
+            boolean muted = Double.valueOf(0.0).equals(app.project.clip(cid).volume);
+            app.audioPanel.mute.fire();
+            check(muted && Double.valueOf(0.5).equals(app.project.clip(cid).volume), "mudo zera e o 2º clique volta para 50 %");
+            shot("prova-painel-audio.png");
+            press(KeyCode.Z, "ctrl"); press(KeyCode.Z, "ctrl"); press(KeyCode.Z, "ctrl");
+            check(java.util.Objects.equals(volStart, app.project.clip(cid).volume), "Ctrl+Z 3× volta o volume de antes");
+
+            // tocar no meio da linha da timeline, com voltar/avançar 5 s dos lados
+            javafx.scene.layout.Region transport = (javafx.scene.layout.Region) app.playButton.getParent();
+            javafx.scene.layout.Region head = (javafx.scene.layout.Region) transport.getParent();
+            double tc = transport.localToScene(transport.getWidth() / 2, 0).getX(), hc = head.localToScene(head.getWidth() / 2, 0).getX();
+            check(Math.abs(tc - hc) < 40, "tocar/pausar no meio da linha (" + Math.round(tc - hc) + " px do centro)");
+            long tot = new Timeline(app.project).mainTotalMs();
+            app.player.seek(Math.min(6000, tot - 100));
+            long p0 = app.player.positionMs();
+            app.back5.fire();
+            long p1 = app.player.positionMs();
+            app.fwd5.fire();
+            check(p1 == Math.max(0, p0 - 5000) && Math.abs(app.player.positionMs() - Math.min(tot, p1 + 5000)) <= 50,
+                    "voltar 5 s e avançar 5 s (" + Main.fmt(p0) + " → " + Main.fmt(p1) + " → " + Main.fmt(app.player.positionMs()) + ")");
             // faixas mais altas: régua/atalho dobra a altura e a timeline cresce para caber
             TimelineView tv = app.timelineView;
             double wasScale = tv.rowScale(), h0 = tv.getHeight();
@@ -1068,9 +1224,20 @@ final class AutoTest {
 
     private void line(String s) { report.add(s); }
 
-    private static void after(long ms, Runnable r) {
+    /** Próximo passo depois de ms. Um erro no passo encerra o autoteste com o motivo (em vez de ficar parado para sempre). */
+    private void after(long ms, Runnable r) {
         PauseTransition t = new PauseTransition(Duration.millis(ms));
-        t.setOnFinished(e -> r.run());
+        t.setOnFinished(e -> {
+            try {
+                r.run();
+            } catch (Throwable ex) {
+                java.io.StringWriter sw = new java.io.StringWriter();
+                ex.printStackTrace(new java.io.PrintWriter(sw));
+                String[] st = sw.toString().split("\\R");
+                line("   erro: " + String.join(" | ", java.util.Arrays.copyOf(st, Math.min(6, st.length))));
+                finish("o autoteste parou com um erro inesperado");
+            }
+        });
         t.play();
     }
 

@@ -25,8 +25,8 @@ public final class MediaCache {
     /** Forma de onda: um valor 0–255 (pico) a cada {@link #WAVE_STEP_MS} ms do arquivo. */
     public static final int WAVE_STEP_MS = 10;
     private static final int WAVE_RATE = 4000;
-    /** Altura das miniaturas em px. */
-    public static final int THUMB_H = 56;
+    /** Altura das miniaturas em px: nítidas mesmo com a faixa 3× mais alta (a timeline carrega no tamanho que precisa). */
+    public static final int THUMB_H = 180;
 
     /** Miniaturas: o quadro i mostra o instante i × intervalMs do arquivo. */
     public record Thumbs(long intervalMs, List<Path> frames) {}
@@ -120,14 +120,14 @@ public final class MediaCache {
 
     private void loadThumbs(Path cacheDir, Path media, long durationMs) {
         try {
-            Path dir = cacheDir.resolve("miniaturas").resolve(key(media));
+            Path dir = cacheDir.resolve("miniaturas-" + THUMB_H).resolve(key(media));
             Path done = dir.resolve("pronto.txt");
             if (!Files.isRegularFile(done)) {
                 long interval = intervalFor(durationMs);
                 Files.createDirectories(dir);
                 String fps = String.format(java.util.Locale.ROOT, "%.6f", 1000.0 / interval);
                 byte[] r = run(List.of(Exporter.ffmpeg(), "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", media.toString(),
-                        "-vf", "fps=" + fps + ":round=down,scale=-2:" + THUMB_H, "-q:v", "6", dir.resolve("%05d.jpg").toString()));
+                        "-vf", "fps=" + fps + ":round=down,scale=-2:" + THUMB_H, "-q:v", "4", dir.resolve("%05d.jpg").toString()));
                 if (r == null) { thumbs.put(media, new Thumbs(interval, List.of())); return; }
                 Files.writeString(done, String.valueOf(interval), StandardCharsets.UTF_8);
             }

@@ -73,9 +73,14 @@ final class HomeView extends BorderPane {
         top.getChildren().addAll(app.themeControls());
         top.getChildren().add(app.helpButton());
         top.getChildren().add(EditorApp.iconButton(Icons.SETTINGS, t("Configurações: idioma, aparência e mais"), app::settingsDialog));
+        Region gapBeforeWindow = new Region();
+        gapBeforeWindow.setMinWidth(10);
+        top.getChildren().addAll(gapBeforeWindow, app.windowControls());
         top.setAlignment(Pos.CENTER_LEFT);
-        top.setPadding(new Insets(8, 12, 8, 14));
+        top.setPadding(new Insets(0, 0, 0, 14));
+        top.setMinHeight(56);
         top.getStyleClass().add("barra");
+        app.chrome.dragArea(top);
         setTop(top);
 
         Label title = new Label(t("Projetos"));

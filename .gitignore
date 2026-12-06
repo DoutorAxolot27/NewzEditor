@@ -14,6 +14,7 @@ exportado/
 
 # gerados pelos testes (o autoteste refaz tudo)
 testes/autoteste-trabalho/
+testes/autoteste-pasta-vinculada/
 testes/*.png
 testes/*-resultado.txt
 
@@ -21,3 +22,7 @@ testes/*-resultado.txt
 .claude/settings.local.json
 *.log
 testes/autoteste-resultado-*.txt
+
+# pastas vinculadas (caminhos deste computador)
+pastas-vinculadas.json
+pastas-vinculadas.json.tmp

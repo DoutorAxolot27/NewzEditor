@@ -114,6 +114,14 @@ public final class Exporter {
         }
     }
 
+    /** Volume do trecho no MP4: faixa principal muda = 0; senão volume da faixa × do trecho (até 200 % cada). */
+    double volumeOf(Project.Clip c) {
+        Project.Track t = project.main;
+        if (t == null) return c.volume == null ? 1 : c.volume;
+        if (t.muted) return 0;
+        return Math.max(0, (t.volume == null ? 1 : t.volume) * (c.volume == null ? 1 : c.volume));
+    }
+
     /** Monta o comando do ffmpeg. Público para os testes e para conferência. */
     List<String> buildCommand(Map<String, MediaInfo> infos, int w, int h, double fps, Path work, Path out) throws IOException {
         List<String> cmd = new ArrayList<>(List.of(ffmpeg(), "-hide_banner", "-nostdin", "-y",
@@ -150,6 +158,8 @@ public final class Exporter {
                  .append(",format=yuv420p,trim=duration=").append(dur).append(",setpts=PTS-STARTPTS[v").append(i).append("];");
             graph.append(a).append("aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=duration=")
                  .append(dur).append(",asetpts=PTS-STARTPTS");
+            double vol = volumeOf(c);
+            if (Math.abs(vol - 1) > 0.0005) graph.append(",volume=").append(fmt(vol));
             // corte suave: fade de 10 ms no som de cada lado de um corte (evita o "estalo"); juntas contínuas ficam sem fade
             if (i > 0 && isCut(project.clips.get(i - 1), c)) graph.append(",afade=t=in:st=0:d=").append(secs(FADE_MS));
             if (i < project.clips.size() - 1 && isCut(c, project.clips.get(i + 1)) && c.durationMs() > 2 * FADE_MS)

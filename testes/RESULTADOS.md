@@ -1,5 +1,62 @@
 # Resultados dos testes
 
+## 05/12/2026 (noite, 4): pastas vinculadas (ex.: Músicas) para todos os projetos e para o Claude
+
+- **O que mudou:**
+  - seção **PASTAS** na biblioteca: + vincula uma pasta; ela aparece em todos os projetos, com as subpastas (abrem ao clicar);
+  - clique duplo num arquivo põe no projeto **sem copiar** (caminho completo com /): música vai para uma faixa de áudio no cursor; vídeo, no fim da timeline. Botão direito: pôr como música, pôr por cima, mostrar no Explorador, desvincular;
+  - a lista fica em `pastas-vinculadas.json`, ao lado do editor (fora do git). O Claude lê o mesmo arquivo (regras no `CLAUDE.md`), e o "Copiar pedido para IA" inclui as pastas, as subpastas e os arquivos;
+  - o editor relê as pastas ao abrir um projeto e ao voltar para a janela.
+- **Testes automáticos:** novo `LinkedFoldersTest` (gravar/ler, subpastas primeiro, só mídias, arquivo com defeito). **Autoteste:** nova fase P (pasta e subpasta na biblioteca, música pelo caminho completo sem cópia, no cursor, Ctrl+Z). Usa um arquivo de pastas só do teste. Print: `testes/prova-pastas.png`.
+- **Não testado:** pastas enormes (milhares de arquivos) e pastas em drive de rede.
+
+## 05/12/2026 (noite, 3): vídeo em qualquer formato na prévia, volume no MP4 e barra da direita mais enxuta
+
+- **O que mudou:**
+  - mídia que a prévia não toca (MKV, WebM, MOV, AVI, OGG, FLAC ou vídeo num codec que o JavaFX não abre) ganha uma cópia leve em `.newz-cache/previa/` (H.264 + AAC, mesmos tempos), feita sozinha em segundo plano; a barra de baixo avisa. O original não muda, e o MP4 sai do original;
+  - o MP4 agora aplica o volume da faixa principal × o do trecho (antes ignorava os dois);
+  - o painel Áudio mostra o volume total quando a faixa também tem volume, e avisa quando o trecho está numa faixa que ainda não vai para o MP4;
+  - JSON e Mudanças ficaram dentro do ícone **Claude** (botões no topo do painel), e o Claude foi para baixo, logo acima do Config;
+  - o ícone **Trechos** saiu da barra; clicar num trecho não troca mais o painel aberto;
+  - miniaturas que terminam de carregar juntas viram um desenho só da timeline (antes era um por miniatura: podia dar travadinha ao rolar);
+  - o autoteste usa sempre as larguras padrão dos painéis, e não as que você deixou.
+- **Testes automáticos:** ver abaixo. **Autoteste:** novo item: vídeo MKV por cima, que ganha a cópia e aparece na prévia em ~1 s sem mudar o original. Print: `testes/prova-mkv-por-cima.png`.
+- **Não testado:** o vídeo exato do gatinho (o projeto não foi salvo com ele) e a travadinha com o seu projeto de 12 min (no autoteste a agulha leva menos de 1 ms por quadro).
+
+## 05/12/2026 (noite, 2): painel Áudio (C1), miniaturas nítidas e tocar no meio da linha
+
+- **O que mudou:**
+  - ícone **Áudio** na barra da direita (acende com um trecho escolhido): volume de 0 a 200 % e botão de mudo; cada mudança é um passo do desfazer;
+  - miniaturas geradas com 180 px de altura (antes bem menores) e carregadas no tamanho real da tela; o cache antigo é refeito em `.newz-cache/miniaturas-180`;
+  - tocar/pausar fica no meio da linha da timeline, com voltar 5 s e avançar 5 s ao lado (Ctrl+← e Ctrl+→, trocáveis no F1);
+  - com a janela estreita o cabeçalho esconde, em degraus, o texto do trecho, a régua de altura, os botões de corte e o zoom: a janela cabe a partir de 982 px;
+  - ao abrir, a janela já nasce no tamanho final, então biblioteca e detalhes não ficam espremidos.
+- **Testes automáticos:** todos passaram. **Autoteste:** PASSOU (novos: painel Áudio com volume 50 %, mudo e Ctrl+Z; tocar a 1 px do centro; voltar/avançar 5 s 0:06 → 0:01 → 0:06; larguras biblioteca 347 px e detalhes 610 px). Print: `testes/prova-painel-audio.png`.
+- **Não testado:** nitidez das miniaturas numa tela com escala maior que 100 %; a prévia toca até 100 % (acima disso só no MP4).
+
+## 05/12/2026 (noite): janela sem a barra branca do Windows
+
+- **O que mudou:**
+  - a barra do editor (e a do início) virou a barra da janela, com minimizar, maximizar/restaurar e fechar no canto direito;
+  - arrastar o vazio da barra move a janela; clique duplo maximiza; soltar no topo da tela maximiza; arrastar a janela maximizada restaura;
+  - as bordas redimensionam;
+  - o cabeçalho da timeline esconde a régua de altura e o texto do trecho quando a janela é estreita: tudo cabe em 1280 px (mínimo 1182 px; antes 1337 px, que cortava os lados).
+- **Autoteste mais firme:**
+  - começa sempre com as faixas em 100% e a janela maximizada, sem gravar nas suas preferências;
+  - um erro num passo agora encerra o teste com o motivo (antes ficava parado);
+  - os cliques simulados na timeline usam as coordenadas da janela.
+- **Testes automáticos:** todos passaram. **Autoteste:** PASSOU (novos: 3 botões na barra, maximizar/restaurar, cabe em 1280 px).
+- **Não testado:** maximizar com a barra de tarefas em outro lado da tela ou com dois monitores; o atalho do Windows (Win+setas) não vale para esta janela.
+
+## 05/12/2026 (noite): forma de onda em decibéis
+
+- **Problema:** com a faixa de som mais alta, a forma de onda continuava pequena. A escala era linear, então um pico alto no arquivo achatava o resto (fala e música baixas).
+- **O que mudou:** a altura da onda agora segue os decibéis, de 0 até −42 dB do maior pico (como nos editores de áudio). Som baixo aparece e o chiado continua quase reto. Vale para as faixas de áudio e para a onda embaixo dos vídeos.
+- **Testes automáticos:** todos passaram, com o novo `WaveLevelTest`:
+  - som a −20 dB ocupa mais da metade da altura (antes, 10%);
+  - silêncio e chiado ficam em zero.
+- **Autoteste:** PASSOU. O som de teste é um tom constante, então o print não mostra diferença; falta conferir com um projeto de verdade.
+
 ## 05/12/2026 (noite): altura das faixas e barra de rolagem da timeline
 
 - **O que mudou:**

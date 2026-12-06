@@ -56,6 +56,8 @@ final class LayerPlayer {
     private static final class ClipPlayer {
         MediaPlayer mp;
         Path file;
+        /** Arquivo do projeto (o original); {@code file} pode ser a cópia da prévia. */
+        Path original;
         long lastSeekNanos;
         boolean active;
         /** Recolocações seguidas sem voltar à sincronia. */
@@ -75,6 +77,8 @@ final class LayerPlayer {
     private final Map<Path, Image> images = new HashMap<>();
     private Project project;
     private Path dir;
+    private com.emgn.newzeditor.io.PreviewCopies copies;
+    void setCopies(com.emgn.newzeditor.io.PreviewCopies c) { copies = c; }
     private Set<String> solo = Set.of();
     private int resyncs;
     private String lastError;
@@ -269,6 +273,7 @@ final class LayerPlayer {
         cp = new ClipPlayer();
         players.put(c.id, cp);
         cp.file = file(c);
+        cp.original = original(c);
         if (cp.file == null || isImage(c)) return cp;
         open(c, cp);
         return cp;
@@ -285,6 +290,7 @@ final class LayerPlayer {
             MediaPlayer mp = new MediaPlayer(new Media(f.toUri().toString()));
             long target = c.sourceInMs;
             mp.setOnReady(() -> {
+                checkVideo(c, cp, mp);
                 mp.seek(Duration.millis(target));
                 mp.pause();
                 if (!lastPlaying) update(lastMs, false); // parado: já vai para o ponto do cursor
@@ -292,19 +298,34 @@ final class LayerPlayer {
             // o GStreamer às vezes falha ao abrir (ERROR_MEDIA_INVALID): abre de novo, até 3 vezes
             mp.setOnError(() -> javafx.application.Platform.runLater(() -> {
                 if (cp.mp != mp) return; // já trocado
-                if (cp.errors++ < 3) {
+                boolean unsupported = mp.getError() != null && mp.getError().getType() == javafx.scene.media.MediaException.Type.MEDIA_UNSUPPORTED;
+                if (!unsupported && cp.errors++ < 3) {
                     // espera um pouco antes de abrir de novo (abrir na hora costuma falhar igual)
                     reopened++;
                     javafx.animation.PauseTransition wait = new javafx.animation.PauseTransition(javafx.util.Duration.millis(300.0 * cp.errors));
                     wait.setOnFinished(e -> { if (cp.mp == mp) open(c, cp); });
                     wait.play();
+                } else if (copies != null && cp.original != null && cp.original.equals(cp.file)) {
+                    copies.request(cp.original); // o JavaFX não abre: faz uma cópia para a prévia
                 } else lastError = String.valueOf(mp.getError());
             }));
             cp.mp = mp;
             cp.lastSeekNanos = System.nanoTime();
         } catch (RuntimeException e) {
-            lastError = "não consegui abrir " + f.getFileName() + ": " + e.getMessage();
+            if (copies != null && cp.original != null && cp.original.equals(f)) copies.request(cp.original);
+            else lastError = "não consegui abrir " + f.getFileName() + ": " + e.getMessage();
         }
+    }
+
+    /** Vídeo que abriu sem imagem (codec que o JavaFX não decodifica): pede a cópia da prévia. */
+    private void checkVideo(Project.Clip c, ClipPlayer cp, MediaPlayer mp) {
+        if (copies == null || cp.original == null || !cp.original.equals(cp.file)) return;
+        if (com.emgn.newzeditor.io.PreviewCopies.isAudio(cp.original)) return;
+        Project.Track t = project.trackOf(c);
+        if (t == null || t.kind != Project.TrackKind.VIDEO) return;
+        boolean hasVideo = mp.getMedia().getTracks().stream().anyMatch(x -> x instanceof javafx.scene.media.VideoTrack)
+                && mp.getMedia().getWidth() > 0;
+        if (!hasVideo) copies.request(cp.original);
     }
 
     /** Player de um trecho extra (para o autoteste conferir a sincronia). */
@@ -323,7 +344,16 @@ final class LayerPlayer {
         return m != null && MediaPaths.isImage(m.path);
     }
 
+    /** Arquivo que o player abre: a cópia da prévia, se o original precisa de uma (ou null enquanto ela não fica pronta). */
     private Path file(Project.Clip c) {
+        Path f = original(c);
+        if (f == null || copies == null || isImage(c)) return f;
+        Path p = copies.playable(f);
+        if (p.equals(f) && com.emgn.newzeditor.io.PreviewCopies.needsCopy(f)) { copies.request(f); return null; }
+        return p;
+    }
+
+    private Path original(Project.Clip c) {
         Project.Media m = project.media(c.mediaId);
         if (m == null || dir == null || MediaPaths.portabilityIssue(m.path) != null) return null;
         Path f = MediaPaths.resolve(dir, m.path);

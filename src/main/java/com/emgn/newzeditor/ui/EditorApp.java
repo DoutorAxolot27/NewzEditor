@@ -90,6 +90,7 @@ public final class EditorApp extends Application {
     final MediaProbe probe = MediaProbe.ffprobe();
     final Theme theme = new Theme(PREFS);
     Stage stage;
+    WindowChrome chrome;
     Stage exportStage;
     private Parent rootNode;
 
@@ -129,9 +130,37 @@ public final class EditorApp extends Application {
     final ClaudePanel claude = new ClaudePanel(this::copyAiPrompt);
     final com.emgn.newzeditor.io.MediaCache mediaCache = new com.emgn.newzeditor.io.MediaCache(
             () -> javafx.application.Platform.runLater(this::redrawTimeline));
+    /** Cópias para a prévia das mídias que o JavaFX não toca (o original e o MP4 não mudam). */
+    final com.emgn.newzeditor.io.PreviewCopies copies = new com.emgn.newzeditor.io.PreviewCopies(
+            javafx.application.Platform::runLater, new com.emgn.newzeditor.io.PreviewCopies.Listener() {
+                @Override public void started(Path original) {
+                    setStatus(t("Preparando {0} para a prévia (formato que a prévia não toca direto)…", original.getFileName()));
+                }
+                @Override public void finished(Path original, boolean ok) {
+                    setStatus(ok ? t("{0} pronto na prévia", original.getFileName())
+                            : t("A prévia não consegue tocar {0} (o MP4 usa o arquivo original)", original.getFileName()));
+                    if (ok) reloadPlayers();
+                }
+            });
+    /** Pastas vinculadas (ex.: Músicas): as mesmas em todos os projetos; o Claude lê o mesmo arquivo. */
+    final FolderBrowser folders = new FolderBrowser(
+            new com.emgn.newzeditor.io.LinkedFolders(com.emgn.newzeditor.io.LinkedFolders.defaultFile()), this::useFromFolder, this::setStatus);
     final TimelineView timelineView = new TimelineView();
     final javafx.scene.control.Slider rowHeight = new javafx.scene.control.Slider();
     final Button playButton = new Button();
+    /** Voltar e avançar 5 s, dos lados do tocar. */
+    Button back5, fwd5;
+
+    /** Seta em círculo com um "5" no meio (para a frente: espelhada). */
+    private static Node skipIcon(boolean forward) {
+        Node arrow = Icons.icon(Icons.REPLAY);
+        if (forward) arrow.setScaleX(-1);
+        Label five = new Label("5");
+        five.getStyleClass().add("icone-numero");
+        StackPane p = new StackPane(arrow, five);
+        StackPane.setMargin(five, new Insets(3, 0, 0, 0));
+        return p;
+    }
     final Label timeLabel = new Label(t("0:00.000 / 0:00.000"));
     final Label sourceLabel = new Label("");
 
@@ -170,7 +199,11 @@ public final class EditorApp extends Application {
     @Override
     public void start(Stage stage) {
         this.stage = stage;
+        chrome = new WindowChrome(stage);
+        // voltar para a janela relê as pastas vinculadas (o Claude pode ter mudado o arquivo)
+        stage.focusedProperty().addListener((o, a, b) -> { if (b) folders.refresh(); });
         player = new PreviewPlayer(mediaView);
+        player.setCopies(copies);
         player.setOnPosition(this::onPosition);
         player.setOnPlayingChanged(this::updatePlayIcon);
         player.setVolumeFor(c -> mainVolume(c));
@@ -195,7 +228,7 @@ public final class EditorApp extends Application {
         SplitPane.setResizableWithParent(timelinePane, false);
         vsplit.setOrientation(javafx.geometry.Orientation.VERTICAL);
         vsplit.getItems().setAll(previewPane, timelinePane);
-        vsplit.getDividers().get(0).positionProperty().addListener((o, a, b) -> { if (layoutReady) PREFS.putDouble("divTimeline", b.doubleValue()); });
+        vsplit.getDividers().get(0).positionProperty().addListener((o, a, b) -> { if (layoutReady && !AutoTest.running) PREFS.putDouble("divTimeline", b.doubleValue()); });
         layoutTopRow();
         root.setLeft(buildLeftRail());
         root.setRight(buildRightRail());
@@ -224,17 +257,30 @@ public final class EditorApp extends Application {
         stage.getIcons().add(new javafx.scene.image.Image(getClass().getResource("/logo-icone.png").toExternalForm()));
         stage.setMinWidth(900);
         stage.setMinHeight(560);
+        // posição e tamanho antes de mostrar: a janela já nasce no tamanho certo (maximizada, se era assim),
+        // senão a biblioteca e os detalhes ficariam com a largura da janela pequena
+        stage.setWidth(scene.getWidth());
+        stage.setHeight(scene.getHeight());
         double x = PREFS.getDouble("janelaX", Double.NaN), y = PREFS.getDouble("janelaY", Double.NaN);
-        if (!Double.isNaN(x) && !Double.isNaN(y)) { stage.setX(x); stage.setY(y); }
-        stage.setMaximized(PREFS.getBoolean("janelaMax", false));
+        boolean onScreen = !Double.isNaN(x) && !Double.isNaN(y)
+                && !javafx.stage.Screen.getScreensForRectangle(x + 40, y + 10, 1, 1).isEmpty(); // monitor desligado, por exemplo
+        if (onScreen) { stage.setX(x); stage.setY(y); } else stage.centerOnScreen();
+        chrome.install(scene);
         stage.setOnCloseRequest(e -> {
             if (!confirmDiscard(t("Fechar o NewzEditor?"))) { e.consume(); return; }
             rememberWindow();
             shutdown();
         });
+        chrome.setMaximized(PREFS.getBoolean("janelaMax", false) || autotest);
         stage.show();
         // a janela já tem o tamanho de verdade: agora sim põe os divisores e passa a guardá-los
-        javafx.application.Platform.runLater(() -> { applyDividers(); layoutReady = true; });
+        // a janela sem moldura recebe o tamanho final um pouco depois de aparecer: espera assentar
+        // (enquanto abre, cada mudança de largura repõe as divisórias onde você deixou)
+        javafx.beans.InvalidationListener reapply = o -> { if (!layoutReady) applyDividers(); };
+        hsplit.widthProperty().addListener(reapply);
+        javafx.animation.PauseTransition settle = new javafx.animation.PauseTransition(javafx.util.Duration.millis(1200));
+        settle.setOnFinished(e -> { applyDividers(); layoutReady = true; hsplit.widthProperty().removeListener(reapply); });
+        javafx.application.Platform.runLater(() -> { applyDividers(); settle.play(); });
 
         List<String> raw = getParameters().getRaw();
         if (raw.size() >= 2 && raw.get(0).equals("--autoteste")) {
@@ -426,11 +472,18 @@ public final class EditorApp extends Application {
         HBox.setHgrow(right, Priority.ALWAYS);
         HBox bar = new HBox(4, homeB, logoView(24), brand, gap(6), buildMenuBar(), gap(4), save, undoB, redoB, left, titleBox, right, ai);
         bar.getChildren().addAll(themeControls());
-        bar.getChildren().addAll(helpButton(), gap(8), export);
-        bar.setPadding(new Insets(8, 12, 8, 14));
+        bar.getChildren().addAll(helpButton(), gap(8), export, gap(10), windowControls());
+        bar.setPadding(new Insets(0, 0, 0, 14));
+        bar.setMinHeight(48);
         bar.setAlignment(Pos.CENTER_LEFT);
         bar.getStyleClass().add("barra");
+        chrome.dragArea(bar);
         return bar;
+    }
+
+    /** Minimizar, maximizar e fechar, na própria barra (a barra branca do Windows não aparece). */
+    Node windowControls() {
+        return chrome.controls(() -> stage.fireEvent(new javafx.stage.WindowEvent(stage, javafx.stage.WindowEvent.WINDOW_CLOSE_REQUEST)));
     }
 
     private javafx.scene.control.MenuBar buildMenuBar() {
@@ -503,7 +556,7 @@ public final class EditorApp extends Application {
             boolean isLib = lib && i == 0;
             hsplit.getDividers().get(i).positionProperty().addListener((o, a, b) -> {
                 // só guarda depois que a janela abriu com o tamanho de verdade (antes os valores são provisórios)
-                if (layoutReady) PREFS.putDouble(isLib ? "divEsquerda" : "divDireita", b.doubleValue());
+                if (layoutReady && !AutoTest.running) PREFS.putDouble(isLib ? "divEsquerda" : "divDireita", b.doubleValue());
             });
         }
     }
@@ -511,13 +564,14 @@ public final class EditorApp extends Application {
     /** Põe os divisores onde você deixou da última vez. */
     private void applyDividers() {
         boolean lib = hsplit.getItems().contains(libraryPane), det = hsplit.getItems().contains(detailsPane);
-        double l = PREFS.getDouble("divEsquerda", 0.17), r = PREFS.getDouble("divDireita", 0.74);
+        // o autoteste sempre parte das larguras padrão (não das que o usuário deixou)
+        double l = AutoTest.running ? 0.17 : PREFS.getDouble("divEsquerda", 0.17), r = AutoTest.running ? 0.74 : PREFS.getDouble("divDireita", 0.74);
         if (l < 0.05 || l > 0.45) l = 0.17;
         if (r < 0.5 || r > 0.97) r = 0.74;
         if (lib && det) hsplit.setDividerPositions(l, r);
         else if (lib) hsplit.setDividerPositions(l);
         else if (det) hsplit.setDividerPositions(r);
-        double t = PREFS.getDouble("divTimeline", 0.68);
+        double t = AutoTest.running ? 0.68 : PREFS.getDouble("divTimeline", 0.68);
         if (vsplit.getDividers().size() == 1) vsplit.setDividerPositions(t < 0.2 || t > 0.9 ? 0.68 : t);
     }
 
@@ -559,7 +613,8 @@ public final class EditorApp extends Application {
         HBox place = new HBox(6, music, over);
         place.setVisible(false);
         place.setManaged(false); // ficam na barra de ícones da esquerda
-        VBox box = new VBox(10, head, mediaList, tools, place,
+        VBox.setVgrow(folders.node(), Priority.ALWAYS);
+        VBox box = new VBox(10, head, mediaList, tools, place, folders.node(),
                 hint(t("Os arquivos de mídia nunca são alterados.")));
         box.setPadding(new Insets(12));
         box.setMinWidth(170);
@@ -595,9 +650,14 @@ public final class EditorApp extends Application {
         Button toStart = keyButton(Icons.TO_START, t("Ir para o início"), () -> seekTo(0), "Início");
         Button prevCut = keyButton(Icons.PREV_CUT, t("Corte anterior"), () -> jumpCut(-1), "Corte anterior");
         Button nextCut = keyButton(Icons.NEXT_CUT, t("Próximo corte"), () -> jumpCut(1), "Próximo corte");
+        // voltar / avançar 5 s, dos dois lados do tocar (como no Clipchamp)
+        back5 = keyButton(Icons.REPLAY, t("Voltar 5 segundos"), () -> seekTo(player.positionMs() - 5000), "Voltar 5 segundos");
+        back5.setGraphic(skipIcon(false));
+        fwd5 = keyButton(Icons.REPLAY, t("Avançar 5 segundos"), () -> seekTo(player.positionMs() + 5000), "Avançar 5 segundos");
+        fwd5.setGraphic(skipIcon(true));
         timeLabel.getStyleClass().add("tempo");
         sourceLabel.getStyleClass().add("dica");
-        HBox transport = new HBox(6, toStart, prevCut, playButton, nextCut, gap(6), timeLabel);
+        HBox transport = new HBox(6, toStart, prevCut, back5, playButton, fwd5, nextCut, gap(6), timeLabel);
         transport.setAlignment(Pos.CENTER);
         transport.setMaxWidth(Region.USE_PREF_SIZE);
 
@@ -617,9 +677,38 @@ public final class EditorApp extends Application {
         right.setAlignment(Pos.CENTER_RIGHT);
         for (Node n : List.of(zoomOut, zoomIn, fitB, addTrackB, rowHeight)) n.setFocusTraversable(false);
 
-        BorderPane head = new BorderPane(transport, null, right, null, tools);
-        BorderPane.setAlignment(transport, Pos.CENTER);
+        // tocar no meio de verdade: os dois lados têm a mesma largura (a do maior), então o centro fica no centro da linha
+        StackPane leftSide = new StackPane(tools), rightSide = new StackPane(right);
+        StackPane.setAlignment(tools, Pos.CENTER_LEFT);
+        StackPane.setAlignment(right, Pos.CENTER_RIGHT);
+        for (StackPane side : List.of(leftSide, rightSide)) {
+            HBox.setHgrow(side, Priority.ALWAYS);
+            side.prefWidthProperty().bind(javafx.beans.binding.Bindings.createDoubleBinding(
+                    () -> Math.max(tools.prefWidth(-1), right.prefWidth(-1)), tools.widthProperty(), right.widthProperty(),
+                    sourceLabel.textProperty(), sourceLabel.managedProperty()));
+        }
+        // se faltar espaço, o lado esquerdo cede primeiro (o centro anda um pouco, mas nada se sobrepõe)
+        leftSide.minWidthProperty().bind(javafx.beans.binding.Bindings.createDoubleBinding(() -> tools.prefWidth(-1), tools.widthProperty()));
+        rightSide.minWidthProperty().bind(javafx.beans.binding.Bindings.createDoubleBinding(() -> right.prefWidth(-1),
+                right.widthProperty(), sourceLabel.managedProperty(), heightBox.managedProperty()));
+        HBox head = new HBox(8, leftSide, transport, rightSide);
+        head.setAlignment(Pos.CENTER);
         head.setPadding(new Insets(6, 10, 4, 10));
+        // janela estreita: some primeiro o texto do trecho e a régua de altura (Alt+roda e Shift+↑/↓ continuam valendo),
+        // depois corte anterior/próximo (↑ e ↓ continuam valendo), para caber em telas de 1280 px sem cortar os lados
+        // (a linha não exige largura: assim nunca empurra a biblioteca e os detalhes; o que não cabe some antes)
+        head.setMinWidth(0);
+        javafx.scene.shape.Rectangle headClip = new javafx.scene.shape.Rectangle();
+        headClip.widthProperty().bind(head.widthProperty());
+        headClip.heightProperty().bind(head.heightProperty());
+        head.setClip(headClip);
+        head.widthProperty().addListener((o, a, b) -> {
+            double w = b.doubleValue();
+            boolean wide = w >= 1250, medium = w >= 860, small = w >= 760;
+            for (Node n : List.of(sourceLabel, heightBox)) { n.setVisible(wide); n.setManaged(wide); }
+            for (Node n : List.of(prevCut, nextCut)) { n.setVisible(medium); n.setManaged(medium); }
+            for (Node n : List.of(toStart, zoomOut, zoomIn)) { n.setVisible(small); n.setManaged(small); }
+        });
         VBox.setVgrow(timelineView, Priority.ALWAYS);
         VBox box = new VBox(head, timelineView);
         box.setMinHeight(150);
@@ -629,7 +718,7 @@ public final class EditorApp extends Application {
 
     /** Faixas mudaram de altura: lembra, acerta a régua e, se as faixas não cabem, sobe a divisória (até 75% da altura). */
     private void rowScaleChanged(double s) {
-        PREFS.putDouble("alturaFaixas", s);
+        if (!AutoTest.running) PREFS.putDouble("alturaFaixas", s);
         if (Math.abs(rowHeight.getValue() - s) > 1e-6) rowHeight.setValue(s);
         setStatus(t("Altura das faixas: {0}%", Math.round(s * 100)));
         javafx.application.Platform.runLater(() -> {
@@ -701,11 +790,26 @@ public final class EditorApp extends Application {
         // Configurações embaixo, separada dos painéis do projeto
         Button settingsB = railButton(Icons.SETTINGS, t("Config."), t("Configurações: idioma, aparência e mais"), () -> railTab(SETTINGS_TAB));
         rightRail.add(settingsB);
+        // ajustes do trecho escolhido (como no Clipchamp): ficam num grupo separado, acesos só com um trecho escolhido
+        audioRailB = railButton(Icons.VOLUME, t("Áudio"), t("Áudio do trecho escolhido: volume e mudo"), () -> railTab(AUDIO_TAB));
+        audioRailB.setDisable(true);
+        rightRail.add(audioRailB); // índice 6 = aba 6
+        Region sep = new Region();
+        sep.getStyleClass().add("trilho-separador");
         Region railSpace = new Region();
         VBox.setVgrow(railSpace, Priority.ALWAYS);
         VBox rail = new VBox(4);
-        rail.getChildren().addAll(rightRail.subList(0, rightRail.size() - 1));
-        rail.getChildren().addAll(railSpace, settingsB);
+        // JSON e Mudanças ficam dentro do Claude (botões no topo do painel); Claude fica logo acima do Config.
+        rightRail.get(4).setOnAction(e -> {
+            int sel = tabs.getSelectionModel().getSelectedIndex();
+            boolean open = PREFS.getBoolean("verDetalhes", true);
+            if (open && CLAUDE_GROUP.contains(sel)) togglePane("verDetalhes");
+            else showDetails(lastClaudeTab);
+        });
+        rightRail.get(4).setTooltip(new Tooltip(t("Claude, JSON e Mudanças: clique de novo para esconder o painel")));
+        // "Trechos" saiu da barra: cortar, mover, apagar e o volume já estão na timeline e no painel Áudio
+        rail.getChildren().add(rightRail.get(1));
+        rail.getChildren().addAll(sep, audioRailB, railSpace, rightRail.get(4), settingsB);
         rail.setPadding(new Insets(8, 4, 8, 4));
         rail.getStyleClass().add("trilho");
         updateRails();
@@ -728,13 +832,47 @@ public final class EditorApp extends Application {
     private void updateRails() {
         boolean lib = PREFS.getBoolean("verBiblioteca", true), det = PREFS.getBoolean("verDetalhes", true);
         if (mediaRailB != null) mediaRailB.pseudoClassStateChanged(ATIVO, lib);
+        int sel = tabs.getSelectionModel().getSelectedIndex();
+        if (CLAUDE_GROUP.contains(sel)) lastClaudeTab = sel;
         for (int i = 0; i < rightRail.size(); i++)
-            rightRail.get(i).pseudoClassStateChanged(ATIVO, det && tabs.getSelectionModel().getSelectedIndex() == i);
+            rightRail.get(i).pseudoClassStateChanged(ATIVO, det && (i == 4 ? CLAUDE_GROUP.contains(sel) : sel == i));
+        for (var e : groupButtons.entrySet()) e.getKey().pseudoClassStateChanged(ATIVO, sel == e.getValue());
+    }
+
+    /** Abas que abrem pelo ícone Claude (Claude, JSON, Mudanças), com botões no topo para trocar entre elas. */
+    private static final List<Integer> CLAUDE_GROUP = List.of(4, 2, 3);
+    private int lastClaudeTab = 4;
+    private final java.util.Map<Button, Integer> groupButtons = new java.util.LinkedHashMap<>();
+
+    /** Põe os botões Claude | JSON | Mudanças no topo do painel. */
+    private Node claudeGroup(Node content, int self) {
+        String[][] items = {{Icons.SPARK, "Claude"}, {Icons.CODE, "JSON"}, {Icons.HISTORY, t("Mudanças")}};
+        HBox bar = new HBox(2);
+        bar.getStyleClass().add("grupo-abas");
+        for (int i = 0; i < items.length; i++) {
+            int tab = CLAUDE_GROUP.get(i);
+            Button b = new Button(items[i][1], Icons.icon(items[i][0]));
+            b.getStyleClass().add("aba-grupo");
+            b.setFocusTraversable(false);
+            b.setOnAction(e -> showDetails(tab));
+            b.pseudoClassStateChanged(ATIVO, tab == self);
+            groupButtons.put(b, tab);
+            bar.getChildren().add(b);
+        }
+        HBox head = new HBox(bar);
+        head.setPadding(new Insets(10, 12, 0, 12));
+        VBox box = new VBox(head, content);
+        VBox.setVgrow(content, Priority.ALWAYS);
+        return box;
     }
 
     /** Aba das configurações (a última do painel da direita). */
     static final int SETTINGS_TAB = 5;
     final SettingsPanel settings = new SettingsPanel(this);
+    /** Aba "Áudio" do trecho escolhido (ícone abaixo dos painéis do projeto). */
+    static final int AUDIO_TAB = 6;
+    final AudioPanel audioPanel = new AudioPanel(this);
+    Button audioRailB;
 
     /** Abre as configurações (também pelo menu e pelo início). */
     void showSettings() { showDetails(SETTINGS_TAB); }
@@ -746,6 +884,7 @@ public final class EditorApp extends Application {
         emptyHint.setVisible(false);
         StackPane video = new StackPane(mediaView, captionOverlay, emptyHint);
         layers = new LayerPlayer(video, 1); // camadas extras entre o vídeo principal e a legenda
+        layers.setCopies(copies);
         video.getStyleClass().add("video");
         video.setMinSize(320, 180);
         mediaView.setPreserveRatio(true);
@@ -760,7 +899,8 @@ public final class EditorApp extends Application {
 
         timelineView.setOnSeek(ms -> player.seek(ms));
         timelineView.setOnScrub(ms -> player.scrub(ms));
-        timelineView.setOnClipClicked(id -> { tabs.getSelectionModel().select(0); selectClip(id); });
+        // clique num trecho: abre Trechos, menos quando o painel Áudio está aberto (ele passa a mostrar o trecho clicado)
+        timelineView.setOnClipClicked(this::selectClip); // o painel Trechos saiu da barra: a aba aberta continua
         timelineView.setOnCaptionClicked(id -> { tabs.getSelectionModel().select(1); selectCaption(id); });
         timelineView.setOnTrackToggle(this::toggleTrack);
         timelineView.setOnTrackMenu(this::trackMenu);
@@ -780,11 +920,13 @@ public final class EditorApp extends Application {
         tabs.getTabs().addAll(
                 new Tab(t("Trechos"), buildClipPanel()),
                 new Tab(t("Legendas"), buildCaptionPanel()),
-                new Tab(t("JSON"), buildJsonPanel()),
-                new Tab(t("Mudanças"), buildChangePanel()),
-                new Tab(t("Claude"), claude.node()),
-                new Tab(t("Configurações"), settings.node()));
-        tabs.getSelectionModel().select(Math.min(PREFS.getInt("aba", 0), tabs.getTabs().size() - 1));
+                new Tab(t("JSON"), claudeGroup(buildJsonPanel(), 2)),
+                new Tab(t("Mudanças"), claudeGroup(buildChangePanel(), 3)),
+                new Tab(t("Claude"), claudeGroup(claude.node(), 4)),
+                new Tab(t("Configurações"), settings.node()),
+                new Tab(t("Áudio"), audioPanel.node()));
+        int savedTab = Math.min(PREFS.getInt("aba", 1), tabs.getTabs().size() - 1);
+        tabs.getSelectionModel().select(savedTab <= 0 ? 1 : savedTab); // Trechos não tem mais ícone: abre em Legendas
         tabs.getSelectionModel().selectedIndexProperty().addListener((o, a, b) -> PREFS.putInt("aba", b.intValue()));
         tabs.setMinWidth(300);
         tabs.getStyleClass().addAll("lateral", "sem-abas"); // as abas são escolhidas pelos ícones da direita
@@ -885,7 +1027,7 @@ public final class EditorApp extends Application {
             if (p == null) return;
             String id = idIn(p.where());
             if (id == null) return;
-            if (p.where().contains("clips")) { tabs.getSelectionModel().select(0); selectClip(id); }
+            if (p.where().contains("clips")) selectClip(id);
             else if (p.where().startsWith("captions")) { tabs.getSelectionModel().select(1); selectCaption(id); }
             else if (p.where().startsWith("media")) showLibrary();
         });
@@ -1084,6 +1226,8 @@ public final class EditorApp extends Application {
         Set<String> bad = new HashSet<>();
         for (Problem p : problems) if (p.isError()) { String id = idIn(p.where()); if (id != null) bad.add(id); }
         soloTracks.removeIf(id -> project.track(id) == null);
+        copies.setProjectDir(file.getParent());
+        folders.refresh(); // o Claude (ou outra janela) pode ter vinculado pastas
         timelineView.setProject(project, file.getParent(), bad, soloTracks);
         layers.setProject(project, file.getParent(), soloTracks);
         player.setProject(project, file.getParent());
@@ -1269,6 +1413,19 @@ public final class EditorApp extends Application {
         clipStart.setPromptText(c != null && !extra ? t("ordem da lista") : "");
         clipVol.setText(c == null ? "" : String.valueOf(Math.round((c.volume == null ? 1 : c.volume) * 100)));
         if (c != null && project.trackOf(c) != null) timelineView.selectTrack(project.trackOf(c).id);
+        audioPanel.show(c);
+        if (audioRailB != null) audioRailB.setDisable(c == null);
+    }
+
+    /** Volume do trecho em % (0 a 200), pelo painel Áudio. 100 % volta a ser o padrão (sem campo no arquivo). */
+    void setClipVolume(String clipId, long pct) {
+        Project.Clip c = project == null ? null : project.clip(clipId);
+        if (c == null) return;
+        Double vol = pct == 100 ? null : Math.max(0, Math.min(200, pct)) / 100.0;
+        if (Objects.equals(vol, c.volume)) return;
+        if (locked(c)) { fillClipForm(); return; }
+        edit(pct == 0 ? t("deixou o trecho {0} mudo", c.id) : t("volume do trecho {0}: {1}%", c.id, pct), () -> c.volume = vol);
+        setStatus(t("Volume do {0}: {1}%", c.id, pct) + undoHint());
     }
 
     /** Aplica o formulário ao trecho que estava nele (não ao selecionado agora). */
@@ -1367,7 +1524,7 @@ public final class EditorApp extends Application {
         edit(ClipEdit.describe(op), () -> ClipEdit.apply(project, op));
         boolean caption = op.kind() == ClipEdit.Kind.CAP_MOVE || op.kind() == ClipEdit.Kind.CAP_IN || op.kind() == ClipEdit.Kind.CAP_OUT;
         if (caption) { tabs.getSelectionModel().select(1); selectCaption(op.id()); }
-        else { tabs.getSelectionModel().select(0); selectClip(op.id()); }
+        else selectClip(op.id());
         setStatus(ClipEdit.describe(op).substring(0, 1).toUpperCase() + ClipEdit.describe(op).substring(1) + undoHint());
     }
 
@@ -1606,6 +1763,46 @@ public final class EditorApp extends Application {
         addMediaFiles(files.stream().map(File::toPath).toList());
     }
 
+    /**
+     * Mídia de uma pasta vinculada: entra pelo caminho completo, sem cópia. kind null = padrão (música vai para uma
+     * faixa de áudio no cursor; vídeo ou imagem, no fim da timeline). Se a mídia já está no projeto, reaproveita.
+     */
+    void useFromFolder(Path f, Project.TrackKind kind) {
+        if (project == null) { setStatus(t("Abra um projeto primeiro")); return; }
+        Path real = f.toAbsolutePath().normalize();
+        if (!Files.isRegularFile(real)) { setStatus(t("Arquivo não encontrado: {0}", real)); return; }
+        Project.Media existing = project.media.stream()
+                .filter(m -> MediaPaths.portabilityIssue(m.path) == null && MediaPaths.resolve(file.getParent(), m.path).equals(real))
+                .findFirst().orElse(null);
+        String path;
+        try { path = ProjectStore.importMedia(file.getParent(), real, ProjectStore.ImportMode.KEEP); }
+        catch (IOException e) { setStatus(e.getMessage()); return; }
+        if (existing == null && kind == null) { addMediaEntry(path, real); return; }
+        if (kind == null && isAudioOnly(path)) kind = Project.TrackKind.AUDIO;
+        if (existing == null) {
+            OptionalLong dur = MediaPaths.isImage(path) ? OptionalLong.of(5000) : probe.durationMs(real);
+            if (dur.isEmpty()) { setStatus(t("O ffprobe não leu {0}.", real.getFileName())); return; }
+            String mid = nextId("m", project.media.stream().map(x -> x.id).toList());
+            edit(t("adicionou {0}", real.getFileName()), () -> {
+                Project.Media m = new Project.Media();
+                m.id = mid; m.path = path;
+                if (!MediaPaths.isImage(path)) m.durationMs = dur.getAsLong();
+                try { m.sizeBytes = Files.size(real); } catch (IOException ignored) { }
+                project.media.add(m);
+            });
+            existing = project.media(mid);
+        }
+        if (kind != null) { placeOnTrack(existing, kind); return; }
+        Project.Media m = existing;
+        long len = m.durationMs != null ? m.durationMs : probe.durationMs(real).orElse(5000);
+        String cid = nextId("c", project.allClips().stream().map(x -> x.id).toList());
+        edit(t("pôs {0} no fim da timeline", real.getFileName()), () -> {
+            Project.Clip c = new Project.Clip();
+            c.id = cid; c.mediaId = m.id; c.sourceInMs = 0; c.sourceOutMs = len;
+            project.clips.add(c);
+        });
+    }
+
     /** Adiciona cada arquivo como mídia + um trecho inteiro no fim da timeline. */
     void addMediaFiles(List<Path> files) {
         if (project == null) return;
@@ -1774,6 +1971,10 @@ public final class EditorApp extends Application {
             sb.append("- ").append(m.path).append(" (id ").append(m.id).append(") — ")
               .append(ms < 0 ? "duração desconhecida" : ms + " ms").append('\n');
         }
+        if (!folders.linked.folders().isEmpty()) {
+            sb.append("\nMINHAS PASTAS VINCULADAS (valem para todos os projetos; use o caminho completo, com /, e nunca altere os arquivos)\n");
+            sb.append(folders.linked.catalog(300));
+        }
         sb.append("\nMEU PEDIDO\n(escreva aqui o que você quer mudar)\n\nPROJETO ATUAL\n").append(ProjectFile.toJson(project));
         ClipboardContent cc = new ClipboardContent();
         cc.putString(sb.toString());
@@ -1800,6 +2001,8 @@ public final class EditorApp extends Application {
         keys.add(play, k("Pausar"), false, ed, () -> player.pause(), "K");
         keys.add(play, k("Voltar 1 segundo"), false, ed, () -> seekTo(player.positionMs() - 1000), "J", "Shift+Left");
         keys.add(play, k("Avançar 1 segundo"), false, ed, () -> seekTo(player.positionMs() + 1000), "Shift+Right");
+        keys.add(play, k("Voltar 5 segundos"), false, ed, () -> seekTo(player.positionMs() - 5000), "Shortcut+Left");
+        keys.add(play, k("Avançar 5 segundos"), false, ed, () -> seekTo(player.positionMs() + 5000), "Shortcut+Right");
         keys.add(play, k("1 quadro para trás"), false, ed, () -> stepFrame(-1), "Left");
         keys.add(play, k("1 quadro para frente"), false, ed, () -> stepFrame(1), "Right");
         keys.add(play, k("Corte anterior"), false, ed, () -> jumpCut(-1), "Up");
@@ -2199,13 +2402,13 @@ public final class EditorApp extends Application {
     }
 
     private void rememberWindow() {
-        PREFS.putBoolean("janelaMax", stage.isMaximized());
-        if (!stage.isMaximized()) {
-            PREFS.putDouble("janelaX", stage.getX());
-            PREFS.putDouble("janelaY", stage.getY());
-            PREFS.putDouble("janelaL", stage.getScene().getWidth());
-            PREFS.putDouble("janelaA", stage.getScene().getHeight());
-        }
+        PREFS.putBoolean("janelaMax", chrome.isMaximized());
+        // sem a moldura do Windows, a janela e a cena têm o mesmo tamanho
+        javafx.geometry.Rectangle2D b = chrome.normalBounds();
+        PREFS.putDouble("janelaX", b.getMinX());
+        PREFS.putDouble("janelaY", b.getMinY());
+        PREFS.putDouble("janelaL", b.getWidth());
+        PREFS.putDouble("janelaA", b.getHeight());
     }
 
     void shutdown() {
@@ -2213,6 +2416,15 @@ public final class EditorApp extends Application {
         player.dispose();
         if (layers != null) layers.dispose();
         mediaCache.close();
+        copies.close();
+    }
+
+    /** Uma cópia da prévia ficou pronta: os players reabrem com ela, no mesmo ponto. */
+    private void reloadPlayers() {
+        if (project == null || file == null) return;
+        layers.setProject(project, file.getParent(), soloTracks);
+        player.setProject(project, file.getParent());
+        layers.update(player.positionMs(), player.isPlaying());
     }
 
     @Override

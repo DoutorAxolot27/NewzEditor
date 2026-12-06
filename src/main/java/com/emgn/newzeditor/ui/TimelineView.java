@@ -98,9 +98,9 @@ public final class TimelineView extends Pane {
 
     interface TrackMenu { void open(String trackId, double screenX, double screenY); }
 
-    /** Miniaturas já carregadas (as mais usadas ficam). */
-    private final Map<Path, Image> images = new LinkedHashMap<>(64, 0.75f, true) {
-        @Override protected boolean removeEldestEntry(Map.Entry<Path, Image> e) { return size() > 400; }
+    /** Miniaturas já carregadas, por arquivo e altura (as mais usadas ficam). */
+    private final Map<String, Image> images = new LinkedHashMap<>(64, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, Image> e) { return size() > 300; }
     };
 
     public TimelineView() {
@@ -189,6 +189,14 @@ public final class TimelineView extends Pane {
     List<Row> rows() { return rows; }
 
     public void redraw() { draw(); }
+
+    private boolean drawQueued;
+    /** Desenha uma vez só no próximo quadro (várias miniaturas chegando juntas não viram vários desenhos seguidos). */
+    private void drawSoon() {
+        if (drawQueued) return;
+        drawQueued = true;
+        javafx.application.Platform.runLater(() -> { drawQueued = false; draw(); });
+    }
 
     // ---------------------------------------------------------------- zoom
 
@@ -750,10 +758,12 @@ public final class TimelineView extends Pane {
     }
 
     private void fire(javafx.event.EventType<MouseEvent> type, double x, double y, boolean alt) {
-        javafx.geometry.Point2D sp = canvas.localToScreen(x, y);
+        // coordenadas da cena (a PickResult e o evento sem origem esperam a cena); o JavaFX converte para o canvas
+        javafx.geometry.Point2D sp = canvas.localToScreen(x, y), sc = canvas.localToScene(x, y);
         double sx = sp == null ? x : sp.getX(), sy = sp == null ? y : sp.getY();
-        MouseEvent ev = new MouseEvent(canvas, canvas, type, x, y, sx, sy, MouseButton.PRIMARY, 1,
-                false, false, alt, false, type != MouseEvent.MOUSE_RELEASED, false, false, true, false, false, new PickResult(canvas, x, y));
+        MouseEvent ev = new MouseEvent(type, sc.getX(), sc.getY(), sx, sy, MouseButton.PRIMARY, 1,
+                false, false, alt, false, type != MouseEvent.MOUSE_RELEASED, false, false, true, false, false,
+                new PickResult(canvas, sc.getX(), sc.getY()));
         Event.fireEvent(canvas, ev);
     }
 
@@ -1088,15 +1098,38 @@ public final class TimelineView extends Pane {
         }
     }
 
+    /**
+     * Miniatura carregada na altura em que aparece (vezes a escala da tela do Windows, para ficar nítida),
+     * em degraus de 30 px para reaproveitar enquanto a altura muda. Imagem solta: nunca maior que 540 px.
+     */
     private Image image(Path p, double h) {
-        Image img = images.get(p);
+        double scale = getScene() != null && getScene().getWindow() != null ? getScene().getWindow().getOutputScaleY() : 1;
+        double want = Math.ceil(h * scale / 30) * 30;
+        boolean thumb = p.getParent() != null && p.getParent().getParent() != null
+                && p.getParent().getParent().getFileName().toString().startsWith("miniaturas");
+        double req = Math.max(30, Math.min(want, thumb ? MediaCache.THUMB_H : 540));
+        String key = p + "@" + (int) req;
+        Image img = images.get(key);
         if (img == null) {
-            img = new Image(p.toUri().toString(), 0, Math.max(MediaCache.THUMB_H, h), true, true, true);
-            img.progressProperty().addListener((o, a, b) -> { if (b.doubleValue() >= 1) draw(); });
-            images.put(p, img);
+            Image fresh = new Image(p.toUri().toString(), 0, req, true, true, true);
+            fresh.progressProperty().addListener((o, a, b) -> {
+                if (b.doubleValue() >= 1 && !fresh.isError()) { readyImages.put(p, fresh); drawSoon(); }
+            });
+            images.put(key, fresh);
+            img = fresh;
+        }
+        if (img.getProgress() < 1) {
+            // ainda carregando no tamanho novo: mostra a que já estava pronta (a faixa não pisca em branco)
+            Image old = readyImages.get(p);
+            if (old != null) return old;
         }
         return img;
     }
+
+    /** Última miniatura pronta de cada arquivo (em qualquer tamanho). */
+    private final Map<Path, Image> readyImages = new LinkedHashMap<>(64, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<Path, Image> e) { return size() > 300; }
+    };
 
     private void drawWave(GraphicsContext g, Project.Clip c, byte[] wave, double x0, double x1, double top, double h) {
         if (h < 4) return;
@@ -1109,9 +1142,22 @@ public final class TimelineView extends Pane {
             int b0 = (int) (s / MediaCache.WAVE_STEP_MS), b1 = (int) ((s + 2 * msPerPx) / MediaCache.WAVE_STEP_MS);
             int peak = 0;
             for (int b = b0; b <= b1 && b < wave.length; b++) if (b >= 0) peak = Math.max(peak, wave[b] & 0xff);
-            double a = Math.max(1, peak / (double) top(wave) * h * 0.9);
+            double a = Math.max(1, waveLevel(peak, top(wave)) * h * 0.92);
             g.fillRect(x, mid - a / 2, 1.4, a);
         }
+    }
+
+    /** Faixa de volume mostrada na forma de onda: do pico do arquivo até 42 dB abaixo dele. */
+    static final double WAVE_DB_RANGE = 42;
+
+    /**
+     * Altura (0 a 1) de um pico na forma de onda, em decibéis como nos editores de áudio:
+     * fala e música baixas aparecem, em vez de sumir perto de um pico alto.
+     */
+    static double waveLevel(int peak, int top) {
+        if (peak <= 0 || top <= 0) return 0;
+        double db = 20 * Math.log10(Math.min(1.0, peak / (double) top));
+        return Math.max(0, 1 + db / WAVE_DB_RANGE);
     }
 
     /** Maior pico do arquivo: a forma de onda é desenhada em proporção a ele (áudio baixo também aparece). */

@@ -44,9 +44,9 @@ Precisa de: Java 17 e ffmpeg/ffprobe no PATH (já instalados neste PC).
 A janela segue o jeito dos editores de vídeo do Windows (como o Clipchamp):
 
 - **Barra de ícones à esquerda:** Mídia (mostra ou esconde a biblioteca), Música, Por cima, Texto (nova legenda) e Gravar (em breve).
-- **Biblioteca** ao lado dela.
+- **Biblioteca** ao lado dela. Embaixo, **PASTAS**: o + vincula uma pasta (ex.: Músicas) que aparece em todos os projetos, com as subpastas. Clique duplo num arquivo põe no projeto sem copiar. A lista fica em `pastas-vinculadas.json`, e o Claude usa as mesmas pastas.
 - No meio, a **prévia** em cima da **timeline**. Os controles de tocar ficam no meio da barra da timeline, com dividir e apagar à esquerda e faixa e zoom à direita.
-- **Painel de detalhes** à direita, aberto pelos ícones Trechos, Legendas, JSON e Mudanças. Clicar no ícone que já está aberto esconde o painel.
+- **Painel de detalhes** à direita, aberto pelos ícones Legendas, Áudio (do trecho escolhido) e Claude (com JSON e Mudanças em botões no topo), e o Config embaixo. Clicar no ícone que já está aberto esconde o painel. Mídia que a prévia não toca (MKV, WebM, MOV…) ganha sozinha uma cópia leve em `.newz-cache/previa/`; o original não muda.
 
 Os divisores lembram o tamanho. Ctrl+1 e Ctrl+2 escondem ou mostram a biblioteca e os detalhes. O estilo padrão é o "Estúdio roxo"; os outros estão no botão da paleta.
 
@@ -56,7 +56,7 @@ Os divisores lembram o tamanho. Ctrl+1 e Ctrl+2 escondem ou mostram a biblioteca
 | Biblioteca | Mídias do projeto e se o arquivo foi encontrado. **Importar** (Ctrl+I) traz um vídeo de qualquer pasta (MP3/WAV/M4A entram como música). **Música** e **Por cima** põem a mídia escolhida numa faixa extra, a partir do cursor. **Relocalizar** ou **Procurar automaticamente** quando a mídia mudou de pasta. |
 | Prévia | Toca a montagem com áudio, pulando os trechos removidos, junto com as músicas e o vídeo por cima das outras faixas. A legenda aparece por cima de tudo. Botões: início, corte anterior, tocar, próximo corte. |
 | Timeline | Uma linha por faixa: legendas, vídeos (a de cima cobre a de baixo) e áudios, com miniaturas e forma de onda. No cabeçalho de cada faixa: olho (esconder), cadeado (travar), **M** (mudo) e **S** (solo, só na prévia). Botão direito no nome: volume, renomear, nova faixa, apagar faixa. Zoom: **−**, **+**, **Tudo** ou Ctrl+roda do mouse. **Altura das faixas**: régua ↕ ao lado do zoom, Alt+roda do mouse ou Shift+↑/↓ (a timeline cresce para caber; a divisória entre prévia e timeline também pode ser arrastada). Clique ou arraste no vazio ou na régua para mover o cursor. **Arraste um trecho** para qualquer lugar: na faixa principal ele entra na posição e o resto encosta; nas outras faixas fica no instante solto. Pode trocar de faixa (vídeo com vídeo, áudio com áudio), sair da principal ou entrar nela. Soltar em cima de outro trecho, na linha das legendas (vídeo) ou abaixo de tudo (áudio) **cria uma faixa nova sozinho**. **Puxe a borda** de um trecho ou legenda para cortar ou esticar (para encostado no vizinho). O arrasto gruda no cursor e nas bordas dos outros itens (segure Alt para não grudar); Ctrl+Z desfaz. Clique num trecho ou legenda para editar. Item com erro fica vermelho. |
-| Detalhes › Trechos | Trechos de todas as faixas. Entrada/saída em ms do original, "Na timeline" (onde começa a música ou o vídeo por cima), volume em %, cortar começo/fim no cursor, dividir no cursor, excluir, mudar a ordem. |
+| Detalhes › Trechos (sem ícone; os botões estão na timeline) | Trechos de todas as faixas. Entrada/saída em ms do original, "Na timeline" (onde começa a música ou o vídeo por cima), volume em %, cortar começo/fim no cursor, dividir no cursor, excluir, mudar a ordem. |
 | Detalhes › Legendas | Trecho, início/fim (ms a partir do início do trecho), texto, nova legenda no cursor. |
 | Detalhes › JSON | O mesmo JSON que a IA escreve. Dá para mexer e **Aplicar JSON**. |
 | Detalhes › Mudanças | Histórico do que mudou, por você ou fora do editor. |
@@ -84,6 +84,7 @@ Os divisores lembram o tamanho. Ctrl+1 e Ctrl+2 escondem ou mostram a biblioteca
 | F5 | Recarregar do disco |
 | = / − | Aproximar / afastar a timeline (Shift+Z: ver tudo) |
 | Shift+↑ / Shift+↓ | Faixas mais altas / mais baixas |
+| Ctrl+← / Ctrl+→ | Voltar / avançar 5 segundos |
 | M / Shift+S | Mudo / solo na faixa escolhida na timeline |
 
 Com o cursor numa caixa de texto, as teclas sem Ctrl escrevem normalmente; só os atalhos com Ctrl (e F1, F5) funcionam.

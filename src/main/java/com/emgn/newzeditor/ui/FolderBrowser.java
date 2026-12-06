@@ -1,0 +1,231 @@
+package com.emgn.newzeditor.ui;
+
+import static com.emgn.newzeditor.Idioma.t;
+
+import com.emgn.newzeditor.io.LinkedFolders;
+import com.emgn.newzeditor.model.Project;
+import javafx.collections.FXCollections;
+import javafx.collections.ObservableList;
+import javafx.geometry.Pos;
+import javafx.scene.Node;
+import javafx.scene.control.Button;
+import javafx.scene.control.ContextMenu;
+import javafx.scene.control.Label;
+import javafx.scene.control.MenuItem;
+import javafx.scene.control.SeparatorMenuItem;
+import javafx.scene.control.Tooltip;
+import javafx.scene.control.TreeCell;
+import javafx.scene.control.TreeItem;
+import javafx.scene.control.TreeView;
+import javafx.scene.input.MouseButton;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.VBox;
+import javafx.stage.DirectoryChooser;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.function.BiConsumer;
+
+/**
+ * Seção "PASTAS" da biblioteca: pastas vinculadas (ex.: Músicas), com as subpastas, iguais em todos os projetos.
+ * Clique duplo num arquivo põe no projeto (música vai para uma faixa de áudio no cursor; vídeo, no fim da timeline).
+ * O arquivo é usado de onde está (caminho completo), sem cópia.
+ */
+final class FolderBrowser {
+    final LinkedFolders linked;
+    final TreeView<Path> tree = new TreeView<>();
+    private final TreeItem<Path> root = new TreeItem<>();
+    private final VBox box;
+    /** Pôr no projeto: arquivo e tipo de faixa (null = o padrão do arquivo). */
+    private final BiConsumer<Path, Project.TrackKind> use;
+    private final java.util.function.Consumer<String> status;
+
+    FolderBrowser(LinkedFolders linked, BiConsumer<Path, Project.TrackKind> use, java.util.function.Consumer<String> status) {
+        this.linked = linked;
+        this.use = use;
+        this.status = status;
+        tree.setRoot(root);
+        tree.setShowRoot(false);
+        tree.setFocusTraversable(false);
+        tree.setCellFactory(tv -> new Cell());
+        tree.setOnMouseClicked(e -> {
+            if (e.getButton() == MouseButton.PRIMARY && e.getClickCount() == 2) {
+                Path p = selected();
+                if (p != null && Files.isRegularFile(p)) use.accept(p, null);
+            }
+        });
+        tree.setContextMenu(menu());
+
+        Label title = new Label(t("PASTAS"));
+        title.getStyleClass().add("titulo-secao");
+        Button add = EditorApp.iconButton(Icons.ADD, t("Vincular uma pasta (vale para todos os projetos e para o Claude)"), this::chooseFolder);
+        Button refresh = EditorApp.iconButton(Icons.REPLAY, t("Atualizar as pastas"), this::refresh);
+        Region space = new Region();
+        HBox.setHgrow(space, Priority.ALWAYS);
+        HBox head = new HBox(4, title, space, refresh, add);
+        head.setAlignment(Pos.CENTER_LEFT);
+        // TreeView não tem "placeholder": o aviso fica por cima, enquanto não há pasta
+        javafx.scene.layout.StackPane area = new javafx.scene.layout.StackPane(tree, empty);
+        alignTopLeft(empty);
+        VBox.setVgrow(area, Priority.ALWAYS);
+        box = new VBox(6, head, area);
+        refresh();
+    }
+
+    Node node() { return box; }
+
+    private final Label empty = placeholder();
+
+    private static void alignTopLeft(Node n) { javafx.scene.layout.StackPane.setAlignment(n, Pos.TOP_LEFT); javafx.scene.layout.StackPane.setMargin(n, new javafx.geometry.Insets(8)); }
+
+    private Label placeholder() {
+        Label l = new Label(t("Nenhuma pasta vinculada. Clique em + para vincular uma pasta (ex.: Músicas); ela aparece em todos os projetos."));
+        l.setWrapText(true);
+        l.getStyleClass().add("dica");
+        return l;
+    }
+
+    /** Lê o arquivo de novo e remonta a árvore, mantendo abertas as pastas que estavam abertas. */
+    void refresh() {
+        java.util.Set<Path> open = new java.util.HashSet<>();
+        collectOpen(root, open);
+        linked.reload();
+        ObservableList<TreeItem<Path>> items = FXCollections.observableArrayList();
+        for (LinkedFolders.Folder f : linked.folders()) {
+            DirItem it = new DirItem(f.dir());
+            items.add(it);
+        }
+        root.getChildren().setAll(items);
+        empty.setVisible(items.isEmpty());
+        reopen(root, open);
+    }
+
+    private static void collectOpen(TreeItem<Path> it, java.util.Set<Path> open) {
+        if (it.getValue() != null && it.isExpanded()) open.add(it.getValue());
+        if (it instanceof DirItem d && !d.loaded) return;
+        for (TreeItem<Path> c : it.getChildren()) collectOpen(c, open);
+    }
+
+    private static void reopen(TreeItem<Path> it, java.util.Set<Path> open) {
+        for (TreeItem<Path> c : it.getChildren()) {
+            if (open.contains(c.getValue())) { c.setExpanded(true); reopen(c, open); }
+        }
+    }
+
+    Path selected() {
+        TreeItem<Path> it = tree.getSelectionModel().getSelectedItem();
+        return it == null ? null : it.getValue();
+    }
+
+    private boolean isLinkedRoot(Path p) {
+        return p != null && linked.folders().stream().anyMatch(f -> f.dir().equals(p));
+    }
+
+    private ContextMenu menu() {
+        MenuItem add = new MenuItem(t("Pôr no projeto"));
+        add.setOnAction(e -> { Path p = selected(); if (p != null && Files.isRegularFile(p)) use.accept(p, null); });
+        MenuItem music = new MenuItem(t("Pôr como música (no cursor)"));
+        music.setOnAction(e -> { Path p = selected(); if (p != null && Files.isRegularFile(p)) use.accept(p, Project.TrackKind.AUDIO); });
+        MenuItem over = new MenuItem(t("Pôr por cima (no cursor)"));
+        over.setOnAction(e -> { Path p = selected(); if (p != null && Files.isRegularFile(p)) use.accept(p, Project.TrackKind.VIDEO); });
+        MenuItem show = new MenuItem(t("Mostrar no Explorador"));
+        show.setOnAction(e -> {
+            Path p = selected();
+            if (p == null) return;
+            try {
+                if (Files.isDirectory(p)) new ProcessBuilder("explorer.exe", p.toString()).start();
+                else new ProcessBuilder("explorer.exe", "/select," + p).start();
+            } catch (IOException ignored) { }
+        });
+        MenuItem unlink = new MenuItem(t("Desvincular a pasta"));
+        unlink.setOnAction(e -> {
+            Path p = selected();
+            for (LinkedFolders.Folder f : linked.folders()) if (f.dir().equals(p)) {
+                try {
+                    linked.remove(f);
+                    status.accept(t("Pasta {0} desvinculada (os arquivos continuam lá)", f.name()));
+                } catch (IOException ex) {
+                    status.accept(t("Não consegui gravar {0}: {1}", linked.file().getFileName(), ex.getMessage()));
+                }
+            }
+            refresh();
+        });
+        ContextMenu m = new ContextMenu(add, music, over, new SeparatorMenuItem(), show, unlink);
+        m.setOnShowing(e -> {
+            Path p = selected();
+            boolean file = p != null && Files.isRegularFile(p);
+            add.setDisable(!file);
+            music.setDisable(!file);
+            over.setDisable(!file || EditorApp.isAudioOnly(p.toString()));
+            show.setDisable(p == null);
+            unlink.setVisible(isLinkedRoot(p));
+        });
+        return m;
+    }
+
+    private void chooseFolder() {
+        DirectoryChooser dc = new DirectoryChooser();
+        dc.setTitle(t("Vincular uma pasta"));
+        Path start = linked.folders().isEmpty() ? null : linked.folders().get(linked.folders().size() - 1).dir().getParent();
+        if (start != null && Files.isDirectory(start)) dc.setInitialDirectory(start.toFile());
+        File f = dc.showDialog(box.getScene() == null ? null : box.getScene().getWindow());
+        if (f == null) return;
+        link(f.toPath());
+    }
+
+    /** Vincula a pasta e mostra (também usado pelo autoteste). */
+    boolean link(Path dir) {
+        try {
+            boolean added = linked.add(dir);
+            status.accept(added ? t("Pasta {0} vinculada: aparece em todos os projetos", dir.getFileName())
+                    : t("A pasta {0} já estava vinculada", dir.getFileName()));
+            refresh();
+            return added;
+        } catch (IOException ex) {
+            status.accept(t("Não consegui gravar {0}: {1}", linked.file().getFileName(), ex.getMessage()));
+            return false;
+        }
+    }
+
+    /** Pasta que carrega o que tem dentro só quando é aberta. */
+    private static final class DirItem extends TreeItem<Path> {
+        boolean loaded;
+        DirItem(Path dir) {
+            super(dir);
+            expandedProperty().addListener((o, a, b) -> { if (b) load(); });
+        }
+        @Override public boolean isLeaf() { return false; }
+        @Override public ObservableList<TreeItem<Path>> getChildren() {
+            if (!loaded) load();
+            return super.getChildren();
+        }
+        private void load() {
+            if (loaded) return;
+            loaded = true;
+            ObservableList<TreeItem<Path>> list = FXCollections.observableArrayList();
+            for (Path p : LinkedFolders.children(getValue()))
+                list.add(Files.isDirectory(p) ? new DirItem(p) : new TreeItem<>(p));
+            super.getChildren().setAll(list);
+        }
+    }
+
+    private final class Cell extends TreeCell<Path> {
+        @Override protected void updateItem(Path p, boolean empty) {
+            super.updateItem(p, empty);
+            if (empty || p == null) { setText(null); setGraphic(null); setTooltip(null); return; }
+            boolean dir = getTreeItem() instanceof DirItem;
+            String name = p.getFileName() == null ? p.toString() : p.getFileName().toString();
+            if (isLinkedRoot(p)) {
+                for (LinkedFolders.Folder f : linked.folders()) if (f.dir().equals(p)) name = f.name();
+                if (!Files.isDirectory(p)) name += " · " + t("não encontrada");
+            }
+            setText(name);
+            setGraphic(Icons.icon(dir ? Icons.OPEN : EditorApp.isAudioOnly(p.toString()) ? Icons.MUSIC : Icons.MOVIE));
+            setTooltip(new Tooltip(dir ? p.toString() : p + "\n" + t("Clique duplo: pôr no projeto (sem copiar)")));
+        }
+    }
+}

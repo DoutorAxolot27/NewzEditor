@@ -89,6 +89,17 @@ public final class PreviewPlayer {
     public boolean isPlaying() { return playing; }
     public long positionMs() { return positionMs; }
     public String lastError() { return lastError; }
+    private com.emgn.newzeditor.io.PreviewCopies copies;
+    void setCopies(com.emgn.newzeditor.io.PreviewCopies c) { copies = c; }
+
+    /** Arquivo que a prévia abre para a mídia: a cópia da prévia, se o original precisa de uma (null enquanto ela não fica pronta). */
+    private Path fileOf(Project.Media m) {
+        Path f = MediaPaths.resolve(dir, m.path);
+        if (copies == null || MediaPaths.isImage(m.path)) return f;
+        Path p = copies.playable(f);
+        if (p.equals(f) && com.emgn.newzeditor.io.PreviewCopies.needsCopy(f)) { copies.request(f); return null; }
+        return p;
+    }
     public int recoveries() { return recoveries; }
     /** Leituras de tempo ignoradas logo depois de uma troca no corte. */
     public int ignoredReadings() { return ignoredReadings; }
@@ -112,8 +123,8 @@ public final class PreviewPlayer {
         // descarta players cujo arquivo mudou ou cuja mídia saiu do projeto
         players.keySet().removeIf(id -> {
             Project.Media m = project.media(id);
-            Path f = m == null ? null : MediaPaths.resolve(dir, m.path);
-            if (m == null || !f.equals(playerFiles.get(id))) {
+            Path f = m == null ? null : fileOf(m);
+            if (m == null || f == null || !f.equals(playerFiles.get(id))) {
                 for (MediaPlayer mp : players.get(id)) if (mp != null) mp.dispose();
                 playerFiles.remove(id);
                 return true;
@@ -382,16 +393,26 @@ public final class PreviewPlayer {
         if (pair != null && pair[slot] != null) return pair[slot];
         Project.Media m = project.media(mediaId);
         if (m == null || MediaPaths.portabilityIssue(m.path) != null) return null;
-        Path f = MediaPaths.resolve(dir, m.path);
-        if (!Files.isRegularFile(f)) return null;
+        Path orig = MediaPaths.resolve(dir, m.path);
+        if (!Files.isRegularFile(orig)) return null;
+        Path f = fileOf(m);
+        if (f == null) return null; // cópia da prévia ainda sendo feita
         try {
             MediaPlayer mp = new MediaPlayer(new Media(f.toUri().toString()));
             mp.setOnError(() -> Platform.runLater(() -> recover(mediaId, mp)));
+            if (copies != null && f.equals(orig) && !com.emgn.newzeditor.io.PreviewCopies.isAudio(orig)) {
+                whenReady(mp, () -> {
+                    boolean hasVideo = mp.getMedia().getTracks().stream().anyMatch(x -> x instanceof javafx.scene.media.VideoTrack)
+                            && mp.getMedia().getWidth() > 0;
+                    if (!hasVideo) copies.request(orig); // abriu sem imagem: codec que o JavaFX não decodifica
+                });
+            }
             if (pair == null) { pair = new MediaPlayer[2]; players.put(mediaId, pair); }
             pair[slot] = mp;
             playerFiles.put(mediaId, f);
             return mp;
         } catch (RuntimeException e) {
+            if (copies != null && f.equals(orig)) { copies.request(orig); return null; }
             lastError = "não consegui abrir " + m.path + ": " + e.getMessage();
             return null;
         }
@@ -405,6 +426,18 @@ public final class PreviewPlayer {
         MediaPlayer[] pair = players.get(mediaId);
         if (pair == null || (pair[0] != failed && pair[1] != failed)) return; // já trocado
         String err = String.valueOf(failed.getError());
+        Project.Media fm = project.media(mediaId);
+        Path orig = fm == null ? null : MediaPaths.resolve(dir, fm.path);
+        boolean unsupported = failed.getError() != null && failed.getError().getType() == javafx.scene.media.MediaException.Type.MEDIA_UNSUPPORTED;
+        if (copies != null && orig != null && orig.equals(playerFiles.get(mediaId)) && (unsupported || recoveries >= 3)) {
+            if (pair[0] == failed) pair[0] = null; else pair[1] = null;
+            failed.dispose();
+            if (current == failed) current = null;
+            if (preparedPlayer == failed) { preparedPlayer = null; preparedClip = -1; }
+            if (playing) pause();
+            copies.request(orig); // o JavaFX não abre: a prévia passa a usar uma cópia
+            return;
+        }
         if (pair[0] == failed) pair[0] = null; else pair[1] = null;
         failed.dispose();
         if (current == failed) current = null;

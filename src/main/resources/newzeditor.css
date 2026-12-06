@@ -78,6 +78,8 @@
 .button:pressed { -fx-background-color: -borda; }
 .button:disabled { -fx-opacity: 0.4; }
 .button .icone, .menu-button .icone { -fx-fill: -texto; }
+/* número dentro do ícone de voltar/avançar 5 s */
+.icone-numero { -fx-font-size: 7.5px; -fx-font-weight: bold; -fx-text-fill: -texto; -fx-padding: 0; }
 .menu-button > .arrow-button { -fx-padding: 0; }
 .menu-button > .arrow-button > .arrow { -fx-padding: 0; -fx-shape: null; }
 
@@ -109,6 +111,19 @@
     -fx-border-color: transparent transparent -borda transparent;
     -fx-alignment: center-left;
 }
+/* botões da janela (a barra de cima faz o papel da barra do Windows) */
+.janela-botoes { -fx-alignment: top-right; }
+.button.janela-botao {
+    -fx-background-color: transparent;
+    -fx-background-radius: 0;
+    -fx-border-color: transparent;
+    -fx-pref-width: 46; -fx-min-width: 46; -fx-pref-height: 34; -fx-min-height: 34;
+    -fx-padding: 0;
+}
+.button.janela-botao:hover { -fx-background-color: -superficie-2; }
+.button.janela-fechar:hover { -fx-background-color: #c42b1c; }
+.janela-icone { -fx-fill: transparent; -fx-stroke: -texto; -fx-stroke-width: 1; }
+.button.janela-fechar:hover .janela-icone { -fx-stroke: #ffffff; }
 .marca { -fx-font-size: 15px; -fx-font-weight: bold; }
 .marca-ponto { -fx-fill: -destaque; }
 .arquivo { -fx-text-fill: -texto-2; }
@@ -272,6 +287,25 @@
 .button.trilho-botao:ativo { -fx-background-color: -superficie; }
 .button.trilho-botao:ativo .icone { -fx-fill: -destaque; }
 .button.trilho-botao:ativo .trilho-texto { -fx-text-fill: -texto; }
+.button.trilho-botao:disabled { -fx-opacity: 0.35; }
+/* linha entre os painéis do projeto e os ajustes do trecho escolhido */
+.trilho-separador { -fx-background-color: -borda; -fx-min-height: 1; -fx-max-height: 1; -fx-pref-height: 1; }
+/* etiqueta com o nome do trecho no topo dos painéis do trecho */
+.chip-trecho {
+    -fx-background-color: -superficie-2; -fx-background-radius: 4;
+    -fx-padding: 1 7 1 7; -fx-text-fill: -texto; -fx-font-size: 11px;
+}
+.valor { -fx-text-fill: -texto; -fx-font-family: "Consolas", monospace; }
+/* Claude, JSON e Mudanças: botões lado a lado no topo do painel do Claude */
+.grupo-abas { -fx-background-color: -superficie-2; -fx-background-radius: 6; -fx-padding: 3; }
+.button.aba-grupo {
+    -fx-background-color: transparent; -fx-background-radius: 4;
+    -fx-text-fill: -texto-2; -fx-padding: 4 12 4 12; -fx-font-size: 12px;
+}
+.button.aba-grupo .icone { -fx-fill: -texto-2; }
+.button.aba-grupo:hover { -fx-text-fill: -texto; }
+.button.aba-grupo:ativo { -fx-background-color: -superficie; -fx-text-fill: -texto; }
+.button.aba-grupo:ativo .icone { -fx-fill: -destaque; }
 
 .tab-pane.sem-abas > .tab-header-area { -fx-padding: 0; -fx-pref-height: 0; -fx-max-height: 0; -fx-min-height: 0; -fx-opacity: 0; }
 
