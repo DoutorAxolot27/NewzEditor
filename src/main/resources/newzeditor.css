@@ -140,6 +140,18 @@
     -fx-background-radius: 4;
     -fx-text-alignment: center;
 }
+.claude-ao-vivo {
+    -fx-background-color: rgba(12, 12, 16, 0.82);
+    -fx-border-color: -destaque;
+    -fx-border-width: 0 0 0 3;
+    -fx-text-fill: #ffffff;
+    -fx-font-size: 13px;
+    -fx-padding: 6 12 6 10;
+    -fx-background-radius: 6;
+    -fx-border-radius: 6;
+    -fx-graphic-text-gap: 8;
+}
+.claude-ao-vivo .icone { -fx-fill: -destaque; }
 .codigo { -fx-font-family: "Consolas", "DejaVu Sans Mono", monospace; -fx-font-size: 13px; }
 .lateral { -fx-background-color: -superficie; }
 .rodape {

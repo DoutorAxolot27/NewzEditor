@@ -1,5 +1,16 @@
 # Resultados dos testes
 
+## 08/12/2026 (19): ver o Claude editando ao vivo
+
+- Quando o projeto muda por fora (o Claude salvou), o editor recarrega como antes e agora também:
+  - **pisca na timeline** (5 s, na cor de destaque) só os trechos e legendas novos ou alterados; trecho que só andou porque outro mudou antes dele não pisca;
+  - **leva a agulha** até a primeira mudança e rola a timeline até ela (se não estiver tocando; tocando, a agulha fica onde estava);
+  - mostra por cima da prévia, no canto de cima, **"Claude mudou: ..."** com a primeira mudança da lista.
+- Enquanto o Claude avisa que está editando (`.newz-claude.json` com "editando"), a mesma faixa da prévia mostra **"Claude está editando: <mensagem>"**; some quando ele avisa "pronto".
+- Dá para desligar em Configurações, grupo **Claude**: "Ver o Claude editando ao vivo".
+- Autoteste completo: PASSOU, 293 checagens. Novas: só o trecho mudado (c2) pisca, a agulha foi até ele (0:03.800), a prévia mostra "Claude mudou: Trecho c2: saída 12000 → 11000 (+1)", a prévia mostra o que o Claude está fazendo e a faixa some quando ele termina. Print: `prova-integracao.png`.
+- Não testado: com o outro Claude editando um projeto de verdade, várias mudanças seguidas.
+
 ## 08/12/2026 (18): velocidade do trecho (formato v6)
 
 - **Formato v6:** `"speed"` no trecho de vídeo ou som, de 0.25 a 4 (sem o campo = 1). `sourceInMs`/`sourceOutMs` continuam do original; na timeline o trecho dura `(sourceOutMs - sourceInMs) / speed`. Imagem com `speed` é erro. Esquema `newzeditor-projeto.v6.schema.json`, `docs/FORMATO.md`, `PROMPT-PARA-IA.md` e `CLAUDE.md` atualizados.

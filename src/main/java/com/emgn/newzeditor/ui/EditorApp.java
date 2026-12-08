@@ -269,8 +269,9 @@ public final class EditorApp extends Application {
         claude.setOnActive(on -> {
             if (rightRail.size() > 4) rightRail.get(4).pseudoClassStateChanged(javafx.css.PseudoClass.getPseudoClass("claude"), on);
             if (on) showDetails(4);
+            updateLiveBanner();
         });
-        javafx.animation.Timeline claudePoll = new javafx.animation.Timeline(new javafx.animation.KeyFrame(javafx.util.Duration.seconds(1), e -> claude.poll()));
+        javafx.animation.Timeline claudePoll = new javafx.animation.Timeline(new javafx.animation.KeyFrame(javafx.util.Duration.seconds(1), e -> { claude.poll(); updateLiveBanner(); }));
         claudePoll.setCycleCount(javafx.animation.Animation.INDEFINITE);
         claudePoll.play();
         home = new HomeView(this);
@@ -1079,10 +1080,41 @@ public final class EditorApp extends Application {
 
     private static final javafx.css.PseudoClass ATIVO = javafx.css.PseudoClass.getPseudoClass("ativo");
 
+    /** Faixa "Claude" por cima da prévia (ver a edição ao vivo). */
+    final Label liveBanner = new Label();
+    /** Até quando a faixa mostra "Claude mudou..." (nanos), em vez de "está editando". */
+    private long liveChangeUntil;
+    private String liveChangeText = "";
+
+    /** Atualiza a faixa: mudança recente (5 s), ou o que o Claude está fazendo agora, ou some. */
+    void updateLiveBanner() {
+        String text = null;
+        if (System.nanoTime() < liveChangeUntil) text = liveChangeText;
+        else if (claude.active() && !claude.message().isBlank()) text = t("Claude está editando: {0}", claude.message());
+        else if (claude.active()) text = t("Claude está editando este projeto");
+        liveBanner.setText(text == null ? "" : text);
+        liveBanner.setVisible(text != null && PREFS.getBoolean("aoVivo", true));
+    }
+
     private Node buildPreview() {
         emptyHint.getStyleClass().add("vazio");
         emptyHint.setVisible(false);
         StackPane video = new StackPane(mediaView, captionOverlay, emptyHint);
+        // "ao vivo": o que o Claude está fazendo (e o que acabou de mudar), no canto de cima da prévia
+        liveBanner.getStyleClass().add("claude-ao-vivo");
+        liveBanner.setGraphic(Icons.icon(Icons.SPARK));
+        liveBanner.setMouseTransparent(true);
+        liveBanner.setVisible(false);
+        liveBanner.setWrapText(true);
+        liveBanner.maxWidthProperty().bind(video.widthProperty().multiply(0.8));
+        // numa caixa que deixa a faixa do tamanho do texto (até 80 % da largura)
+        javafx.scene.layout.HBox liveBox = new javafx.scene.layout.HBox(liveBanner);
+        liveBox.setMouseTransparent(true);
+        liveBox.setPickOnBounds(false);
+        liveBox.setAlignment(Pos.TOP_LEFT);
+        liveBox.setPadding(new Insets(10));
+        liveBanner.setMinWidth(0);
+        video.getChildren().add(liveBox);
         textLayer = new TextLayer(video, mediaView);
         video.getChildren().add(1, textLayer.canvas); // textos animados: por cima dos vídeos, abaixo da legenda
         layers = new LayerPlayer(video, 1); // camadas extras entre o vídeo principal e a legenda
@@ -1413,6 +1445,7 @@ public final class EditorApp extends Application {
             }
         }
         long pos = player.positionMs();
+        ProjectDiff.Spots spots = ProjectDiff.spots(project, incoming);
         diskText = text;
         project = incoming;
         dirty = false;
@@ -1423,8 +1456,28 @@ public final class EditorApp extends Application {
         claude.projectChanged(incoming.createdBy == null || incoming.createdBy.isBlank() ? t("outro programa") : incoming.createdBy, diff);
         tabs.getSelectionModel().select(claude.active() ? 4 : 3);
         refreshAll(parse);
-        player.seek(pos);
+        showLiveChange(spots, diff, pos);
         setStatus(t("Recarregado: o arquivo foi alterado fora do editor às {0}", LocalTime.now().format(HOUR)));
+    }
+
+    /**
+     * Ver a edição ao vivo: pisca na timeline o que mudou, leva a agulha até a primeira mudança (se não estiver
+     * tocando) e mostra na prévia "Claude mudou: ..." por 5 s. Dá para desligar em Configurações ("aoVivo").
+     */
+    void showLiveChange(ProjectDiff.Spots spots, List<String> diff, long pos) {
+        boolean on = PREFS.getBoolean("aoVivo", true);
+        if (on) timelineView.flash(spots.ids());
+        if (on && spots.firstMs() >= 0 && !player.isPlaying()) {
+            player.seek(spots.firstMs());
+            spots.ids().stream().filter(id -> project.clip(id) != null).findFirst().ifPresent(timelineView::reveal);
+        } else player.seek(pos);
+        String what = diff.isEmpty() ? t("o arquivo do projeto") : diff.get(0) + (diff.size() > 1 ? " " + t("(+{0})", diff.size() - 1) : "");
+        liveChangeText = t("Claude mudou: {0}", what);
+        liveChangeUntil = System.nanoTime() + TimelineView.FLASH_NS;
+        updateLiveBanner();
+        javafx.animation.PauseTransition hide = new javafx.animation.PauseTransition(javafx.util.Duration.millis(TimelineView.FLASH_NS / 1_000_000 + 50));
+        hide.setOnFinished(e -> updateLiveBanner());
+        hide.play();
     }
 
     // ---------------------------------------------------------------- atualizar a tela

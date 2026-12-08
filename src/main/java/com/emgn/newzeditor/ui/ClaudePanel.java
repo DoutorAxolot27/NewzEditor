@@ -88,6 +88,8 @@ final class ClaudePanel {
 
     Node node() { return root; }
     boolean active() { return active; }
+    /** A última mensagem do Claude (o que ele disse que está fazendo). */
+    String message() { return message.getText(); }
     List<String> history() { return history; }
 
     /** Avisa quando o Claude começa (true) ou termina (false) de editar. */

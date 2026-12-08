@@ -77,4 +77,4 @@ Ao editar um projeto, grave ao lado dele `projetos/<nome>/.newz-claude.json` (UT
 - a cada passo importante, a mesma coisa com a mensagem nova;
 - ao terminar (depois do `validar` dar OK): `{"estado": "pronto", "mensagem": "<resumo do que mudou>"}`.
 
-O editor lê esse arquivo uma vez por segundo. Enquanto estiver "editando", o ícone **Claude** da direita acende e o painel abre com a mensagem. Se ficar 15 min sem novidade, aparece como "parou". O arquivo fica em `projetos/`, que não vai para o git.
+O editor lê esse arquivo uma vez por segundo. Enquanto estiver "editando", o ícone **Claude** da direita acende e o painel abre com a mensagem. A mensagem também aparece por cima da prévia ("Claude está editando: ..."), e a cada vez que você salva o projeto o editor pisca na timeline o que mudou e leva a agulha até lá: o usuário vê a edição ao vivo, então salve em passos (um pedido de cada vez) com mensagens claras. Se ficar 15 min sem novidade, aparece como "parou". O arquivo fica em `projetos/`, que não vai para o git.

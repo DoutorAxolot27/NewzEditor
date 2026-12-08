@@ -1507,6 +1507,7 @@ public final class TimelineView extends Pane {
             }
             g.setFill(theme.captionText());
             fitText(g, c.text.replace('\n', ' '), x0 + 5, top + 6, x1 - x0 - 8, 11);
+            drawFlash(g, c.id, x0, top + 2, Math.max(2, x1 - x0), hgt - 4, 12);
         }
         drawHeader(g, t("Legendas"), "T", top, hgt, false);
     }
@@ -1657,6 +1658,51 @@ public final class TimelineView extends Pane {
             g.strokeRoundRect(x0 + 2, top + 1, cw - 2, hgt - 2, rad * 2, rad * 2);
             g.setLineWidth(1);
         }
+        drawFlash(g, c.id, x0 + 2, top + 1, cw - 2, hgt - 2, rad * 2);
+    }
+
+    // ---------------------------------------------------------------- "ao vivo": pisca o que o Claude mudou
+
+    /** Quanto tempo o que mudou fica piscando. */
+    static final long FLASH_NS = 5_000_000_000L;
+    private final Set<String> flashIds = new java.util.HashSet<>();
+    private long flashStart;
+    private final javafx.animation.AnimationTimer flashTimer = new javafx.animation.AnimationTimer() {
+         public void handle(long now) {
+            if (now - flashStart > FLASH_NS) { flashIds.clear(); stop(); }
+            draw();
+        }
+    };
+
+    /** Faz piscar (5 s) os trechos e legendas com estes IDs. */
+    public void flash(java.util.Collection<String> ids) {
+        flashIds.clear();
+        flashIds.addAll(ids);
+        if (flashIds.isEmpty()) { flashTimer.stop(); draw(); return; }
+        flashStart = System.nanoTime();
+        flashTimer.start();
+    }
+
+    /** O que está piscando agora (para o autoteste). */
+    Set<String> flashing() { return java.util.Collections.unmodifiableSet(flashIds); }
+
+    /** Brilho do piscar: pulsa 1,2 vez por segundo e some no último 1,5 s. */
+    private double flashAlpha() {
+        double t = (System.nanoTime() - flashStart) / 1e9;
+        double fade = t > 3.5 ? Math.max(0, 1 - (t - 3.5) / 1.5) : 1;
+        return fade * (0.55 + 0.45 * Math.sin(t * Math.PI * 2.4));
+    }
+
+    private void drawFlash(GraphicsContext g, String id, double x, double y, double w, double h, double r) {
+        if (!flashIds.contains(id)) return;
+        double a = flashAlpha();
+        Color c = theme.accentColor();
+        g.setFill(Color.color(c.getRed(), c.getGreen(), c.getBlue(), 0.28 * a));
+        g.fillRoundRect(x, y, w, h, r, r);
+        g.setStroke(Color.color(c.getRed(), c.getGreen(), c.getBlue(), a));
+        g.setLineWidth(3.5);
+        g.strokeRoundRect(x, y, w, h, r, r);
+        g.setLineWidth(1);
     }
 
     private static final double CLIP_R = 8;

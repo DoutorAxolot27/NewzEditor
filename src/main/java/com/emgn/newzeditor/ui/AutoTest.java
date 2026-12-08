@@ -246,9 +246,15 @@ final class AutoTest {
             check(p.captions.get(0).text.equals("Ajuste do autoteste"), "a legenda ajustada continuou igual");
             boolean logged = app.changeLog.getItems().stream().anyMatch(s -> s.contains("Alterado fora do editor"));
             check(logged, "a aba Mudanças mostra o que mudou");
+            // ao vivo: o trecho mudado pisca, a agulha vai até ele e a prévia diz o que mudou
+            String c2 = p.clips.get(1).id;
+            check(app.timelineView.flashing().contains(c2) && app.timelineView.flashing().size() == 1,
+                    "ao vivo: só o trecho mudado (" + c2 + ") pisca na timeline " + app.timelineView.flashing());
+            check(app.player.positionMs() == new Timeline(p).clipStartMs(c2), "ao vivo: a agulha foi até o trecho mudado (" + Main.fmt(app.player.positionMs()) + ")");
+            check(app.liveBanner.isVisible() && app.liveBanner.getText().contains("Claude"), "ao vivo: a prévia mostra \"" + app.liveBanner.getText() + "\"");
             app.changeLog.getItems().stream().limit(6).forEach(s -> line("   | " + s.strip()));
             shot("prova-integracao.png");
-            after(500, this::phaseClaude);
+            after(3200, this::phaseClaude);
         });
     }
 
@@ -267,6 +273,7 @@ final class AutoTest {
             check(app.claude.active() && app.tabs.getSelectionModel().getSelectedIndex() == 4,
                     "aviso \"editando\": o painel Claude acende e abre sozinho");
             check(app.claude.history().stream().anyMatch(h -> h.contains("Cortando o começo do c1")), "a mensagem entra no histórico");
+            check(app.liveBanner.isVisible() && app.liveBanner.getText().contains("Cortando o começo do c1"), "ao vivo: a prévia mostra o que o Claude está fazendo");
             after(400, () -> {
                 shot("prova-claude.png");
                 try {
@@ -277,6 +284,7 @@ final class AutoTest {
                 }
                 after(1600, () -> {
                     check(!app.claude.active() && app.claude.history().get(0).contains("terminou"), "aviso \"pronto\": o painel mostra que o Claude terminou");
+                    check(!app.liveBanner.isVisible(), "terminou: a faixa da prévia some");
                     try { Files.deleteIfExists(status); } catch (IOException ignored) { }
                     app.tabs.getSelectionModel().select(0);
                     after(300, this::phaseK);

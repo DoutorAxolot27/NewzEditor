@@ -690,5 +690,10 @@
   "lento": "slow",
   "rápido": "fast",
   "velocidade": "speed",
-  "velocidade do trecho {0}: {1}": "speed of clip {0}: {1}"
+  "velocidade do trecho {0}: {1}": "speed of clip {0}: {1}",
+  "(+{0})": "(+{0})",
+  "Claude mudou: {0}": "Claude changed: {0}",
+  "Quando o Claude muda o projeto: o que mudou pisca na timeline, a agulha vai até lá e a prévia mostra o que ele está fazendo.": "When Claude changes the project: what changed blinks on the timeline, the playhead goes there and the preview shows what it is doing.",
+  "Ver o Claude editando ao vivo": "Watch Claude edit live",
+  "o arquivo do projeto": "the project file"
 }

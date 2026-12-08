@@ -119,4 +119,52 @@ public final class ProjectDiff {
         String fa = a instanceof String ? "\"" + a + "\"" : String.valueOf(a);
         out.add(who + ": " + name + " " + fb + " → " + fa);
     }
+
+    /** Onde mudou: IDs de trechos e legendas novos ou alterados (no projeto novo) e o primeiro instante da timeline. */
+    public record Spots(java.util.Set<String> ids, long firstMs) {
+        public boolean isEmpty() { return ids.isEmpty() && firstMs < 0; }
+    }
+
+    /**
+     * Para ver a edição "ao vivo": o que piscar na timeline e para onde levar a agulha. Trecho que só andou porque
+     * outro mudou antes dele (faixa principal) não conta; trecho apagado conta só para o instante.
+     */
+    public static Spots spots(Project before, Project after) {
+        com.google.gson.Gson gson = new com.google.gson.Gson();
+        java.util.Set<String> ids = new java.util.LinkedHashSet<>();
+        Timeline ta = new Timeline(after), tb = new Timeline(before);
+        long first = -1;
+        for (Project.Clip c : after.allClips()) {
+            Project.Clip o = before.clip(c.id);
+            Project.Track tA = after.trackOf(c), tB = o == null ? null : before.trackOf(o);
+            boolean changed = o == null || !gson.toJson(c).equals(gson.toJson(o))
+                    || tB == null || !tA.id.equals(tB.id) || (tA.main && after.clips.indexOf(c) != before.clips.indexOf(o)
+                    && !sameNeighbours(before, after, c.id));
+            if (!changed) continue;
+            ids.add(c.id);
+            long s = ta.clipStartMs(c.id);
+            if (s >= 0 && (first < 0 || s < first)) first = s;
+        }
+        for (Project.Clip o : before.allClips()) {
+            if (after.clip(o.id) != null) continue;
+            long s = tb.clipStartMs(o.id);
+            if (s >= 0 && (first < 0 || s < first)) first = s;
+        }
+        for (Project.Caption c : after.captions) {
+            Project.Caption o = before.captions.stream().filter(x -> x.id.equals(c.id)).findFirst().orElse(null);
+            if (o != null && gson.toJson(o).equals(gson.toJson(c))) continue;
+            ids.add(c.id);
+            long s = ta.captionStartMs(c);
+            if (s >= 0 && (first < 0 || s < first)) first = s;
+        }
+        return new Spots(ids, first);
+    }
+
+    /** Na principal, o trecho continua entre os mesmos vizinhos (só mudou de índice porque outro saiu ou entrou). */
+    private static boolean sameNeighbours(Project before, Project after, String id) {
+        int a = after.clipIndex(id), b = before.clipIndex(id);
+        String pa = a > 0 ? after.clips.get(a - 1).id : null, pb = b > 0 ? before.clips.get(b - 1).id : null;
+        String na = a + 1 < after.clips.size() ? after.clips.get(a + 1).id : null, nb = b + 1 < before.clips.size() ? before.clips.get(b + 1).id : null;
+        return Objects.equals(pa, pb) || Objects.equals(na, nb);
+    }
 }

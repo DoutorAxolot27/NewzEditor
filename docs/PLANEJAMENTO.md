@@ -170,6 +170,7 @@ Salvar itens escolhidos (imagem, texto animado, vídeo, música) como **modelo**
 | **M5** ✅ | Modelos (pronto em 06/12/2026) | "Salvar como modelo": pasta global `modelos/<nome>/` (mídias copiadas + `modelo.newz.json`), seção MODELOS na biblioteca, clique duplo põe o bloco no cursor (ou arrastar para a timeline); o Claude também lê e usa (`docs/FORMATO.md`, "Modelos") | — |
 | **M6** ✅ | Marcadores (pronto em 08/12/2026) | Bandeirinhas numeradas na régua com um pedido para o Claude (tecla B, painel Marcadores); o Claude lê os pendentes, faz, marca `done` e responde em `reply` | v5 |
 | **M7** ✅ | Velocidade do trecho (pronto em 08/12/2026) | `speed` de 0,25× a 4× em vídeo e som: painel Velocidade, prévia com `setRate`, MP4 com `setpts`/`atempo`, legendas e áudio separado acompanham | v6 |
+| **M8** ✅ | Ver o Claude editando ao vivo (pronto em 08/12/2026) | Ao recarregar, o que mudou pisca na timeline, a agulha vai até lá e a prévia mostra "Claude mudou" / "Claude está editando"; desliga em Configurações | — |
 
 Ordem: M1 → M2 → M3 → M4 → M5. Os blocos só valem nas faixas extras (a faixa principal continua magnética).
 

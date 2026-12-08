@@ -690,5 +690,10 @@
   "lento": "lento",
   "rápido": "rápido",
   "velocidade": "velocidad",
-  "velocidade do trecho {0}: {1}": "velocidad del fragmento {0}: {1}"
+  "velocidade do trecho {0}: {1}": "velocidad del fragmento {0}: {1}",
+  "(+{0})": "(+{0})",
+  "Claude mudou: {0}": "Claude cambió: {0}",
+  "Quando o Claude muda o projeto: o que mudou pisca na timeline, a agulha vai até lá e a prévia mostra o que ele está fazendo.": "Cuando Claude cambia el proyecto: lo que cambió parpadea en la línea de tiempo, el cabezal va hasta allí y la vista previa muestra lo que está haciendo.",
+  "Ver o Claude editando ao vivo": "Ver a Claude editando en vivo",
+  "o arquivo do projeto": "el archivo del proyecto"
 }

@@ -112,6 +112,15 @@ final class SettingsPanel {
         root.getChildren().add(group(t("Ao importar"),
                 row(t("Vídeo com vários áudios"), audios), row(t("Arquivo de outra pasta"), importing), importHint, app.audioFollowsBox()));
 
+        // ---- ver o Claude editando ao vivo
+        javafx.scene.control.CheckBox live = new javafx.scene.control.CheckBox(t("Ver o Claude editando ao vivo"));
+        live.setSelected(EditorApp.PREFS.getBoolean("aoVivo", true));
+        live.setOnAction(e -> { EditorApp.PREFS.putBoolean("aoVivo", live.isSelected()); app.updateLiveBanner(); });
+        Label liveHint = new Label(t("Quando o Claude muda o projeto: o que mudou pisca na timeline, a agulha vai até lá e a prévia mostra o que ele está fazendo."));
+        liveHint.setWrapText(true);
+        liveHint.getStyleClass().add("dica");
+        root.getChildren().add(group(t("Claude"), live, liveHint));
+
         // ---- atalhos e pastas
         Button keys = new Button(t("Ver e trocar atalhos do teclado"));
         keys.setOnAction(e -> app.toggleHelp());
