@@ -1626,6 +1626,7 @@ public final class TimelineView extends Pane {
             g.setFill(theme.clipSubtext());
             fitText(g, t("orig. {0} → {1}", Main.fmt(c.sourceInMs), Main.fmt(c.sourceOutMs)), x0 + 6, top + hgt - 15, cw - 10, 11);
         }
+        drawFades(g, c, x0 + 1, x0 + 1 + cw, top, hgt);
         roundCorners(g, x0 + 1, top, cw, hgt, rad);
 
         if (c.groupId != null) {
@@ -1659,6 +1660,28 @@ public final class TimelineView extends Pane {
             g.setLineWidth(1);
         }
         drawFlash(g, c.id, x0 + 2, top + 1, cw - 2, hgt - 2, rad * 2);
+    }
+
+    /**
+     * Fade do som (v7): escurece o canto acima da rampa e desenha a rampa (sobe no começo, desce no fim),
+     * como nos editores de vídeo, para ver de longe onde o som entra e sai devagar.
+     */
+    private void drawFades(GraphicsContext g, Project.Clip c, double x0, double x1, double top, double hgt) {
+        if (c.fadeIn() <= 0 && c.fadeOut() <= 0) return;
+        double bottom = top + hgt, w = x1 - x0;
+        double fi = Math.min(w, c.fadeIn() * pxPerMs), fo = Math.min(w, c.fadeOut() * pxPerMs);
+        g.setFill(Color.color(0, 0, 0, 0.38));
+        g.setStroke(Color.color(1, 1, 1, 0.9));
+        g.setLineWidth(1.5);
+        if (fi >= 1) {
+            g.fillPolygon(new double[] {x0, x0 + fi, x0}, new double[] {top, top, bottom}, 3);
+            g.strokeLine(x0, bottom, x0 + fi, top);
+        }
+        if (fo >= 1) {
+            g.fillPolygon(new double[] {x1 - fo, x1, x1}, new double[] {top, top, bottom}, 3);
+            g.strokeLine(x1 - fo, top, x1, bottom);
+        }
+        g.setLineWidth(1);
     }
 
     // ---------------------------------------------------------------- "ao vivo": pisca o que o Claude mudou

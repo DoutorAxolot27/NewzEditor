@@ -700,5 +700,11 @@
   "Teste rápido": "Prueba rápida",
   "720p e 30 fps: só para conferir, sai bem mais rápido": "720p y 30 fps: solo para revisar, sale mucho más rápido",
   "Usar a placa de vídeo (NVIDIA) quando der": "Usar la tarjeta de video (NVIDIA) cuando se pueda",
-  "Bem mais rápido. Sem placa NVIDIA, exporta do jeito normal.": "Mucho más rápido. Sin tarjeta NVIDIA, exporta de la forma normal."
+  "Bem mais rápido. Sem placa NVIDIA, exporta do jeito normal.": "Mucho más rápido. Sin tarjeta NVIDIA, exporta de la forma normal.",
+  "fade de entrada": "fundido de entrada",
+  "fade de saída": "fundido de salida",
+  "Fade do som": "Fundido del sonido",
+  "O som sobe do zero no começo do trecho e desce até o zero no fim.": "El sonido sube desde cero al comienzo del clip y baja hasta cero al final.",
+  "fade do som do trecho {0}: entrada {1} s, saída {2} s": "fundido del sonido del clip {0}: entrada {1} s, salida {2} s",
+  "Fade do {0}: entrada {1} s, saída {2} s": "Fundido de {0}: entrada {1} s, salida {2} s"
 }

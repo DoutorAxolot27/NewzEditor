@@ -128,6 +128,9 @@ public final class PreviewPlayer {
         if (o != null && o != current) { o.pause(); view.setMediaPlayer(o); }
     }
 
+    /** Só para o autoteste: o volume do player que está tocando agora. */
+    double volumeForTest() { return current == null ? -1 : current.getVolume(); }
+
     /** Só para o autoteste: o vídeo da prévia. */
     MediaView viewForTest() { return view; }
 
@@ -313,11 +316,12 @@ public final class PreviewPlayer {
         if (!playing || clipIndex < 0 || clipIndex >= project.clips.size() || current == null) return;
         Project.Clip clip = project.clips.get(clipIndex);
         MediaPlayer mp = current;
-        double vol = volumeFor.applyAsDouble(clip);
-        if (Math.abs(mp.getVolume() - vol) > 0.001) mp.setVolume(vol);
         double rate = clip.speed(); // velocidade do trecho (v6)
         if (Math.abs(mp.getRate() - rate) > 0.001) mp.setRate(rate);
         long cur = Math.round(mp.getCurrentTime().toMillis());
+        // volume do trecho × fade do som (v7) no ponto em que o player está
+        double vol = volumeFor.applyAsDouble(clip) * clip.fadeGain(clip.toTimeline(Math.max(0, cur - clip.sourceInMs)));
+        if (Math.abs(mp.getVolume() - vol) > 0.001) mp.setVolume(vol);
         int readClip = clipIndex; // trecho em que esta leitura foi feita
 
         if (seekTargetSourceMs >= 0) {

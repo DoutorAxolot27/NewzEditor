@@ -1727,6 +1727,20 @@ public final class EditorApp extends Application {
         layers.update(player.positionMs(), player.isPlaying());
     }
 
+    /** Fade do som do trecho (v7), em ms da timeline; os dois somados cabem no trecho. 0 = sem fade. */
+    void setClipFades(String clipId, long inMs, long outMs) {
+        Project.Clip c = project == null ? null : project.clip(clipId);
+        if (c == null || c.isText()) return;
+        long d = c.durationMs();
+        long fi = Math.max(0, Math.min(inMs, d)), fo = Math.max(0, Math.min(outMs, d - fi));
+        Long nIn = fi > 0 ? fi : null, nOut = fo > 0 ? fo : null;
+        if (Objects.equals(nIn, c.fadeInMs) && Objects.equals(nOut, c.fadeOutMs)) { audioPanel.show(c); return; }
+        if (locked(c)) { fillClipForm(); return; }
+        String in = String.format(java.util.Locale.getDefault(), "%.1f", fi / 1000.0), out = String.format(java.util.Locale.getDefault(), "%.1f", fo / 1000.0);
+        edit(t("fade do som do trecho {0}: entrada {1} s, saída {2} s", c.id, in, out), () -> { c.fadeInMs = nIn; c.fadeOutMs = nOut; });
+        setStatus(t("Fade do {0}: entrada {1} s, saída {2} s", c.id, in, out) + undoHint());
+    }
+
     void setClipVolume(String clipId, long pct) {
         Project.Clip c = project == null ? null : project.clip(clipId);
         if (c == null) return;
@@ -1778,6 +1792,7 @@ public final class EditorApp extends Application {
             Project.Clip c = project.clip(clipId);
             double factor = c.speed() / v; // quanto o trecho cresce na timeline
             c.speed = nv;
+            c.fitFades(); // o fade do som é contado na timeline: continua cabendo
             for (Project.Caption cap : project.captions) {
                 if (!cap.clipId.equals(c.id)) continue;
                 cap.startMs = Math.round(cap.startMs * factor);

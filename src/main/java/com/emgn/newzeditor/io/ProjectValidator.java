@@ -127,6 +127,15 @@ public final class ProjectValidator {
                     else if (m != null && MediaPaths.isImage(m.path))
                         out.add(Problem.error(Kind.STRUCTURE, w, "imagem não tem velocidade: tire \"speed\""));
                 }
+                if (c.fadeInMs != null || c.fadeOutMs != null) {
+                    if ((c.fadeInMs != null && c.fadeInMs < 0) || (c.fadeOutMs != null && c.fadeOutMs < 0))
+                        out.add(Problem.error(Kind.RANGE, w, "fadeInMs e fadeOutMs não podem ser negativos"));
+                    else if (m != null && MediaPaths.isImage(m.path))
+                        out.add(Problem.error(Kind.STRUCTURE, w, "imagem não tem som: tire \"fadeInMs\" e \"fadeOutMs\""));
+                    else if (c.fadeIn() + c.fadeOut() > c.durationMs())
+                        out.add(Problem.error(Kind.RANGE, w, "fadeInMs + fadeOutMs (" + (c.fadeIn() + c.fadeOut())
+                                + ") passa da duração do trecho na timeline (" + c.durationMs() + ")"));
+                }
                 if (t.main && c.timelineStartMs != null)
                     out.add(Problem.error(Kind.STRUCTURE, w, "na faixa principal a posição é calculada: tire \"timelineStartMs\""));
                 if (!t.main && c.timelineStartMs == null)

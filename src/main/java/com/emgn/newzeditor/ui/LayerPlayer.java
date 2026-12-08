@@ -211,7 +211,7 @@ final class LayerPlayer {
         ClipPlayer cp = prepare(c);
         if (cp == null || cp.mp == null) return;
         MediaPlayer mp = cp.mp;
-        double vol = volumeOf(t, c);
+        double vol = volumeOf(t, c) * c.fadeGain(inClip); // com o fade do som (v7)
         if (Math.abs(mp.getVolume() - vol) > 0.001) mp.setVolume(vol);
         long expected = c.sourceInMs + c.toSource(inClip); // com a velocidade do trecho (v6)
         double rate = c.speed();

@@ -700,5 +700,11 @@
   "Teste rápido": "Quick test",
   "720p e 30 fps: só para conferir, sai bem mais rápido": "720p at 30 fps: just to check, much faster",
   "Usar a placa de vídeo (NVIDIA) quando der": "Use the graphics card (NVIDIA) when possible",
-  "Bem mais rápido. Sem placa NVIDIA, exporta do jeito normal.": "Much faster. Without an NVIDIA card, exports the normal way."
+  "Bem mais rápido. Sem placa NVIDIA, exporta do jeito normal.": "Much faster. Without an NVIDIA card, exports the normal way.",
+  "fade de entrada": "fade in",
+  "fade de saída": "fade out",
+  "Fade do som": "Audio fade",
+  "O som sobe do zero no começo do trecho e desce até o zero no fim.": "The sound rises from silence at the start of the clip and goes down to silence at the end.",
+  "fade do som do trecho {0}: entrada {1} s, saída {2} s": "audio fade of clip {0}: in {1} s, out {2} s",
+  "Fade do {0}: entrada {1} s, saída {2} s": "Fade of {0}: in {1} s, out {2} s"
 }

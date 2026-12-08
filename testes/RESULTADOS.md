@@ -1,5 +1,16 @@
 # Resultados dos testes
 
+## 08/12/2026 (23): fade do som (formato v7)
+
+- Pedido: fade de áudio nos trechos.
+- Formato **v7**: `fadeInMs` (sobe do zero no começo) e `fadeOutMs` (desce até o zero no fim), em ms da timeline, em trechos de vídeo e som; somados no máximo a duração do trecho. Esquema `newzeditor-projeto.v7.schema.json`, `docs/FORMATO.md`, `PROMPT-PARA-IA.md`, `ProjectFile` e `ProjectValidator` atualizados; projeto v1–v6 continua abrindo e vira v7 ao salvar.
+- Painel **Áudio**: grupo "Fade do som" com as réguas Entrada e Saída (até 10 s), com desfazer. Timeline: rampa desenhada no começo e no fim do trecho.
+- Prévia: volume × rampa (principal e faixas extras). MP4: `afade` no trecho (o fade de 10 ms do corte fica de fora quando o do trecho é maior).
+- Cortar, aparar e mudar a velocidade ajustam o fade (o pedaço da direita fica com o fade de saída); o áudio separado acompanha. De quebra: o 2º pedaço do corte agora mantém as cores.
+- Testes: `FormatV7Test` novo (ler/gravar, validador, rampa, corte, MP4 de verdade com o som subindo e descendo). `gradlew test`: PASSOU.
+- Autoteste completo: PASSOU, com a parte nova **FADE DO SOM** (1,5 s pela régua; prévia a 0,22 no começo e 1,00 depois; Ctrl+Z tira).
+- Não feito: fade de imagem (escurecer o vídeo), só o som.
+
 ## 08/12/2026 (22): exportação rápida com a placa de vídeo, em blocos e sem travar
 
 - Revisada e testada a mudança do outro chat no `Exporter` (projeto de 22 min → 15:44 com 231 trechos):

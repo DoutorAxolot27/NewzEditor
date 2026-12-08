@@ -508,7 +508,45 @@ final class AutoTest {
                     line("   depois: " + now);
                     check(app.player.videoRevives() > rev0, "a prévia percebe a imagem parada com o vídeo andando e troca o player");
                     check(!now.contains("VIEW MOSTRA OUTRO"), "a prévia volta a mostrar o player que está tocando");
-                    after(300, this::phaseSpeed);
+                    after(300, this::phaseFade);
+                });
+            });
+        });
+    }
+
+    // ---------------- Fade do som (v7)
+
+    private void phaseFade() {
+        line("");
+        line("FADE DO SOM");
+        String start = ProjectFile.toJson(app.project);
+        String c1 = app.project.clips.get(0).id;
+        app.selectClip(c1);
+        app.showDetails(EditorApp.AUDIO_TAB);
+        after(300, () -> {
+            app.audioPanel.fadeIn.setValue(1.5); // régua "Entrada" do painel Áudio: 1,5 s
+            Project.Clip c = app.project.clip(c1);
+            check(c.fadeInMs != null && c.fadeInMs == 1500, "a régua Entrada do painel Áudio põe 1,5 s de fade no " + c1);
+            String json = ProjectFile.toJson(app.project);
+            check(json.contains("\"fadeInMs\": 1500") && json.contains("\"formatVersion\": " + Project.FORMAT_VERSION),
+                    "o JSON guarda o fade (v" + Project.FORMAT_VERSION + ")");
+            app.player.seek(new Timeline(app.project).clipStartMs(c1) + 150);
+            app.player.play();
+            after(250, () -> {
+                double low = app.player.volumeForTest();
+                after(1700, () -> {
+                    double full = app.player.volumeForTest();
+                    app.player.pause();
+                    line(String.format(java.util.Locale.ROOT, "   volume da prévia no começo do fade: %.2f; depois dele: %.2f", low, full));
+                    check(low >= 0 && low < 0.5 && full > 0.9, "a prévia toca baixo no começo do fade e cheio depois");
+                    app.player.seek(new Timeline(app.project).clipStartMs(c1) + 500);
+                    after(500, () -> {
+                        shot("prova-fade.png");
+                        app.timelineView.requestFocus();
+                        press(KeyCode.Z, "ctrl");
+                        check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z tira o fade");
+                        after(300, this::phaseSpeed);
+                    });
                 });
             });
         });

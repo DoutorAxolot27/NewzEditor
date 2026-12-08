@@ -46,6 +46,8 @@ public final class ProjectDiff {
             field(out, t("Trecho {0}", a.id), t("posição"), b.timelineStartMs, a.timelineStartMs);
             field(out, t("Trecho {0}", a.id), t("volume"), b.volume, a.volume);
             field(out, t("Trecho {0}", a.id), t("velocidade"), b.speed, a.speed);
+            field(out, t("Trecho {0}", a.id), t("fade de entrada"), b.fadeInMs, a.fadeInMs);
+            field(out, t("Trecho {0}", a.id), t("fade de saída"), b.fadeOutMs, a.fadeOutMs);
             field(out, t("Trecho {0}", a.id), t("nome"), b.label, a.label);
             field(out, t("Trecho {0}", a.id), t("bloco"), b.groupId, a.groupId);
             if (a.isText() || b.isText()) {

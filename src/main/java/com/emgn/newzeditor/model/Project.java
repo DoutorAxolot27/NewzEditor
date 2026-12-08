@@ -12,7 +12,7 @@ import java.util.List;
  */
 public final class Project {
     public static final String FORMAT = "newzeditor-project";
-    public static final int FORMAT_VERSION = 6;
+    public static final int FORMAT_VERSION = 7;
     public static final String TIME_UNIT = "ms";
 
     public String title;
@@ -197,6 +197,36 @@ public final class Project {
         public long toSource(long timelineMs) { return speed == null ? timelineMs : Math.round(timelineMs * speed()); }
 
         public boolean isText() { return text != null; }
+
+        /** Fade do som (v7), em ms da timeline: o som sobe do zero no começo / desce até o zero no fim. null = sem fade. */
+        public Long fadeInMs, fadeOutMs;
+
+        public long fadeIn() { return fadeInMs == null ? 0 : Math.max(0, fadeInMs); }
+        public long fadeOut() { return fadeOutMs == null ? 0 : Math.max(0, fadeOutMs); }
+
+        /**
+         * Quanto do volume vale neste ponto do trecho (0 a 1), pelos fades: sobe em linha reta no fade de entrada e
+         * desce no de saída (a mesma conta do afade do ffmpeg, para a prévia soar como o MP4).
+         */
+        public double fadeGain(long inClipMs) {
+            long d = durationMs(), fi = fadeIn(), fo = fadeOut();
+            double g = 1;
+            if (fi > 0 && inClipMs < fi) g = Math.min(g, Math.max(0, inClipMs) / (double) fi);
+            if (fo > 0 && inClipMs > d - fo) g = Math.min(g, Math.max(0, d - inClipMs) / (double) fo);
+            return Math.max(0, Math.min(1, g));
+        }
+
+        /** Depois de cortar ou mudar a velocidade: os fades cabem no trecho (somados, no máximo a duração). */
+        public void fitFades() {
+            long d = Math.max(0, durationMs()), fi = fadeIn(), fo = fadeOut();
+            if (fi + fo > d && fi + fo > 0) {
+                double k = d / (double) (fi + fo);
+                fi = (long) Math.floor(fi * k);
+                fo = (long) Math.floor(fo * k);
+            }
+            fadeInMs = fi > 0 ? fi : null;
+            fadeOutMs = fo > 0 ? fo : null;
+        }
     }
 
     /** Texto de um trecho da faixa de texto. Posição e tamanho são relativos ao quadro do vídeo. */

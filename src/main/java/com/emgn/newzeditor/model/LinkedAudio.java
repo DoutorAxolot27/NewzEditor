@@ -94,6 +94,7 @@ public final class LinkedAudio {
                 a.sourceInMs = in;
                 a.sourceOutMs = out;
                 a.timelineStartMs = start;
+                a.fitFades(); // o fade do som continua cabendo no pedaço
                 moved.add(a);
                 changed++;
             }
@@ -114,6 +115,8 @@ public final class LinkedAudio {
                     c.timelineStartMs = tl.clipStartMs(n.id);
                     c.volume = a.volume;
                     c.speed = n.speed;
+                    if (nout == cap(v0.sourceOutMs, dur) && a.fadeOutMs != null) { c.fadeOutMs = a.fadeOutMs; a.fadeOutMs = null; } // a saída vai com o fim
+                    c.fitFades();
                     at.clips.add(c);
                     moved.add(c);
                     changed++;

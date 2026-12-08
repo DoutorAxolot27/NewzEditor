@@ -437,9 +437,10 @@ public final class Exporter {
             if (Math.abs(vol - 1) > 0.0005) graph.append(",volume=").append(fmt(vol));
             // corte suave: fade de 10 ms no som de cada lado de um corte (evita o "estalo"); juntas contínuas ficam sem fade
             // (na exportação em blocos, a emenda entre um bloco e o próximo também conta como corte: fadeInFirst / fadeOutLast)
-            if (i > 0 ? isCut(project.clips.get(i - 1), c) : fadeInFirst) graph.append(",afade=t=in:st=0:d=").append(secs(FADE_MS));
-            if ((i < project.clips.size() - 1 ? isCut(c, project.clips.get(i + 1)) : fadeOutLast) && c.durationMs() > 2 * FADE_MS)
+            if (c.fadeIn() <= FADE_MS && (i > 0 ? isCut(project.clips.get(i - 1), c) : fadeInFirst)) graph.append(",afade=t=in:st=0:d=").append(secs(FADE_MS));
+            if (c.fadeOut() <= FADE_MS && (i < project.clips.size() - 1 ? isCut(c, project.clips.get(i + 1)) : fadeOutLast) && c.durationMs() > 2 * FADE_MS)
                 graph.append(",afade=t=out:st=").append(secs(c.durationMs() - FADE_MS)).append(":d=").append(secs(FADE_MS));
+            graph.append(soundFades(c)); // fade do som pedido no trecho (v7)
             graph.append("[a").append(i).append("];");
             concatIn.append("[v").append(i).append("][a").append(i).append(']');
         }
@@ -497,6 +498,7 @@ public final class Exporter {
                     graph.append(';').append(aIn).append("aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo").append(speedAudio(c))
                          .append(",atrim=duration=").append(secs(d)).append(",asetpts=PTS-STARTPTS");
                     if (Math.abs(vol - 1) > 0.0005) graph.append(",volume=").append(fmt(vol));
+                    graph.append(soundFades(c));
                     if (s > 0) graph.append(",adelay=delays=").append(s).append(":all=1");
                     graph.append(al);
                     extraAudio.add(al);
@@ -664,6 +666,15 @@ public final class Exporter {
             throw new StalledException("O ffmpeg ficou " + stallMs / 1000 + " s sem avançar e foi encerrado.");
         if (cancelled.get()) throw new ExportException("Exportação cancelada.");
         if (code != 0) throw new ExportException("O ffmpeg falhou (código " + code + "):\n" + err.toString().trim());
+    }
+
+    /** Fade do som do trecho (v7): afade de entrada e de saída, contados do começo do trecho na timeline. Vazio sem fade. */
+    public static String soundFades(Project.Clip c) {
+        StringBuilder sb = new StringBuilder();
+        long d = c.durationMs(), fi = Math.min(c.fadeIn(), d), fo = Math.min(c.fadeOut(), d);
+        if (fi > 0) sb.append(",afade=t=in:st=0:d=").append(secs(fi));
+        if (fo > 0) sb.append(",afade=t=out:st=").append(secs(d - fo)).append(":d=").append(secs(fo));
+        return sb.toString();
     }
 
     /** Duração do fade de áudio em cada lado de um corte. */

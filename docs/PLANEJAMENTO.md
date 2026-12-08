@@ -173,6 +173,7 @@ Salvar itens escolhidos (imagem, texto animado, vídeo, música) como **modelo**
 | **M8** ✅ | Ver o Claude editando ao vivo (pronto em 08/12/2026) | Ao recarregar, o que mudou pisca na timeline, a agulha vai até lá e a prévia mostra "Claude mudou" / "Claude está editando"; desliga em Configurações | — |
 | **M9** ✅ | Timeline exata com zoom e aviso curto (pronto em 08/12/2026) | Miniaturas com o quadro exato do instante quando há zoom (vídeo longo); aviso de mudança externa mostra só o começo da lista | — |
 | **M10** ✅ | Exportação rápida (pronto em 08/12/2026) | Placa de vídeo NVIDIA com reserva no x264, blocos para projetos com muitos cortes, teste rápido 720p30, vigia do ffmpeg e conferência de espaço | — |
+| **M11** ✅ | Fade do som (pronto em 08/12/2026) | Formato v7 com fadeInMs/fadeOutMs; réguas no painel Áudio, rampa na timeline, prévia e MP4 iguais | — |
 
 Ordem: M1 → M2 → M3 → M4 → M5. Os blocos só valem nas faixas extras (a faixa principal continua magnética).
 

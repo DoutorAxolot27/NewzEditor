@@ -98,9 +98,15 @@ public final class ClipEdit {
                 b.volume = c.volume;
                 b.label = c.label;
                 b.groupId = c.groupId; // as duas metades continuam no bloco
+                b.color = c.color == null ? null : c.color.copy(); // a 2ª metade continua com as cores ajustadas
+                // fade do som (v7): a entrada fica na 1ª metade e a saída vai para a 2ª
+                b.fadeOutMs = c.fadeOutMs;
+                c.fadeOutMs = null;
                 if (!t.main) b.timelineStartMs = start + inClip;
                 c.sourceOutMs = b.sourceInMs;
                 t.clips.add(i + 1, b);
+                c.fitFades();
+                b.fitFades();
                 for (Project.Caption cap : p.captions)
                     if (cap.clipId.equals(c.id) && cap.startMs >= inClip) {
                         cap.clipId = newId; cap.startMs -= inClip; cap.endMs -= inClip;
@@ -149,6 +155,7 @@ public final class ClipEdit {
             long movedTl = c.toTimeline(moved); // na timeline (com a velocidade)
             if (c.timelineStartMs != null) c.timelineStartMs = c.timelineStartMs + movedTl;
             c.sourceInMs = in;
+            c.fitFades(); // o fade continua cabendo no trecho
             // as legendas ficam presas ao mesmo pedaço do vídeo
             for (Project.Caption cap : p.captions) {
                 if (!cap.clipId.equals(c.id)) continue;
@@ -169,6 +176,7 @@ public final class ClipEdit {
         }
         out = Math.max(c.sourceInMs + MIN_MS, out);
         c.sourceOutMs = out;
+        c.fitFades();
         return null;
     }
 

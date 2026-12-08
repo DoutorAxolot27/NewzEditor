@@ -1,4 +1,4 @@
-# Formato de projeto NewzEditor, versão 6
+# Formato de projeto NewzEditor, versão 7
 
 Um projeto é **um arquivo `.newz.json`** dentro de uma pasta, com as mídias ao lado (normalmente em `midia/`).
 
@@ -9,7 +9,7 @@ meu-video/
     └── clipe.mp4
 ```
 
-Esquema: `formato/newzeditor-projeto.v6.schema.json`. A v6 é a v5 com a **velocidade do trecho** (`speed`; veja [Velocidade](#velocidade-v6)). A v5 trouxe os **marcadores** (pedidos deixados na timeline para a IA; veja [Marcadores](#marcadores-v5)). A v4 trouxe as **faixas livres** (qualquer item em qualquer faixa extra) e **Ajustar cores** nos trechos (veja [Faixas livres e cores](#faixas-livres-e-cores-v4)). As versões 1 a 5 (`newzeditor-projeto.v1.schema.json` … `v5`) continuam abrindo; ao salvar, o editor grava na v6 e guarda o original como `.v5.bak` (ou `.v1.bak` … `.v4.bak`).
+Esquema: `formato/newzeditor-projeto.v7.schema.json`. A v7 é a v6 com o **fade do som** no trecho (`fadeInMs`, `fadeOutMs`; veja [Fade do som](#fade-do-som-v7)). A v6 trouxe a **velocidade do trecho** (`speed`; veja [Velocidade](#velocidade-v6)). A v5 trouxe os **marcadores** (pedidos deixados na timeline para a IA; veja [Marcadores](#marcadores-v5)). A v4 trouxe as **faixas livres** (qualquer item em qualquer faixa extra) e **Ajustar cores** nos trechos (veja [Faixas livres e cores](#faixas-livres-e-cores-v4)). As versões 1 a 6 (`newzeditor-projeto.v1.schema.json` … `v6`) continuam abrindo; ao salvar, o editor grava na v7 e guarda o original como `.v6.bak` (ou `.v1.bak` … `.v5.bak`).
 
 ## Regras principais
 
@@ -32,6 +32,20 @@ Esquema: `formato/newzeditor-projeto.v6.schema.json`. A v6 é a v5 com a **veloc
 - Texto nunca vai na faixa principal; som (arquivo só de áudio) também não.
 
 **Ajustar cores** (`color`, opcional, em trecho de vídeo ou imagem de qualquer faixa): `{ "exposure": 40, "contrast": 20, "saturation": -30, "temperature": 50, "transparency": 10 }`. Os quatro primeiros vão de −100 a 100 (0 = normal); `transparency` vai de 0 a 100 (100 = invisível; na faixa principal escurece até o preto). Campo que falta vale 0. Vale na prévia e no MP4 (as mesmas contas).
+
+## Fade do som (v7)
+
+Trecho de vídeo ou de som pode entrar e sair devagar no som com `"fadeInMs"` e `"fadeOutMs"` (milissegundos **da timeline**; sem o campo = sem fade):
+
+```json
+{ "id": "s1", "mediaId": "m2", "timelineStartMs": 0, "sourceInMs": 0, "sourceOutMs": 60000, "fadeInMs": 2000, "fadeOutMs": 3000 }
+```
+
+- No começo, o som sobe do zero até o volume do trecho em `fadeInMs`; no fim, desce até o zero nos últimos `fadeOutMs`. A subida é em linha reta (a mesma conta na prévia e no MP4).
+- Vale para a faixa principal e para as outras faixas (música, narração, vídeo por cima). Só o **som**: a imagem não escurece.
+- `fadeInMs + fadeOutMs` no máximo a duração do trecho na timeline. Imagem e texto não têm fade de som (é erro).
+- Ao dividir um trecho, a entrada fica na 1ª metade e a saída vai para a 2ª. Ao encurtar um trecho, os fades encolhem para caber (o editor faz sozinho).
+- Use para a música não cortar seco (quando entra a abertura, no fim do vídeo).
 
 ## Velocidade (v6)
 
@@ -90,7 +104,7 @@ Marcadores são **pedidos que o usuário deixa em pontos do vídeo** para a IA f
 
 ## Modelos (blocos prontos)
 
-Um modelo fica em `modelos/<nome>/modelo.newz.json`, na pasta do editor (vale para todos os projetos), com as cópias das mídias em `modelos/<nome>/midia/`. O arquivo é um **projeto comum (v6)** com a faixa principal vazia (`"clips": []`) e `title` com o nome do modelo. Os itens ficam nas faixas extras, com `timelineStartMs` contado do **começo do modelo** (o 1º item começa em 0); com 2 ou mais itens, todos ficam num bloco (`groups` com um item, `label` = nome do modelo).
+Um modelo fica em `modelos/<nome>/modelo.newz.json`, na pasta do editor (vale para todos os projetos), com as cópias das mídias em `modelos/<nome>/midia/`. O arquivo é um **projeto comum (v7)** com a faixa principal vazia (`"clips": []`) e `title` com o nome do modelo. Os itens ficam nas faixas extras, com `timelineStartMs` contado do **começo do modelo** (o 1º item começa em 0); com 2 ou mais itens, todos ficam num bloco (`groups` com um item, `label` = nome do modelo).
 
 Para pôr um modelo num projeto a partir do instante `T` (ms):
 
@@ -153,6 +167,7 @@ O trecho de 4000 a 7000 do arquivo foi removido. Uma legenda com `clipId: "c2"` 
 | `clips[].groupId` | não (v3) | Bloco a que o trecho pertence (fora da principal) |
 | `clips[].color` | não (v4) | Ajustar cores: `exposure`, `contrast`, `saturation`, `temperature` (−100 a 100) e `transparency` (0 a 100) |
 | `clips[].speed` | não (v6) | Velocidade do trecho de vídeo ou som, de 0.25 a 4 (1 = normal). Na timeline o trecho dura `(sourceOutMs - sourceInMs) / speed` |
+| `clips[].fadeInMs`, `fadeOutMs` | não (v7) | Fade do som no começo e no fim do trecho, em ms da timeline (somados, no máximo a duração do trecho). Só vídeo e som |
 | trecho de texto: `id`, `timelineStartMs`, `durationMs`, `text.content` | sim (v3) | Texto na tela; `animIn`, `animOut` e o resto de `text` são opcionais |
 | `groups[].id`, `label` | não (v3) | Blocos |
 | `captions[].id`, `clipId`, `startMs`, `endMs`, `text` | sim | Legenda presa ao trecho |
@@ -160,7 +175,7 @@ O trecho de 4000 a 7000 do arquivo foi removido. Uma legenda com `clipId: "c2"` 
 
 ## O que o editor confere ao abrir e ao salvar
 
-- Estrutura igual ao esquema v6 (ou v1 a v5, para arquivos antigos). Ao abrir um arquivo v1 a v3, as faixas de áudio vão para antes da principal e as de vídeo e texto para depois, todas viram `"any"` e os nomes automáticos ("Música", "Texto"…) saem.
+- Estrutura igual ao esquema v7 (ou v1 a v6, para arquivos antigos). Ao abrir um arquivo v1 a v3, as faixas de áudio vão para antes da principal e as de vídeo e texto para depois, todas viram `"any"` e os nomes automáticos ("Música", "Texto"…) saem.
 - Texto: conteúdo, tamanho, posição, cores e tipos de animação válidos; `groupId` que existe em `groups` (bloco vazio gera aviso).
 - IDs repetidos; `mediaId` e `clipId` que não existem.
 - Uma, e só uma, faixa principal de vídeo.
@@ -169,6 +184,7 @@ O trecho de 4000 a 7000 do arquivo foi removido. Uma legenda com `clipId: "c2"` 
 - `endMs` maior que `startMs`, e a legenda terminando dentro da montagem.
 - Volume de 0 a 2; `output` com tamanho par e fps de 1 a 120.
 - Velocidade de 0.25 a 4, e só em vídeo ou som (imagem com `speed` é erro).
+- Fade do som não negativo, somado no máximo a duração do trecho, e só em vídeo ou som (imagem com fade é erro).
 - Cores dentro dos limites; texto ou som na faixa principal é erro.
 - Caminho com `\` (erro) ou absoluto (aviso).
 - Marcadores: pedido não vazio, `atMs` não negativo, `durationMs` maior que 0, IDs sem repetir; marcador depois do fim do vídeo gera aviso.

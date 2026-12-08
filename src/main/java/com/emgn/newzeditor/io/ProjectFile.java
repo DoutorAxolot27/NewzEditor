@@ -46,6 +46,8 @@ public final class ProjectFile {
     private static final Set<String> CLIP_KEYS_V3 = Set.of("id", "mediaId", "sourceInMs", "sourceOutMs", "timelineStartMs", "volume", "label", "groupId");
     private static final Set<String> CLIP_KEYS_V4 = Set.of("id", "mediaId", "sourceInMs", "sourceOutMs", "timelineStartMs", "volume", "label", "groupId", "color");
     private static final Set<String> CLIP_KEYS_V6 = Set.of("id", "mediaId", "sourceInMs", "sourceOutMs", "timelineStartMs", "volume", "label", "groupId", "color", "speed");
+    private static final Set<String> CLIP_KEYS_V7 = Set.of("id", "mediaId", "sourceInMs", "sourceOutMs", "timelineStartMs", "volume", "label", "groupId", "color", "speed",
+            "fadeInMs", "fadeOutMs");
     private static final Set<String> COLOR_KEYS = Set.of("exposure", "contrast", "saturation", "temperature", "transparency");
     /** Nomes que o editor punha sozinho nas faixas (até a v3); na v4 as faixas não têm tipo nem nome automático. */
     private static final Set<String> AUTO_TRACK_LABELS = Set.of("Vídeo por cima", "Texto", "Áudio", "Música",
@@ -108,6 +110,7 @@ public final class ProjectFile {
         boolean v4 = version != null && version >= 4;
         boolean v5 = version != null && version >= 5;
         boolean v6 = version != null && version >= 6;
+        boolean v7 = version != null && version >= 7;
         f.unknown(root, v1 ? ROOT_KEYS_V1 : v5 ? ROOT_KEYS_V5 : v3 ? ROOT_KEYS_V3 : ROOT_KEYS_V2, "raiz");
         if (unit != null && !Project.TIME_UNIT.equals(unit))
             problems.add(Problem.error(Kind.STRUCTURE, "raiz", "timeUnit deve ser \"ms\" (milissegundos inteiros)"));
@@ -191,7 +194,7 @@ public final class ProjectFile {
                 t.hidden = Boolean.TRUE.equals(f.bool(o, "hidden", w));
                 t.locked = Boolean.TRUE.equals(f.bool(o, "locked", w));
                 t.volume = f.number(o, "volume", w, false);
-                if (v4) readClips(f, f.array(o, "clips", w), w + ".clips", v6 ? CLIP_KEYS_V6 : CLIP_KEYS_V4, t.clips, main ? ClipMode.MEDIA : ClipMode.MIXED);
+                if (v4) readClips(f, f.array(o, "clips", w), w + ".clips", v7 ? CLIP_KEYS_V7 : v6 ? CLIP_KEYS_V6 : CLIP_KEYS_V4, t.clips, main ? ClipMode.MEDIA : ClipMode.MIXED);
                 else {
                     boolean textTrack = t.kind == Project.TrackKind.TEXT;
                     readClips(f, f.array(o, "clips", w), w + ".clips", textTrack ? TEXT_CLIP_KEYS : v3 ? CLIP_KEYS_V3 : CLIP_KEYS_V2, t.clips,
@@ -327,6 +330,7 @@ public final class ProjectFile {
             }
             if (keys.contains("color")) c.color = readColor(f, o, w);
             if (keys.contains("speed")) c.speed = f.number(o, "speed", w, false);
+            if (keys.contains("fadeInMs")) { c.fadeInMs = f.integer(o, "fadeInMs", w, false); c.fadeOutMs = f.integer(o, "fadeOutMs", w, false); }
             c.label = f.str(o, "label", w, false);
             if (c.id != null && c.mediaId != null && in != null && out != null) {
                 c.sourceInMs = in;
@@ -539,6 +543,8 @@ public final class ProjectFile {
                 if (c.label != null) co.addProperty("label", c.label);
                 if (c.color != null && !c.color.isNeutral()) co.add("color", writeColor(c.color));
                 if (c.speed != null && c.speed != 1) co.addProperty("speed", c.speed);
+                if (c.fadeIn() > 0) co.addProperty("fadeInMs", c.fadeIn());
+                if (c.fadeOut() > 0) co.addProperty("fadeOutMs", c.fadeOut());
                 if (c.groupId != null) co.addProperty("groupId", c.groupId);
                 clips.add(co);
             }
