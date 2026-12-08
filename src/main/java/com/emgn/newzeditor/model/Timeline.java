@@ -64,7 +64,8 @@ public final class Timeline {
         if (timelineMs < 0) timelineMs = 0;
         for (int i = 0; i < starts.length; i++) {
             if (timelineMs < clipEndMs(i)) {
-                return new Position(i, project.clips.get(i).sourceInMs + (timelineMs - starts[i]));
+                Project.Clip c = project.clips.get(i);
+                return new Position(i, c.sourceInMs + c.toSource(timelineMs - starts[i]));
             }
         }
         int last = starts.length - 1;

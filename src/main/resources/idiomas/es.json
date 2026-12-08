@@ -679,5 +679,16 @@
   "pendente": "pendiente",
   "ponto": "punto",
   "segundos": "segundos",
-  "trecho de {0} s": "tramo de {0} s"
+  "trecho de {0} s": "tramo de {0} s",
+  "Escolha um trecho de vídeo ou de som na timeline para mudar a velocidade dele.": "Elige un fragmento de vídeo o de sonido en la línea de tiempo para cambiar su velocidad.",
+  "Na timeline: {0} (no original: {1})": "En la línea de tiempo: {0} (en el original: {1})",
+  "O som acompanha sem mudar o tom. Vale para a prévia e para o MP4. O áudio separado do vídeo muda junto.": "El sonido acompaña sin cambiar el tono. Vale para la vista previa y el MP4. El audio separado del vídeo cambia junto.",
+  "VELOCIDADE": "VELOCIDAD",
+  "Velocidade": "Velocidad",
+  "Velocidade do trecho escolhido: mais lento ou mais rápido": "Velocidad del fragmento elegido: más lento o más rápido",
+  "Velocidade do {0}: {1} (na timeline: {2})": "Velocidad de {0}: {1} (en la línea de tiempo: {2})",
+  "lento": "lento",
+  "rápido": "rápido",
+  "velocidade": "velocidad",
+  "velocidade do trecho {0}: {1}": "velocidad del fragmento {0}: {1}"
 }

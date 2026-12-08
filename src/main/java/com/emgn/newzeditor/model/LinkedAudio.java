@@ -54,7 +54,7 @@ public final class LinkedAudio {
             for (Project.Track t : p.extraTracks()) {
                 for (Project.Clip a : t.clips) {
                     if (p.kindOf(a) != Project.TrackKind.AUDIO || a.timelineStartMs == null || taken.contains(a.id) || !belongs(p, a, v)) continue;
-                    boolean aligned = a.timelineStartMs - vs == a.sourceInMs - v.sourceInMs;
+                    boolean aligned = a.timelineStartMs - vs == v.toTimeline(a.sourceInMs - v.sourceInMs) && Objects.equals(a.speed, v.speed);
                     boolean overlaps = a.sourceInMs < v.sourceOutMs && a.sourceOutMs > v.sourceInMs;
                     if (aligned && overlaps) { out.add(new Link(a.id, v.id)); taken.add(a.id); }
                 }
@@ -88,8 +88,9 @@ public final class LinkedAudio {
             Long dur = p.media(a.mediaId) == null ? null : p.media(a.mediaId).durationMs;
             boolean full = a0.sourceInMs == v0.sourceInMs && a0.sourceOutMs == cap(v0.sourceOutMs, dur);
             long in = full ? v.sourceInMs : a.sourceInMs, out = full ? cap(v.sourceOutMs, dur) : a.sourceOutMs;
-            long start = Math.max(0, vs + (in - v.sourceInMs));
-            if (in != a.sourceInMs || out != a.sourceOutMs || !Objects.equals(start, a.timelineStartMs)) {
+            long start = Math.max(0, vs + v.toTimeline(in - v.sourceInMs));
+            if (in != a.sourceInMs || out != a.sourceOutMs || !Objects.equals(start, a.timelineStartMs) || !Objects.equals(a.speed, v.speed)) {
+                a.speed = v.speed; // mudou a velocidade do vídeo: o áudio dele acompanha
                 a.sourceInMs = in;
                 a.sourceOutMs = out;
                 a.timelineStartMs = start;
@@ -112,6 +113,7 @@ public final class LinkedAudio {
                     c.sourceOutMs = nout;
                     c.timelineStartMs = tl.clipStartMs(n.id);
                     c.volume = a.volume;
+                    c.speed = n.speed;
                     at.clips.add(c);
                     moved.add(c);
                     changed++;
@@ -141,7 +143,7 @@ public final class LinkedAudio {
 
     private static boolean same(Project.Clip x, Project.Clip y) {
         return Objects.equals(x.timelineStartMs, y.timelineStartMs) && x.sourceInMs == y.sourceInMs
-                && x.sourceOutMs == y.sourceOutMs && Objects.equals(x.mediaId, y.mediaId);
+                && x.sourceOutMs == y.sourceOutMs && Objects.equals(x.mediaId, y.mediaId) && Objects.equals(x.speed, y.speed);
     }
 
     private static boolean overlapsOther(Project.Track t, Project.Clip a) {

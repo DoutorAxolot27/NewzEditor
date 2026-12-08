@@ -252,6 +252,7 @@ public final class PreviewPlayer {
         boolean thenPlay = playing;
         whenReady(mp, () -> {
             mp.seek(Duration.millis(target));
+            mp.setRate(clip.speed());
             if (thenPlay && playing && current == mp) mp.play(); else mp.pause();
         });
         // pausado: já deixa o próximo trecho pronto. Tocando: espera o trecho atual andar (ver tick),
@@ -268,7 +269,7 @@ public final class PreviewPlayer {
         int next = clipIndex + 1;
         if (clipIndex < 0 || next >= project.clips.size()) return;
         Project.Clip cur = project.clips.get(clipIndex), n = project.clips.get(next);
-        if (n.mediaId.equals(cur.mediaId) && n.sourceInMs == cur.sourceOutMs) return; // continua sem corte
+        if (n.mediaId.equals(cur.mediaId) && n.sourceInMs == cur.sourceOutMs && java.util.Objects.equals(n.speed, cur.speed)) return; // continua sem corte
         MediaPlayer standby = isOf(current, n.mediaId) ? other(n.mediaId, current) : player(n.mediaId, 0);
         if (standby == null || standby == current) return;
         long target = n.sourceInMs;
@@ -287,6 +288,8 @@ public final class PreviewPlayer {
         MediaPlayer mp = current;
         double vol = volumeFor.applyAsDouble(clip);
         if (Math.abs(mp.getVolume() - vol) > 0.001) mp.setVolume(vol);
+        double rate = clip.speed(); // velocidade do trecho (v6)
+        if (Math.abs(mp.getRate() - rate) > 0.001) mp.setRate(rate);
         long cur = Math.round(mp.getCurrentTime().toMillis());
         int readClip = clipIndex; // trecho em que esta leitura foi feita
 
@@ -301,7 +304,7 @@ public final class PreviewPlayer {
         // O player às vezes "pula" sozinho para o fim do arquivo logo depois de um corte (visto: 12000 ms em vez de ~7000).
         // Compara com o relógio: se a leitura fugiu mais de 1 s do esperado, é defeito do player, não o fim do trecho.
         if (clipWallStart > 0) {
-            long expectedInClip = clipWallOffset + (now - clipWallStart) / 1_000_000;
+            long expectedInClip = clipWallOffset + Math.round((now - clipWallStart) / 1_000_000.0 * rate);
             long actualInClip = cur - clip.sourceInMs;
             if (actualInClip - expectedInClip > 1000) {
                 ignoredReadings++;
@@ -309,7 +312,7 @@ public final class PreviewPlayer {
                 if (now - lastFixNanos > 150_000_000L) {
                     lastFixNanos = now;
                     fixes++;
-                    long target = clip.sourceInMs + Math.min(expectedInClip, Math.max(0, clip.durationMs() - 20));
+                    long target = clip.sourceInMs + Math.min(expectedInClip, Math.max(0, clip.sourceSpanMs() - 20));
                     // 1ª tentativa: busca no mesmo player; depois: troca para o outro player da mesma mídia
                     MediaPlayer use = fixes % 2 == 1 ? mp : other(clip.mediaId, mp);
                     if (use == null) use = mp;
@@ -321,7 +324,7 @@ public final class PreviewPlayer {
                         // o reserva virou o atual: prepara de novo o próximo corte no outro player
                         if (preparedPlayer == chosen) { preparedPlayer = null; preparedClip = -1; }
                     }
-                    whenReady(chosen, () -> { chosen.seek(Duration.millis(target)); if (playing && current == chosen) chosen.play(); });
+                    whenReady(chosen, () -> { chosen.seek(Duration.millis(target)); chosen.setRate(clip.speed()); if (playing && current == chosen) chosen.play(); });
                 }
                 return;
             }
@@ -359,7 +362,7 @@ public final class PreviewPlayer {
             Project.Clip n = project.clips.get(next);
             positionMs = timeline.clipStartMs(next);
             cutStartedNanos = System.nanoTime();
-            if (n.mediaId.equals(clip.mediaId) && n.sourceInMs == clip.sourceOutMs) {
+            if (n.mediaId.equals(clip.mediaId) && n.sourceInMs == clip.sourceOutMs && java.util.Objects.equals(n.speed, clip.speed)) {
                 clipIndex = next; // continua sem pular
                 applyColor();
                 cutPreloaded = true;
@@ -369,6 +372,7 @@ public final class PreviewPlayer {
             } else if (next == preparedClip && preparedPlayer != null && preparedReady(preparedPlayer, n)) {
                 MediaPlayer standby = preparedPlayer;
                 view.setMediaPlayer(standby);
+                standby.setRate(n.speed());
                 standby.play();
                 mp.pause();
                 current = standby;
@@ -387,7 +391,7 @@ public final class PreviewPlayer {
             }
         } else {
             long inClip = Math.max(0, cur - clip.sourceInMs);
-            positionMs = timeline.clipStartMs(clipIndex) + inClip;
+            positionMs = timeline.clipStartMs(clipIndex) + clip.toTimeline(inClip);
         }
         if (tickListener != null) tickListener.accept(new Tick(now, positionMs, readClip, cur));
         onPosition.accept(positionMs);

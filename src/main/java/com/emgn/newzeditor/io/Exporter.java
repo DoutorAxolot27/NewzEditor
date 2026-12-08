@@ -186,29 +186,29 @@ public final class Exporter {
             Project.Clip c = project.clips.get(i);
             MediaInfo info = infos.get(c.mediaId);
             String file = MediaPaths.resolve(projectDir, project.media(c.mediaId).path).toAbsolutePath().toString();
-            String start = secs(c.sourceInMs), dur = secs(c.durationMs());
+            String start = secs(c.sourceInMs), dur = secs(c.durationMs()), srcDur = secs(c.sourceSpanMs());
 
             // cada trecho é uma entrada própria: -ss antes do -i é rápido e, recodificando, exato no quadro
-            cmd.addAll(List.of("-ss", start, "-t", dur, "-i", file));
+            cmd.addAll(List.of("-ss", start, "-t", srcDur, "-i", file));
             int src = input++;
             String v, a;
             if (info.hasVideo()) {
                 v = "[" + src + ":v:0]";
             } else {
-                cmd.addAll(List.of("-f", "lavfi", "-t", dur, "-i", "color=c=black:s=" + w + "x" + h + ":r=" + fpsStr));
+                cmd.addAll(List.of("-f", "lavfi", "-t", srcDur, "-i", "color=c=black:s=" + w + "x" + h + ":r=" + fpsStr));
                 v = "[" + input++ + ":v]";
             }
             if (info.hasAudio()) {
                 a = "[" + src + ":a:0]";
             } else {
-                cmd.addAll(List.of("-f", "lavfi", "-t", dur, "-i", "anullsrc=r=48000:cl=stereo"));
+                cmd.addAll(List.of("-f", "lavfi", "-t", srcDur, "-i", "anullsrc=r=48000:cl=stereo"));
                 a = "[" + input++ + ":a]";
             }
-            graph.append(v).append("scale=").append(w).append(':').append(h)
+            graph.append(v).append(speedVideo(c)).append("scale=").append(w).append(':').append(h)
                  .append(":force_original_aspect_ratio=decrease,pad=").append(w).append(':').append(h)
                  .append(":(ow-iw)/2:(oh-ih)/2:black,setsar=1").append(colorFilters(c.color, false)).append(",fps=").append(fpsStr)
                  .append(",format=yuv420p,trim=duration=").append(dur).append(",setpts=PTS-STARTPTS[v").append(i).append("];");
-            graph.append(a).append("aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=duration=")
+            graph.append(a).append("aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo").append(speedAudio(c)).append(",apad,atrim=duration=")
                  .append(dur).append(",asetpts=PTS-STARTPTS");
             double vol = volumeOf(c);
             if (Math.abs(vol - 1) > 0.0005) graph.append(",volume=").append(fmt(vol));
@@ -245,13 +245,13 @@ public final class Exporter {
                 if (!video && !audio) continue;
                 String file = MediaPaths.resolve(projectDir, m.path).toAbsolutePath().toString();
                 if (image) cmd.addAll(List.of("-loop", "1", "-framerate", fpsStr, "-t", secs(d), "-i", file));
-                else cmd.addAll(List.of("-ss", secs(c.sourceInMs), "-t", secs(d), "-i", file));
+                else cmd.addAll(List.of("-ss", secs(c.sourceInMs), "-t", secs(c.toSource(d)), "-i", file));
                 int src = input++;
                 if (video) {
                     String layer = "[ov" + ov + "]", out2 = "[vo" + ov + "]";
                     ov++;
                     // igual à prévia: cabe inteiro no quadro, no meio, sem esticar
-                    graph.append(";[").append(src).append(":v:0]scale=").append(w).append(':').append(h)
+                    graph.append(";[").append(src).append(":v:0]").append(image ? "" : speedVideo(c)).append("scale=").append(w).append(':').append(h)
                          .append(":force_original_aspect_ratio=decrease,fps=").append(fpsStr)
                          .append(",format=").append(image ? "rgba" : "yuva420p").append(colorFilters(c.color, true))
                          .append(",trim=duration=").append(secs(d))
@@ -263,7 +263,7 @@ public final class Exporter {
                 }
                 if (audio) {
                     String al = "[xa" + extraAudio.size() + "]";
-                    graph.append(";[").append(src).append(":a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo")
+                    graph.append(";[").append(src).append(":a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo").append(speedAudio(c))
                          .append(",atrim=duration=").append(secs(d)).append(",asetpts=PTS-STARTPTS");
                     if (Math.abs(vol - 1) > 0.0005) graph.append(",volume=").append(fmt(vol));
                     if (s > 0) graph.append(",adelay=delays=").append(s).append(":all=1");
@@ -384,7 +384,23 @@ public final class Exporter {
 
     /** Há corte entre a e b se b não continua exatamente de onde a parou. */
     static boolean isCut(Project.Clip a, Project.Clip b) {
-        return !(a.mediaId.equals(b.mediaId) && a.sourceOutMs == b.sourceInMs);
+        return !(a.mediaId.equals(b.mediaId) && a.sourceOutMs == b.sourceInMs && java.util.Objects.equals(a.speed, b.speed));
+    }
+
+    /** Velocidade (v6) no vídeo: os quadros ficam mais perto (rápido) ou mais longe (lento). Vazio em 1×. */
+    public static String speedVideo(Project.Clip c) {
+        return c.speed == null || c.speed == 1 ? "" : "setpts=(PTS-STARTPTS)/" + fmt(c.speed()) + ",";
+    }
+
+    /** Velocidade no som sem mudar o tom (atempo; cada filtro aceita de 0,5 a 2, então encadeia). Vazio em 1×. */
+    public static String speedAudio(Project.Clip c) {
+        if (c.speed == null || c.speed == 1) return "";
+        StringBuilder sb = new StringBuilder();
+        double s = c.speed();
+        while (s < 0.5) { sb.append(",atempo=0.5"); s /= 0.5; }
+        while (s > 2) { sb.append(",atempo=2"); s /= 2; }
+        if (Math.abs(s - 1) > 1e-6) sb.append(",atempo=").append(fmt(s));
+        return sb.toString();
     }
 
     // ---------- plataforma ----------

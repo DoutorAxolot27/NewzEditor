@@ -12,7 +12,7 @@ import java.util.List;
  */
 public final class Project {
     public static final String FORMAT = "newzeditor-project";
-    public static final int FORMAT_VERSION = 5;
+    public static final int FORMAT_VERSION = 6;
     public static final String TIME_UNIT = "ms";
 
     public String title;
@@ -176,7 +176,25 @@ public final class Project {
         public ColorAdjust color;
         public String label;
 
-        public long durationMs() { return sourceOutMs - sourceInMs; }
+        /** Velocidade (v6): 0.5 = metade (fica o dobro do tempo na timeline), 2 = o dobro; null = 1. Só vídeo e som. */
+        public Double speed;
+
+        /** Menor e maior velocidade aceitas (v6). */
+        public static final double MIN_SPEED = 0.25, MAX_SPEED = 4;
+
+        public double speed() { return speed == null || speed <= 0 ? 1 : speed; }
+
+        /** Quanto do arquivo original o trecho usa (sem contar a velocidade). */
+        public long sourceSpanMs() { return sourceOutMs - sourceInMs; }
+
+        /** Quanto o trecho dura na timeline (o original dividido pela velocidade). */
+        public long durationMs() { return speed == null ? sourceOutMs - sourceInMs : toTimeline(sourceOutMs - sourceInMs); }
+
+        /** Tempo do original → tempo na timeline, com a velocidade deste trecho. */
+        public long toTimeline(long sourceMs) { return speed == null ? sourceMs : Math.round(sourceMs / speed()); }
+
+        /** Tempo na timeline → tempo do original, com a velocidade deste trecho. */
+        public long toSource(long timelineMs) { return speed == null ? timelineMs : Math.round(timelineMs * speed()); }
 
         public boolean isText() { return text != null; }
     }

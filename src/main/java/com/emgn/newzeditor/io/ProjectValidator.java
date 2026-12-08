@@ -121,6 +121,12 @@ public final class ProjectValidator {
                             + ") passa da duração da mídia " + c.mediaId + " (" + dur + ")"));
                 checkColor(c.color, w, out);
                 checkVolume(c.volume, w, out);
+                if (c.speed != null) {
+                    if (!(c.speed >= Project.Clip.MIN_SPEED && c.speed <= Project.Clip.MAX_SPEED))
+                        out.add(Problem.error(Kind.RANGE, w, "speed precisa ficar entre 0.25 e 4 (veio " + c.speed + ")"));
+                    else if (m != null && MediaPaths.isImage(m.path))
+                        out.add(Problem.error(Kind.STRUCTURE, w, "imagem não tem velocidade: tire \"speed\""));
+                }
                 if (t.main && c.timelineStartMs != null)
                     out.add(Problem.error(Kind.STRUCTURE, w, "na faixa principal a posição é calculada: tire \"timelineStartMs\""));
                 if (!t.main && c.timelineStartMs == null)

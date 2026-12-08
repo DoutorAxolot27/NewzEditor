@@ -213,7 +213,9 @@ final class LayerPlayer {
         MediaPlayer mp = cp.mp;
         double vol = volumeOf(t, c);
         if (Math.abs(mp.getVolume() - vol) > 0.001) mp.setVolume(vol);
-        long expected = c.sourceInMs + inClip;
+        long expected = c.sourceInMs + c.toSource(inClip); // com a velocidade do trecho (v6)
+        double rate = c.speed();
+        if (Math.abs(mp.getRate() - rate) > 0.001) mp.setRate(rate);
         MediaPlayer.Status st = mp.getStatus();
         if (st == MediaPlayer.Status.UNKNOWN) { if (!playing) retryLater(); return; } // ainda abrindo
         long cur = Math.round(mp.getCurrentTime().toMillis());

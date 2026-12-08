@@ -3,10 +3,10 @@
 Copie tudo do bloco abaixo, troque a parte **MEU PEDIDO** e cole no Claude ou no GPT. Se você já tem um projeto, cole o JSON atual no final.
 
 ```text
-Você vai editar um projeto do NewzEditor (formato v5). Responda SOMENTE com o JSON completo do projeto, sem comentários e sem texto antes ou depois.
+Você vai editar um projeto do NewzEditor (formato v6). Responda SOMENTE com o JSON completo do projeto, sem comentários e sem texto antes ou depois.
 
 REGRAS DO FORMATO
-- Raiz: "format": "newzeditor-project", "formatVersion": 5, "timeUnit": "ms".
+- Raiz: "format": "newzeditor-project", "formatVersion": 6, "timeUnit": "ms".
 - Todos os tempos são milissegundos INTEIROS (2,5 s = 2500).
 - "media": lista de { "id", "path" } e, se souber, "durationMs". "path" é relativo à pasta do projeto, com "/" (ex.: "midia/clipe.mp4"). Nunca use "\". Prefira caminho relativo; só use caminho absoluto (com "/") se eu pedir.
 - "tracks": lista de faixas { "id", "kind", "clips" }. Exatamente UMA faixa tem "main": true e "kind": "video": é a faixa principal. TODAS as outras têm "kind": "any" (faixas livres: vídeo, imagem, som e texto podem ficar na mesma faixa).
@@ -15,6 +15,7 @@ REGRAS DO FORMATO
 - Opcionais: "volume" no trecho ou na faixa (0 = mudo, 1 = original, 2 = dobro); "muted", "hidden", "locked" (true/false) na faixa; "output": { "width", "height", "fps" } na raiz para o tamanho do vídeo final (ex.: vertical 1080 × 1920, 30 fps).
 - Texto na tela (numa faixa "any" depois da principal, nunca na principal): cada trecho é { "id", "timelineStartMs", "durationMs", "text": { "content" } }, SEM mediaId/sourceInMs/sourceOutMs. Opcionais em "text": "font", "sizePct" (altura da letra em % do vídeo, 1 a 50, padrão 8), "color", "outlineColor", "background" (cores "#RRGGBB" ou "#RRGGBBAA"), "bold", "italic", "x" e "y" (centro do texto, de 0 a 1; y 0 = topo), "align" ("left", "center", "right"). Animação opcional no trecho: "animIn" e "animOut" = { "type", "durationMs" }, com type "fade", "slide-up", "slide-down", "slide-left", "slide-right", "zoom", "pop" ou "typewriter".
 - Ajustar cores (opcional, em trecho de vídeo ou imagem): "color": { "exposure", "contrast", "saturation", "temperature" } de -100 a 100 (0 = normal) e "transparency" de 0 a 100. Só escreva os que mudam.
+- Velocidade (opcional, em trecho de vídeo ou som): "speed" de 0.25 a 4 (0.5 = metade da velocidade, 2 = o dobro; sem o campo = 1). sourceInMs/sourceOutMs continuam do arquivo original; na timeline o trecho dura (sourceOutMs - sourceInMs) / speed, então os trechos seguintes da principal andam. As legendas do trecho são contadas na timeline: ajuste-as.
 - Blocos (itens que andam juntos): na raiz "groups": [{ "id": "g1", "label": "Abertura" }] e "groupId": "g1" nos trechos do bloco. Nunca em trecho da faixa principal.
 - "captions": { "id", "clipId", "startMs", "endMs", "text" }. startMs/endMs contam a partir do INÍCIO DO TRECHO clipId na timeline (não do arquivo original). endMs > startMs.
 - Marcadores (pedidos que eu deixei no vídeo): na raiz, "markers": [{ "id", "atMs", "note" }], com "durationMs" opcional (o pedido vale de atMs até atMs + durationMs). atMs é o instante NO VÍDEO FINAL. Faça o pedido de cada marcador sem "done", depois ponha "done": true e um "reply" curto dizendo o que mudou. Se não der para fazer, deixe sem "done" e explique em "reply". Nunca mude "note" nem apague marcadores.
@@ -40,7 +41,7 @@ Para o pedido acima, com um projeto novo:
 ```json
 {
   "format": "newzeditor-project",
-  "formatVersion": 5,
+  "formatVersion": 6,
   "timeUnit": "ms",
   "createdBy": "claude",
   "media": [ { "id": "m1", "path": "midia/clipe.mp4", "durationMs": 12000 } ],
@@ -55,8 +56,8 @@ Para o pedido acima, com um projeto novo:
 ## Dicas
 
 - Salve a resposta como `projeto.newz.json` na pasta do vídeo e abra no NewzEditor. Se algo estiver errado, o editor mostra qual item tem problema.
-- Projetos antigos (`formatVersion` 1, com `clips` na raiz) continuam abrindo. Ao salvar, o editor grava na v5 e guarda o original como `projeto.newz.json.v1.bak` (ou `.v2.bak` … `.v4.bak`).
+- Projetos antigos (`formatVersion` 1, com `clips` na raiz) continuam abrindo. Ao salvar, o editor grava na v6 e guarda o original como `projeto.newz.json.v1.bak` (ou `.v2.bak` … `.v5.bak`).
 - Faixas extras (música, vídeo ou imagem por cima, texto) aparecem na prévia e entram no MP4. Faixa antes da principal: só o som. O MP4 dura o mesmo que a faixa principal: o que passa do fim dela é cortado.
-- Modelos (blocos prontos) ficam em `modelos/<nome>/modelo.newz.json`, na pasta do editor: é um projeto v5 com a principal vazia e os itens a partir do 0. Para usar, copie os itens com IDs novos, some o instante escolhido no `timelineStartMs` e ponha num bloco novo (ver `docs/FORMATO.md`, "Modelos").
+- Modelos (blocos prontos) ficam em `modelos/<nome>/modelo.newz.json`, na pasta do editor: é um projeto v6 com a principal vazia e os itens a partir do 0. Para usar, copie os itens com IDs novos, some o instante escolhido no `timelineStartMs` e ponha num bloco novo (ver `docs/FORMATO.md`, "Modelos").
 - Para descobrir a duração de uma mídia: `ffprobe -v error -show_entries format=duration -of csv=p=0 "midia\clipe.mp4"` (resultado em segundos; multiplique por 1000).
 - Ainda não testado nas duas IAs: o resultado do Claude e do GPT vai em `testes/RESULTADOS.md` na entrega 2B.

@@ -1,5 +1,15 @@
 # Resultados dos testes
 
+## 08/12/2026 (18): velocidade do trecho (formato v6)
+
+- **Formato v6:** `"speed"` no trecho de vídeo ou som, de 0.25 a 4 (sem o campo = 1). `sourceInMs`/`sourceOutMs` continuam do original; na timeline o trecho dura `(sourceOutMs - sourceInMs) / speed`. Imagem com `speed` é erro. Esquema `newzeditor-projeto.v6.schema.json`, `docs/FORMATO.md`, `PROMPT-PARA-IA.md` e `CLAUDE.md` atualizados.
+- **Na janela:** ícone **Velocidade** à direita (aceso com um trecho de vídeo ou som escolhido): régua de lento a rápido, botões 0,25× a 4× e quanto o trecho fica na timeline. O trecho mostra "2×" ao lado do ID. Dividir e cortar pelas bordas respeitam a velocidade; as legendas do trecho acompanham; o áudio separado do vídeo muda junto; numa faixa extra, se o trecho crescer em cima do próximo, vai para uma faixa livre.
+- **Prévia:** o player toca com `setRate` (também nas faixas extras) e a agulha anda no tempo da timeline. **MP4:** `setpts` no vídeo e `atempo` (encadeado) no som, sem mudar o tom.
+- Testes: `.\gradlew.bat test` passou, com `FormatV6Test` novo (ida e volta, conta da timeline, dividir e cortar, erros, Mudanças, filtros do ffmpeg).
+- Exportação de verdade (cópia do exemplo com c1 a 2× e c2 a 0,5×): MP4 de 12,0 s (2 s + 10 s), som também com 12,0 s; quadro em 1,5 s mostra o "3" do original e em 6,5 s mostra o "9" (`prova-velocidade-mp4.png`).
+- Autoteste completo: PASSOU, 288 checagens. Novas: 2× deixa o c1 com metade do tempo, painel mostra 2×, JSON grava `speed`, tocando a 2× a agulha anda junto com o relógio (1010 ms em 1008 ms), Ctrl+Z volta. Print: `prova-velocidade.png`.
+- Não testado: ouvir o som acelerado na prévia (o JavaFX pode mudar o tom na prévia; no MP4 o tom fica igual).
+
 ## 08/12/2026 (17): "+ Adicionar texto" só no rótulo e áudio separado junto com o vídeo
 
 - A linha tracejada "+ Adicionar texto" ocupava a largura toda da timeline: clicar em qualquer ponto dela, só para mover a agulha, criava um texto. Agora só o rótulo ("T + Adicionar texto", 170 px) cria o texto, e a mãozinha aparece só nele. O resto da linha move a agulha. Mesma regra para "+ Adicionar áudio".

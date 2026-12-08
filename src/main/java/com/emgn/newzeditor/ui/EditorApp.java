@@ -975,6 +975,9 @@ public final class EditorApp extends Application {
         rightRail.add(colorRailB); // índice 8 = aba 8
         markerRailB = railButton(Icons.FLAG, t("Marcadores"), t("Marcadores: pedidos para o Claude em pontos do vídeo"), () -> railTab(MARKER_TAB));
         rightRail.add(markerRailB); // índice 9 = aba 9
+        speedRailB = railButton(Icons.SPEED, t("Velocidade"), t("Velocidade do trecho escolhido: mais lento ou mais rápido"), () -> railTab(SPEED_TAB));
+        speedRailB.setDisable(true);
+        rightRail.add(speedRailB); // índice 10 = aba 10
         Region sep = new Region();
         sep.getStyleClass().add("trilho-separador");
         Region railSpace = new Region();
@@ -990,7 +993,7 @@ public final class EditorApp extends Application {
         rightRail.get(4).setTooltip(new Tooltip(t("Claude, JSON e Mudanças: clique de novo para esconder o painel")));
         // "Trechos" saiu da barra: cortar, mover, apagar e o volume já estão na timeline e no painel Áudio
         rail.getChildren().addAll(rightRail.get(1), markerRailB);
-        rail.getChildren().addAll(sep, audioRailB, colorRailB, textRailB, railSpace, rightRail.get(4), settingsB);
+        rail.getChildren().addAll(sep, audioRailB, speedRailB, colorRailB, textRailB, railSpace, rightRail.get(4), settingsB);
         rail.setPadding(new Insets(8, 4, 8, 4));
         rail.getStyleClass().add("trilho");
         updateRails();
@@ -1062,6 +1065,10 @@ public final class EditorApp extends Application {
     /** Aba "Marcadores" (v5): pedidos para o Claude na timeline. */
     static final int MARKER_TAB = 9;
     final MarkerPanel markerPanel = new MarkerPanel(this);
+    /** Aba "Velocidade" (v6) do trecho de vídeo ou som escolhido. */
+    static final int SPEED_TAB = 10;
+    final SpeedPanel speedPanel = new SpeedPanel(this);
+    Button speedRailB;
     Button markerRailB;
     Button colorRailB;
     Button textRailB;
@@ -1126,7 +1133,8 @@ public final class EditorApp extends Application {
                 new Tab(t("Áudio"), audioPanel.node()),
                 new Tab(t("Texto"), textPanel.node()),
                 new Tab(t("Cores"), colorPanel.node()),
-                new Tab(t("Marcadores"), markerPanel.node()));
+                new Tab(t("Marcadores"), markerPanel.node()),
+                new Tab(t("Velocidade"), speedPanel.node()));
         int savedTab = Math.min(PREFS.getInt("aba", 1), tabs.getTabs().size() - 1);
         tabs.getSelectionModel().select(savedTab <= 0 ? 1 : savedTab); // Trechos não tem mais ícone: abre em Legendas
         tabs.getSelectionModel().selectedIndexProperty().addListener((o, a, b) -> PREFS.putInt("aba", b.intValue()));
@@ -1625,6 +1633,8 @@ public final class EditorApp extends Application {
         audioPanel.show(c);
         textPanel.show(c);
         colorPanel.show(c);
+        speedPanel.show(c);
+        if (speedRailB != null) speedRailB.setDisable(!SpeedPanel.accepts(project, c));
         if (colorRailB != null) colorRailB.setDisable(c == null || project.kindOf(c) != Project.TrackKind.VIDEO);
         if (textRailB != null) textRailB.setDisable(c == null || !c.isText());
         if (audioRailB != null) audioRailB.setDisable(c == null);
@@ -1687,6 +1697,41 @@ public final class EditorApp extends Application {
         if (locked(clip)) { fillClipForm(); return; }
         edit(v == null ? t("tirou o ajuste de cores do trecho {0}", clip.id) : t("ajustou as cores do trecho {0}", clip.id), () -> clip.color = v);
         setStatus((v == null ? t("Cores do {0} voltaram ao original", clip.id) : t("Cores do {0} ajustadas", clip.id)) + undoHint());
+    }
+
+    /**
+     * Velocidade do trecho (v6): 1 = normal (sem campo no arquivo). As legendas do trecho acompanham o mesmo pedaço
+     * do vídeo; numa faixa extra, se o trecho ficar maior e encostar no próximo, vai para uma faixa livre.
+     */
+    void setClipSpeed(String clipId, double s) {
+        Project.Clip clip = project == null ? null : project.clip(clipId);
+        if (clip == null || !SpeedPanel.accepts(project, clip)) return;
+        double v = Math.max(Project.Clip.MIN_SPEED, Math.min(Project.Clip.MAX_SPEED, s));
+        Double nv = Math.abs(v - 1) < 1e-9 ? null : v;
+        if (java.util.Objects.equals(nv, clip.speed)) { speedPanel.show(clip); return; }
+        if (locked(clip)) { fillClipForm(); return; }
+        edit(t("velocidade do trecho {0}: {1}", clip.id, TimelineView.speedLabel(v)), () -> {
+            Project.Clip c = project.clip(clipId);
+            double factor = c.speed() / v; // quanto o trecho cresce na timeline
+            c.speed = nv;
+            for (Project.Caption cap : project.captions) {
+                if (!cap.clipId.equals(c.id)) continue;
+                cap.startMs = Math.round(cap.startMs * factor);
+                cap.endMs = Math.max(cap.startMs + 1, Math.round(cap.endMs * factor));
+            }
+            Project.Track t = project.trackOf(c);
+            if (t != null && !t.main && c.timelineStartMs != null) {
+                long cs = c.timelineStartMs, ce = cs + c.durationMs();
+                boolean hits = t.clips.stream().anyMatch(o -> o != c && o.timelineStartMs != null
+                        && o.timelineStartMs < ce && cs < o.timelineStartMs + o.durationMs());
+                if (hits) {
+                    t.clips.remove(c);
+                    ClipEdit.placeOnFreeTrack(project, c, project.isBelowMain(t) ? Project.TrackKind.AUDIO : Project.TrackKind.VIDEO);
+                }
+            }
+        });
+        setStatus(t("Velocidade do {0}: {1} (na timeline: {2})", clipId, TimelineView.speedLabel(v),
+                Main.fmt(project.clip(clipId).durationMs())) + undoHint());
     }
 
     private static boolean sameColor(Project.ColorAdjust a, Project.ColorAdjust b) {
@@ -2353,6 +2398,7 @@ public final class EditorApp extends Application {
             a.sourceInMs = c.sourceInMs;
             a.sourceOutMs = out;
             a.timelineStartMs = start;
+            a.speed = c.speed;
             ClipEdit.placeOnFreeTrack(project, a, Project.TrackKind.AUDIO);
             n++;
         }

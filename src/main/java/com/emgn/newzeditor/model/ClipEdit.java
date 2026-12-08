@@ -92,7 +92,8 @@ public final class ClipEdit {
                 Project.Clip b = new Project.Clip();
                 b.id = newId;
                 b.mediaId = c.mediaId;
-                b.sourceInMs = c.sourceInMs + inClip;
+                b.sourceInMs = c.sourceInMs + c.toSource(inClip);
+                b.speed = c.speed;
                 b.sourceOutMs = c.sourceOutMs;
                 b.volume = c.volume;
                 b.label = c.label;
@@ -132,38 +133,39 @@ public final class ClipEdit {
         if (op.kind() == Kind.MOVE) return move(p, c, from, op);
 
         if (op.kind() == Kind.TRIM_IN) {
-            long in = c.sourceInMs + d;
+            long in = c.sourceInMs + c.toSource(d);
             if (c.timelineStartMs != null) {
                 // não volta antes do 0 nem para dentro do trecho anterior: para encostado nele
                 long floor = 0;
                 for (Project.Clip o : from.clips)
                     if (o != c && o.timelineStartMs != null && o.timelineStartMs + o.durationMs() <= c.timelineStartMs)
                         floor = Math.max(floor, o.timelineStartMs + o.durationMs());
-                in = Math.max(in, c.sourceInMs - (c.timelineStartMs - floor));
+                in = Math.max(in, c.sourceInMs - c.toSource(c.timelineStartMs - floor));
             }
             // texto não tem arquivo: pode crescer para a esquerda (depois volta a ter sourceInMs = 0)
             in = Math.max(c.isText() ? Long.MIN_VALUE / 4 : 0, Math.min(in, c.sourceOutMs - MIN_MS));
             long moved = in - c.sourceInMs;
             if (moved == 0) return null;
-            if (c.timelineStartMs != null) c.timelineStartMs = c.timelineStartMs + moved;
+            long movedTl = c.toTimeline(moved); // na timeline (com a velocidade)
+            if (c.timelineStartMs != null) c.timelineStartMs = c.timelineStartMs + movedTl;
             c.sourceInMs = in;
             // as legendas ficam presas ao mesmo pedaço do vídeo
             for (Project.Caption cap : p.captions) {
                 if (!cap.clipId.equals(c.id)) continue;
-                cap.startMs = Math.max(0, cap.startMs - moved);
-                cap.endMs = Math.max(cap.startMs + 1, cap.endMs - moved);
+                cap.startMs = Math.max(0, cap.startMs - movedTl);
+                cap.endMs = Math.max(cap.startMs + 1, cap.endMs - movedTl);
             }
             return null;
         }
 
         // TRIM_OUT
-        long out = Math.min(mediaEnd, c.sourceOutMs + d);
+        long out = Math.min(mediaEnd, c.sourceOutMs + c.toSource(d));
         if (c.timelineStartMs != null) {
             // esticando o fim: para encostado no próximo trecho da faixa
             long end = c.timelineStartMs + c.durationMs();
             for (Project.Clip o : from.clips)
                 if (o != c && o.timelineStartMs != null && o.timelineStartMs >= end)
-                    out = Math.min(out, c.sourceInMs + (o.timelineStartMs - c.timelineStartMs));
+                    out = Math.min(out, c.sourceInMs + c.toSource(o.timelineStartMs - c.timelineStartMs));
         }
         out = Math.max(c.sourceInMs + MIN_MS, out);
         c.sourceOutMs = out;

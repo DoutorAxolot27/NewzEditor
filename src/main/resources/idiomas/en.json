@@ -679,5 +679,16 @@
   "pendente": "pending",
   "ponto": "point",
   "segundos": "seconds",
-  "trecho de {0} s": "stretch of {0} s"
+  "trecho de {0} s": "stretch of {0} s",
+  "Escolha um trecho de vídeo ou de som na timeline para mudar a velocidade dele.": "Pick a video or sound clip on the timeline to change its speed.",
+  "Na timeline: {0} (no original: {1})": "On the timeline: {0} (in the original: {1})",
+  "O som acompanha sem mudar o tom. Vale para a prévia e para o MP4. O áudio separado do vídeo muda junto.": "The sound follows without changing pitch. Applies to the preview and the MP4. The video's split audio changes along.",
+  "VELOCIDADE": "SPEED",
+  "Velocidade": "Speed",
+  "Velocidade do trecho escolhido: mais lento ou mais rápido": "Speed of the selected clip: slower or faster",
+  "Velocidade do {0}: {1} (na timeline: {2})": "Speed of {0}: {1} (on the timeline: {2})",
+  "lento": "slow",
+  "rápido": "fast",
+  "velocidade": "speed",
+  "velocidade do trecho {0}: {1}": "speed of clip {0}: {1}"
 }

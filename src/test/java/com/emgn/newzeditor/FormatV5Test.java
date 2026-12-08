@@ -50,9 +50,9 @@ class FormatV5Test {
 
         String out = ProjectFile.toJson(p);
         assertEquals(out, ProjectFile.toJson(ProjectFile.parse(out, new ArrayList<>())));
-        assertTrue(out.contains("\"formatVersion\": 5"), out);
+        assertTrue(out.contains("\"formatVersion\": " + Project.FORMAT_VERSION), out);
         assertFalse(out.contains("\"done\": false"), "done só aparece quando é true");
-        assertTrue(FormatV2Test.schema("newzeditor-projeto.v5.schema.json").validate(new ObjectMapper().readTree(out)).isEmpty());
+        assertTrue(FormatV2Test.schema("newzeditor-projeto.v6.schema.json").validate(new ObjectMapper().readTree(out)).isEmpty());
         // sem marcadores, a lista nem aparece
         p.markers.clear();
         assertFalse(ProjectFile.toJson(p).contains("markers"));
@@ -97,8 +97,8 @@ class FormatV5Test {
         m.id = "k1"; m.atMs = 1000; m.note = "teste";
         p.markers.add(m);
         ProjectFile.save(p, file, MediaProbe.ffprobe());
-        assertEquals(5, ProjectFile.versionOf(Files.readString(file, StandardCharsets.UTF_8)));
-        if (v < 5) assertEquals(original, Files.readString(ProjectFile.backupPath(file, v), StandardCharsets.UTF_8), "original guardado como .v" + v + ".bak");
+        assertEquals(Project.FORMAT_VERSION, ProjectFile.versionOf(Files.readString(file, StandardCharsets.UTF_8)));
+        if (v < Project.FORMAT_VERSION) assertEquals(original, Files.readString(ProjectFile.backupPath(file, v), StandardCharsets.UTF_8), "original guardado como .v" + v + ".bak");
         assertEquals("teste", ProjectFile.read(file, MediaProbe.ffprobe()).project().marker("k1").note);
     }
 }

@@ -1616,7 +1616,7 @@ public final class TimelineView extends Pane {
         g.setFont(Font.font("Segoe UI", 11));
         g.setTextBaseline(VPos.TOP);
         g.setTextAlign(TextAlignment.LEFT);
-        String name = c.id + (c.label != null ? "  " + c.label : c.isText() ? "  " + c.text.content.replace('\n', ' ') : "");
+        String name = c.id + (c.speed != null && c.speed != 1 ? "  " + speedLabel(c.speed()) : "") + (c.label != null ? "  " + c.label : c.isText() ? "  " + c.text.content.replace('\n', ' ') : "");
         g.setFill(Color.color(0, 0, 0, thumbH > 0 ? 0.45 : 0));
         if (thumbH > 0) g.fillRect(x0 + 1, top, Math.min(cw, name.length() * 6.6 + 10), 16);
         g.setFill(thumbH > 0 ? Color.WHITE : theme.clipText());
@@ -1711,7 +1711,7 @@ public final class TimelineView extends Pane {
         double k0 = Math.floor((start - origin) / tw);
         for (double x = origin + k0 * tw; x < Math.min(x1, canvas.getWidth()); x += tw) {
             double mid = x + tw / 2;
-            double srcMs = c.sourceInMs + (mid - x0) / pxPerMs;
+            double srcMs = c.sourceInMs + (mid - x0) / pxPerMs * c.speed();
             int idx = image ? 0 : (int) Math.max(0, Math.min(frames.size() - 1, Math.round(srcMs / interval)));
             Image img = image(frames.get(idx), h);
             if (img == null || img.getProgress() < 1 || img.isError()) continue;
@@ -1752,6 +1752,13 @@ public final class TimelineView extends Pane {
         return img;
     }
 
+    /** "2×", "0,5×": a velocidade do trecho como aparece na tela. */
+    static String speedLabel(double s) {
+        java.text.NumberFormat nf = java.text.NumberFormat.getInstance();
+        nf.setMaximumFractionDigits(2);
+        return nf.format(s) + "×";
+    }
+
     /** Última miniatura pronta de cada arquivo (em qualquer tamanho). */
     private final Map<Path, Image> readyImages = new LinkedHashMap<>(64, 0.75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<Path, Image> e) { return size() > 300; }
@@ -1762,7 +1769,7 @@ public final class TimelineView extends Pane {
         g.setFill(theme.dark() ? Color.color(1, 1, 1, 0.55) : Color.color(0, 0, 0, 0.45));
         double mid = top + h / 2;
         double from = Math.max(x0, HEAD_W), to = Math.min(x1, canvas.getWidth());
-        double msPerPx = 1 / pxPerMs;
+        double msPerPx = c.speed() / pxPerMs; // no original (com a velocidade)
         for (double x = from; x < to; x += 2) {
             double s = c.sourceInMs + (x - x0) * msPerPx;
             int b0 = (int) (s / MediaCache.WAVE_STEP_MS), b1 = (int) ((s + 2 * msPerPx) / MediaCache.WAVE_STEP_MS);

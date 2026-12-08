@@ -474,7 +474,47 @@ final class AutoTest {
                 for (int i = 0; i < 20 && !com.emgn.newzeditor.io.ProjectFile.toJson(app.project).equals(start); i++) app.undo();
                 check(com.emgn.newzeditor.io.ProjectFile.toJson(app.project).equals(start), "desfazer tudo tira os marcadores");
                 app.dirty = false;
-                after(300, this::phaseF);
+                after(300, this::phaseSpeed);
+                });
+            });
+        });
+    }
+
+    // ---------------- Velocidade do trecho (v6)
+
+    private void phaseSpeed() {
+        line("");
+        line("VELOCIDADE");
+        String start = ProjectFile.toJson(app.project);
+        String c1 = app.project.clips.get(0).id;
+        long span = app.project.clips.get(0).sourceSpanMs();
+        long total0 = new Timeline(app.project).mainTotalMs();
+        app.selectClip(c1);
+        app.setClipSpeed(c1, 2);
+        Project.Clip c = app.project.clip(c1);
+        check(c.speed != null && c.speed == 2 && c.durationMs() == span / 2
+                        && new Timeline(app.project).mainTotalMs() == total0 - span / 2,
+                "2× deixa o " + c1 + " com metade do tempo na timeline (" + Main.fmt(c.durationMs()) + ")");
+        check(app.speedPanel.slider.getValue() == 1 && !app.speedRailB.isDisable(), "o painel Velocidade mostra 2×");
+        check(ProjectFile.toJson(app.project).contains("\"speed\": 2"), "o JSON grava \"speed\": 2");
+        app.showDetails(EditorApp.SPEED_TAB);
+        app.player.seek(0);
+        after(600, () -> {
+            app.player.play();
+            long[] at = new long[2];
+            after(400, () -> {
+                at[0] = System.nanoTime(); at[1] = app.player.positionMs();
+                after(1000, () -> {
+                    long wall = (System.nanoTime() - at[0]) / 1_000_000, moved = app.player.positionMs() - at[1];
+                    app.player.pause();
+                    check(Math.abs(moved - wall) < 250, "tocando a 2×: a agulha anda junto com o relógio (" + moved + " ms em " + wall + " ms)");
+                    shot("prova-velocidade.png");
+                    after(500, () -> {
+                        app.undo();
+                        check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z volta a velocidade normal");
+                        app.dirty = false;
+                        after(300, this::phaseF);
+                    });
                 });
             });
         });
