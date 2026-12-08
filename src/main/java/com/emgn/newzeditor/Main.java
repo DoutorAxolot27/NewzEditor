@@ -36,7 +36,10 @@ public final class Main {
             System.exit(validate(args.length > 1 ? Path.of(args[1]) : null));
         }
         if (args.length >= 2 && (args[0].equals("exportar") || args[0].equals("export"))) {
-            System.exit(export(Path.of(args[1]), args.length > 2 ? Path.of(args[2]) : null));
+            // opções: --cpu (sem placa de vídeo), --teste (720p30 rápido); o 3º argumento, se houver, é o MP4 de saída
+            java.util.List<String> exportArgs = java.util.Arrays.asList(args).subList(2, args.length);
+            Path outArg = exportArgs.stream().filter(a -> !a.startsWith("--")).findFirst().map(Path::of).orElse(null);
+            System.exit(export(Path.of(args[1]), outArg, exportArgs.contains("--cpu"), exportArgs.contains("--teste")));
         }
         if (args.length >= 2 && args[0].equals("autoteste")) {
             args = new String[] { "--autoteste", args[1], args.length > 2 ? args[2] : "testes" };
@@ -59,7 +62,9 @@ public final class Main {
         return loaded.hasErrors() ? 1 : 0;
     }
 
-    static int export(Path file, Path out) throws Exception {
+    static int export(Path file, Path out) throws Exception { return export(file, out, false, false); }
+
+    static int export(Path file, Path out, boolean cpu, boolean draft) throws Exception {
         PrintStream con = new PrintStream(System.out, true, StandardCharsets.UTF_8);
         ProjectFile.Loaded loaded = ProjectFile.read(file, MediaProbe.ffprobe());
         if (loaded.project() == null || loaded.hasErrors()) {
@@ -68,10 +73,14 @@ public final class Main {
         }
         Path target = out != null ? out : com.emgn.newzeditor.io.Exporter.suggestedOutput(file);
         con.println("Exportando para " + target.toAbsolutePath());
+        com.emgn.newzeditor.io.Exporter.Settings settings = com.emgn.newzeditor.io.Exporter.Settings.auto().withEncoder(cpu ? "cpu" : "auto");
+        if (draft) settings = settings.draft();
+        con.println("Codificador: " + (!cpu && com.emgn.newzeditor.io.Exporter.gpuAvailable() ? "placa de vídeo (h264_nvenc)" : "processador (x264)")
+                + (draft ? " · teste rápido 720p30" : ""));
         long t0 = System.nanoTime();
         int[] last = {-1};
         try {
-            new com.emgn.newzeditor.io.Exporter(loaded.project(), loaded.dir(), com.emgn.newzeditor.io.Exporter.Settings.auto())
+            new com.emgn.newzeditor.io.Exporter(loaded.project(), loaded.dir(), settings)
                     .withTextFrames(new com.emgn.newzeditor.ui.TextFramesFx())
                     .export(target, MediaProbe.ffprobe(), f -> {
                         int pct = (int) (f * 100);

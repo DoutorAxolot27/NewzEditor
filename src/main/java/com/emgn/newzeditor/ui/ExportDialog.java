@@ -45,10 +45,13 @@ final class ExportDialog {
                 new Quality("1080", 1080, false, "1080p", t("Qualidade superior")),
                 new Quality("720", 720, false, "720p", t("Arquivo menor, exportação mais rápida")),
                 new Quality("480", 480, false, "480p", t("Para rascunhos")),
+                new Quality("teste", 720, false, t("Teste rápido"), t("720p e 30 fps: só para conferir, sai bem mais rápido")),
                 new Quality("audio", 0, true, t("Somente áudio"), t("Só o som do projeto, em .m4a")));
     }
 
     static final String PREF_QUALITY = "exportQualidade";
+    /** Codificar na placa de vídeo NVIDIA quando existir (padrão: sim). */
+    static final String PREF_GPU = "exportPlaca";
 
     /** Escolhe a qualidade, pergunta onde salvar e exporta o que está na prévia agora (mesmo sem salvar o projeto). */
     static void chooseAndExport(EditorApp app) {
@@ -76,6 +79,12 @@ final class ExportDialog {
             options.getChildren().add(new VBox(1, rb, hint));
         }
         if (group.getSelectedToggle() == null) group.getToggles().get(1).setSelected(true);
+        javafx.scene.control.CheckBox gpuBox = new javafx.scene.control.CheckBox(t("Usar a placa de vídeo (NVIDIA) quando der"));
+        gpuBox.setId("exportar-placa");
+        gpuBox.setSelected(EditorApp.PREFS.getBoolean(PREF_GPU, true));
+        Label gpuHint = new Label(t("Bem mais rápido. Sem placa NVIDIA, exporta do jeito normal."));
+        gpuHint.getStyleClass().add("dica");
+        gpuHint.setPadding(new Insets(0, 0, 0, 26));
         Button go = new Button(t("Exportar"), Icons.icon(Icons.EXPORT));
         go.getStyleClass().add("primario");
         go.setDefaultButton(true);
@@ -86,13 +95,14 @@ final class ExportDialog {
         go.setOnAction(e -> {
             Quality chosen = (Quality) group.getSelectedToggle().getUserData();
             EditorApp.PREFS.put(PREF_QUALITY, chosen.key());
+            EditorApp.PREFS.putBoolean(PREF_GPU, gpuBox.isSelected());
             st.close();
             askFileAndExport(app, chosen);
         });
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
         HBox buttons = new HBox(8, spacer, cancel, go);
-        VBox root = new VBox(12, title, q, options, buttons);
+        VBox root = new VBox(12, title, q, options, new VBox(1, gpuBox, gpuHint), buttons);
         root.setPadding(new Insets(18));
         root.setPrefWidth(380);
         Scene scene = new Scene(root);
@@ -124,10 +134,16 @@ final class ExportDialog {
         export(app, out, null, settingsFor(quality));
     }
 
-    static Exporter.Settings settingsFor(Quality q) { return Exporter.Settings.auto().quality(q.maxHeight(), q.audioOnly()); }
+    static Exporter.Settings settingsFor(Quality q) {
+        Exporter.Settings s = withEncoderPref(Exporter.Settings.auto().quality(q.maxHeight(), q.audioOnly()));
+        return "teste".equals(q.key()) ? s.draft() : s;
+    }
+
+    /** Placa de vídeo ou não, como ficou escolhido na janela de exportação. */
+    static Exporter.Settings withEncoderPref(Exporter.Settings s) { return s.withEncoder(EditorApp.PREFS.getBoolean(PREF_GPU, true) ? "auto" : "cpu"); }
 
     /** Exporta mostrando o progresso. onFinished (pode ser null) recebe o erro, ou null se deu certo. */
-    static void export(EditorApp app, Path out, Consumer<String> onFinished) { export(app, out, onFinished, Exporter.Settings.auto()); }
+    static void export(EditorApp app, Path out, Consumer<String> onFinished) { export(app, out, onFinished, withEncoderPref(Exporter.Settings.auto())); }
 
     static void export(EditorApp app, Path out, Consumer<String> onFinished, Exporter.Settings settings) {
         Project snapshot = ProjectFile.copy(app.project);

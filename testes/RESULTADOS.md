@@ -1,5 +1,23 @@
 # Resultados dos testes
 
+## 08/12/2026 (22): exportação rápida com a placa de vídeo, em blocos e sem travar
+
+- Revisada e testada a mudança do outro chat no `Exporter` (projeto de 22 min → 15:44 com 231 trechos):
+  - linha de comando grande: as mídias entram pelo grafo (`movie`) e o grafo vai num arquivo (`-/filter_complex`);
+  - mais de 60 trechos: blocos de 30, juntados sem recodificar, e uma segunda passada com faixas extras, textos e legendas;
+  - imagem na principal com `-loop 1` (antes saía um quadro só).
+- Acrescentado:
+  - **placa de vídeo** (`h264_nvenc`) quando existir, com o x264 de reserva; opção na janela de exportação (ligada) e `--cpu` no terminal; qualidade da placa = número do x264 + 3 (com o mesmo número saía 27 Mbps; agora ~18);
+  - **Teste rápido** (720p, 30 fps) na janela e `--teste` no terminal;
+  - blocos leves: `.mkv` com som PCM (sem passar duas vezes pelo AAC), NVENC `constqp 16` ou x264 `superfast crf 15`; os blocos são apagados assim que juntados;
+  - **fade de 10 ms na emenda entre blocos** (antes faltava ali);
+  - arquivos de trabalho **ao lado do MP4** (não no C:, que encheu: "No space left on device") e conferência de espaço antes de começar, com aviso claro;
+  - **vigia do ffmpeg**: na 1ª exportação real um bloco ficou 53 min girando sem gravar nada; agora, 90 s sem avançar → encerra e refaz o passo (a 3ª vez sem a placa).
+- Ler o bruto na placa (`-hwaccel cuda`) não compensa: 60 s do bruto em 3,9 s no processador e 4,7 s na placa.
+- Testes novos: `ExportChunksTest` (72 trechos: duração do vídeo e do som, som de cada trecho, imagem na principal o tempo todo, emenda dos blocos sem estalo, faixa extra na segunda passada), `ExportGraphFileTest` (grafo em arquivo, sem nenhum `-i`), `ExportStallTest` (ffmpeg que gira sem gravar é encerrado e refeito). `gradlew test`: PASSOU.
+- Cópia do projeto real: **12 min 14 s** (antes 28 min); vídeo 944,017 s e som 944,020 s (15:44); tela final com o fundo verde e o meme no meio; nada sobrou da pasta de trabalho.
+- Não feito (do documento do outro chat): nivelar volume e limitador, fade de áudio nos trechos, posição/tamanho de imagem por cima, modelos na principal, aviso do validador em modelos, `sizeBytes` velho, áudio vinculado mixado junto.
+
 ## 08/12/2026 (21): prévia congelando com a agulha andando
 
 - Pedido: só deixando o vídeo tocar, a imagem da prévia parava e a timeline seguia.

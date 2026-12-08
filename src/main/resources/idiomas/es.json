@@ -696,5 +696,9 @@
   "Claude mudou: {0}": "Claude cambió: {0}",
   "Quando o Claude muda o projeto: o que mudou pisca na timeline, a agulha vai até lá e a prévia mostra o que ele está fazendo.": "Cuando Claude cambia el proyecto: lo que cambió parpadea en la línea de tiempo, el cabezal va hasta allí y la vista previa muestra lo que está haciendo.",
   "Ver o Claude editando ao vivo": "Ver a Claude editando en vivo",
-  "o arquivo do projeto": "el archivo del proyecto"
+  "o arquivo do projeto": "el archivo del proyecto",
+  "Teste rápido": "Prueba rápida",
+  "720p e 30 fps: só para conferir, sai bem mais rápido": "720p y 30 fps: solo para revisar, sale mucho más rápido",
+  "Usar a placa de vídeo (NVIDIA) quando der": "Usar la tarjeta de video (NVIDIA) cuando se pueda",
+  "Bem mais rápido. Sem placa NVIDIA, exporta do jeito normal.": "Mucho más rápido. Sin tarjeta NVIDIA, exporta de la forma normal."
 }

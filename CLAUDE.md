@@ -50,7 +50,7 @@ Editor de vídeo da EMGN Studio / Gota Studio para revisar edições feitas pelo
 ## Quando o usuário pedir para mexer no código do editor
 
 - Java 17 + JavaFX 17 + Gradle 8.8. Rodar: `.\gradlew.bat run`. Testes: `.\gradlew.bat test`.
-- Exportar pelo terminal: `.\gradlew.bat run -q --args="exportar projetos\<nome>\projeto.newz.json"` (gera `projetos\<nome>\exportado\projeto.mp4`).
+- Exportar pelo terminal: `.\gradlew.bat run -q --args="exportar projetos\<nome>\projeto.newz.json"` (gera `projetos\<nome>\exportado\projeto.mp4`). Usa a placa de vídeo NVIDIA (`h264_nvenc`) quando existir; `--cpu` força o x264 e `--teste` faz um 720p30 rápido só para conferir. Com mais de 60 trechos na principal, exporta em blocos de 30 (.mkv leve, som sem perda) e junta antes de pôr as faixas extras por cima.
 - Prova completa com a janela de verdade: `.\gradlew.bat run --args="autoteste exemplos\corte-simples\projeto.newz.json"` → grava `testes/autoteste-resultado.txt` e prints em `testes/`. Só o arrasto com o vídeo tocando, num projeto qualquer (cópia): `$env:NEWZ_AUTOTESTE_FASE="arrastar"` antes (opcional `$env:NEWZ_AUTOTESTE_ZOOM="2"`). Só tocar com e sem "Ajustar cores": `$env:NEWZ_AUTOTESTE_FASE="cores"`. Prévia congelando (imagem parada com a agulha andando): `$env:NEWZ_AUTOTESTE_FASE="congela"` (com `NEWZ_AUTOTESTE_DE` e `NEWZ_AUTOTESTE_SEG`). Travadas da janela (acima de 0,3 s) ficam em `travadas.log`.
 - Mapa do código (`src/main/java/com/emgn/newzeditor/`):
   - `model/Project.java`: dados do projeto · `model/Timeline.java`: timeline ↔ original · `model/ProjectDiff.java`: resumo de mudanças

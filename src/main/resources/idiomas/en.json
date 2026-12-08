@@ -696,5 +696,9 @@
   "Claude mudou: {0}": "Claude changed: {0}",
   "Quando o Claude muda o projeto: o que mudou pisca na timeline, a agulha vai até lá e a prévia mostra o que ele está fazendo.": "When Claude changes the project: what changed blinks on the timeline, the playhead goes there and the preview shows what it is doing.",
   "Ver o Claude editando ao vivo": "Watch Claude edit live",
-  "o arquivo do projeto": "the project file"
+  "o arquivo do projeto": "the project file",
+  "Teste rápido": "Quick test",
+  "720p e 30 fps: só para conferir, sai bem mais rápido": "720p at 30 fps: just to check, much faster",
+  "Usar a placa de vídeo (NVIDIA) quando der": "Use the graphics card (NVIDIA) when possible",
+  "Bem mais rápido. Sem placa NVIDIA, exporta do jeito normal.": "Much faster. Without an NVIDIA card, exports the normal way."
 }
