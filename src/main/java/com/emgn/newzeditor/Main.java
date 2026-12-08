@@ -109,6 +109,17 @@ public final class Main {
             sb.append(String.format("  %-6s %-5s  %9s → %-9s  \"%s\"%n", c.id, c.clipId,
                     s < 0 ? "?" : fmt(s), e < 0 ? "?" : fmt(e), c.text));
         }
+        if (!p.markers.isEmpty()) {
+            sb.append("\nMARCADORES (pedidos)  na timeline\n");
+            int n = 1;
+            for (Project.Marker m : p.markers) {
+                String at = fmt(m.atMs) + (m.durationMs == null ? "" : " → " + fmt(m.atMs + m.durationMs));
+                sb.append(String.format("  %d. %-4s %-22s %-8s \"%s\"%n", n++, m.id, at,
+                        m.done ? "feito" : "PENDENTE", m.note));
+                if (m.reply != null && !m.reply.isBlank())
+                    sb.append("       resposta: ").append(m.reply).append('\n');
+            }
+        }
         return sb.toString();
     }
 

@@ -35,6 +35,9 @@ public final class ProjectFile {
             "title", "createdBy", "notes", "output", "media", "tracks", "captions");
     private static final Set<String> ROOT_KEYS_V3 = Set.of("$schema", "format", "formatVersion", "timeUnit",
             "title", "createdBy", "notes", "output", "media", "tracks", "captions", "groups");
+    private static final Set<String> ROOT_KEYS_V5 = Set.of("$schema", "format", "formatVersion", "timeUnit",
+            "title", "createdBy", "notes", "output", "media", "tracks", "captions", "groups", "markers");
+    private static final Set<String> MARKER_KEYS = Set.of("id", "atMs", "durationMs", "note", "done", "reply");
     private static final Set<String> OUTPUT_KEYS = Set.of("width", "height", "fps");
     private static final Set<String> MEDIA_KEYS = Set.of("id", "path", "durationMs", "sizeBytes", "label");
     private static final Set<String> TRACK_KEYS = Set.of("id", "kind", "main", "label", "muted", "hidden", "locked", "volume", "clips");
@@ -102,7 +105,8 @@ public final class ProjectFile {
         boolean v1 = version != null && version == 1;
         boolean v3 = version != null && version >= 3;
         boolean v4 = version != null && version >= 4;
-        f.unknown(root, v1 ? ROOT_KEYS_V1 : v3 ? ROOT_KEYS_V3 : ROOT_KEYS_V2, "raiz");
+        boolean v5 = version != null && version >= 5;
+        f.unknown(root, v1 ? ROOT_KEYS_V1 : v5 ? ROOT_KEYS_V5 : v3 ? ROOT_KEYS_V3 : ROOT_KEYS_V2, "raiz");
         if (unit != null && !Project.TIME_UNIT.equals(unit))
             problems.add(Problem.error(Kind.STRUCTURE, "raiz", "timeUnit deve ser \"ms\" (milissegundos inteiros)"));
 
@@ -213,6 +217,28 @@ public final class ProjectFile {
                 f.unknown(o, GROUP_KEYS, w);
                 g.label = f.str(o, "label", w, false);
                 if (g.id != null) p.groups.add(g);
+            }
+        }
+
+        if (v5 && root.has("markers")) {
+            JsonArray markers = f.array(root, "markers");
+            for (int i = 0; markers != null && i < markers.size(); i++) {
+                String w = "markers[" + i + "]";
+                JsonObject o = f.object(markers.get(i), w);
+                if (o == null) continue;
+                Project.Marker m = new Project.Marker();
+                m.id = f.str(o, "id", w, true);
+                w = label(w, m.id);
+                f.unknown(o, MARKER_KEYS, w);
+                Long at = f.integer(o, "atMs", w, true);
+                m.durationMs = f.integer(o, "durationMs", w, false);
+                m.note = f.str(o, "note", w, true);
+                m.done = Boolean.TRUE.equals(f.bool(o, "done", w));
+                m.reply = f.str(o, "reply", w, false);
+                if (m.id != null && at != null && m.note != null) {
+                    m.atMs = at;
+                    p.markers.add(m);
+                }
             }
         }
 
@@ -524,6 +550,21 @@ public final class ProjectFile {
                 groups.add(o);
             }
             root.add("groups", groups);
+        }
+
+        if (!p.markers.isEmpty()) {
+            JsonArray markers = new JsonArray();
+            for (Project.Marker m : p.markers) {
+                JsonObject o = new JsonObject();
+                o.addProperty("id", m.id);
+                o.addProperty("atMs", m.atMs);
+                if (m.durationMs != null) o.addProperty("durationMs", m.durationMs);
+                o.addProperty("note", m.note);
+                if (m.done) o.addProperty("done", true);
+                if (m.reply != null) o.addProperty("reply", m.reply);
+                markers.add(o);
+            }
+            root.add("markers", markers);
         }
 
         JsonArray captions = new JsonArray();

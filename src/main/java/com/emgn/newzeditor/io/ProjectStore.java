@@ -98,6 +98,61 @@ public final class ProjectStore {
         }
     }
 
+    // ---------- renomear e excluir ----------
+
+    /**
+     * Troca o nome do projeto (o "title" no JSON, gravado como o editor grava) e, se a pasta é só dele, direto dentro
+     * da pasta de projetos, renomeia a pasta também (para o nome que o Claude e o Explorer mostram). Se a pasta não
+     * puder mudar (nome já usado, arquivo aberto em outro programa), fica só o nome novo. Devolve o arquivo do projeto.
+     * As mídias não mudam: as de midia/ vão junto com a pasta; as de fora continuam onde estão.
+     */
+    public static Path rename(Path file, String newTitle, Path projectsFolder, MediaProbe probe) throws IOException {
+        String name = newTitle == null ? "" : newTitle.trim();
+        if (name.isEmpty()) throw new IOException("nome vazio");
+        Project p = ProjectFile.parse(Files.readString(file, StandardCharsets.UTF_8).replace("﻿", ""), new ArrayList<Problem>());
+        if (p == null) throw new IOException("JSON com erro");
+        p.title = name;
+        List<Problem> r = ProjectFile.save(p, file, probe);
+        Problem bad = r.stream().filter(x -> x.isError() && x.kind() != Problem.Kind.MEDIA_MISSING).findFirst().orElse(null);
+        if (bad != null) throw new IOException(bad.message());
+        Path dir = file.toAbsolutePath().normalize().getParent();
+        if (!ownFolder(file, projectsFolder) || !dir.getParent().equals(projectsFolder.toAbsolutePath().normalize())) return file;
+        Path target = dir.resolveSibling(slug(name));
+        if (target.equals(dir) || Files.exists(target)) return file;
+        try {
+            Files.move(dir, target);
+            return target.resolve(file.getFileName());
+        } catch (IOException e) {
+            return file; // pasta em uso: fica só o nome novo
+        }
+    }
+
+    /** A pasta do projeto é só dele (projeto.newz.json dentro da pasta de projetos)? Aí excluir leva a pasta inteira. */
+    public static boolean ownFolder(Path file, Path projectsFolder) {
+        Path f = file.toAbsolutePath().normalize(), root = projectsFolder.toAbsolutePath().normalize();
+        Path dir = f.getParent();
+        return f.getFileName().toString().equals(PROJECT_FILE) && dir != null && !dir.equals(root) && dir.startsWith(root);
+    }
+
+    /** O que vai para a Lixeira ao excluir: a pasta inteira (se é só do projeto) ou só o arquivo .newz.json. */
+    public static Path deleteTarget(Path file, Path projectsFolder) {
+        return ownFolder(file, projectsFolder) ? file.toAbsolutePath().normalize().getParent() : file.toAbsolutePath().normalize();
+    }
+
+    /** Quantos arquivos há em midia/ do projeto e quanto ocupam (bytes): {arquivos, bytes}. */
+    public static long[] mediaFolderSize(Path file) {
+        long[] out = {0, 0};
+        Path media = file.toAbsolutePath().normalize().getParent().resolve(MEDIA_DIR);
+        if (!Files.isDirectory(media)) return out;
+        try (var s = Files.walk(media)) {
+            s.filter(Files::isRegularFile).forEach(f -> {
+                out[0]++;
+                try { out[1] += Files.size(f); } catch (IOException ignored) { }
+            });
+        } catch (IOException ignored) { }
+        return out;
+    }
+
     // ---------- capa ----------
 
     /**

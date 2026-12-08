@@ -1,4 +1,4 @@
-# Formato de projeto NewzEditor, versão 4
+# Formato de projeto NewzEditor, versão 5
 
 Um projeto é **um arquivo `.newz.json`** dentro de uma pasta, com as mídias ao lado (normalmente em `midia/`).
 
@@ -9,7 +9,7 @@ meu-video/
     └── clipe.mp4
 ```
 
-Esquema: `formato/newzeditor-projeto.v4.schema.json`. A v4 é a v3 com **faixas livres** (qualquer item em qualquer faixa extra) e **Ajustar cores** nos trechos (veja [Faixas livres e cores](#faixas-livres-e-cores-v4)). As versões 1, 2 e 3 (`newzeditor-projeto.v1.schema.json`, `v2`, `v3`) continuam abrindo; ao salvar, o editor grava na v4 e guarda o original como `.v3.bak` (ou `.v1.bak`, `.v2.bak`).
+Esquema: `formato/newzeditor-projeto.v5.schema.json`. A v5 é a v4 com **marcadores** (pedidos deixados na timeline para a IA; veja [Marcadores](#marcadores-v5)). A v4 trouxe as **faixas livres** (qualquer item em qualquer faixa extra) e **Ajustar cores** nos trechos (veja [Faixas livres e cores](#faixas-livres-e-cores-v4)). As versões 1 a 4 (`newzeditor-projeto.v1.schema.json` … `v4`) continuam abrindo; ao salvar, o editor grava na v5 e guarda o original como `.v4.bak` (ou `.v1.bak` … `.v3.bak`).
 
 ## Regras principais
 
@@ -32,6 +32,25 @@ Esquema: `formato/newzeditor-projeto.v4.schema.json`. A v4 é a v3 com **faixas 
 - Texto nunca vai na faixa principal; som (arquivo só de áudio) também não.
 
 **Ajustar cores** (`color`, opcional, em trecho de vídeo ou imagem de qualquer faixa): `{ "exposure": 40, "contrast": 20, "saturation": -30, "temperature": 50, "transparency": 10 }`. Os quatro primeiros vão de −100 a 100 (0 = normal); `transparency` vai de 0 a 100 (100 = invisível; na faixa principal escurece até o preto). Campo que falta vale 0. Vale na prévia e no MP4 (as mesmas contas).
+
+## Marcadores (v5)
+
+Marcadores são **pedidos que o usuário deixa em pontos do vídeo** para a IA fazer ("põe um efeito aqui", "deixa esse pedaço mais baixo"). Ficam na raiz, em `markers`, e não aparecem no vídeo final:
+
+```json
+"markers": [
+  { "id": "k1", "atMs": 12500, "note": "coloca um efeito de 67 aqui" },
+  { "id": "k2", "atMs": 30000, "durationMs": 4000, "note": "rebaixa o som pra virar meme",
+    "done": true, "reply": "volume do c3 em 30 % de 30,0 s a 34,0 s" }
+]
+```
+
+- `atMs`: instante **na timeline** (ms desde o começo do vídeo final, como a agulha do editor). `durationMs` (opcional): o pedido vale de `atMs` até `atMs + durationMs`.
+- `note`: o pedido, escrito pelo usuário. Não mude o texto do pedido.
+- `done`: `true` quando foi feito (sem o campo = pendente). `reply`: o que foi feito, curto, com os IDs e instantes.
+- O número que o usuário vê na bandeirinha ("marcador 2") é a **posição na lista** (1, 2, 3…), não o ID.
+
+**Como a IA trabalha com marcadores:** leia os marcadores sem `done`, faça cada pedido no ponto indicado (o instante da timeline diz qual trecho está ali: veja a tabela abaixo), depois ponha `"done": true` e um `reply` curto em cada um que fez. Se não der para fazer um pedido (ex.: efeito que o editor ainda não tem), deixe sem `done` e explique em `reply`. Não apague marcadores e não crie marcadores novos sem o usuário pedir.
 
 ## Texto animado e blocos (v3)
 
@@ -57,7 +76,7 @@ Esquema: `formato/newzeditor-projeto.v4.schema.json`. A v4 é a v3 com **faixas 
 
 ## Modelos (blocos prontos)
 
-Um modelo fica em `modelos/<nome>/modelo.newz.json`, na pasta do editor (vale para todos os projetos), com as cópias das mídias em `modelos/<nome>/midia/`. O arquivo é um **projeto comum (v4)** com a faixa principal vazia (`"clips": []`) e `title` com o nome do modelo. Os itens ficam nas faixas extras, com `timelineStartMs` contado do **começo do modelo** (o 1º item começa em 0); com 2 ou mais itens, todos ficam num bloco (`groups` com um item, `label` = nome do modelo).
+Um modelo fica em `modelos/<nome>/modelo.newz.json`, na pasta do editor (vale para todos os projetos), com as cópias das mídias em `modelos/<nome>/midia/`. O arquivo é um **projeto comum (v5)** com a faixa principal vazia (`"clips": []`) e `title` com o nome do modelo. Os itens ficam nas faixas extras, com `timelineStartMs` contado do **começo do modelo** (o 1º item começa em 0); com 2 ou mais itens, todos ficam num bloco (`groups` com um item, `label` = nome do modelo).
 
 Para pôr um modelo num projeto a partir do instante `T` (ms):
 
@@ -83,7 +102,7 @@ O trecho de 4000 a 7000 do arquivo foi removido. Uma legenda com `clipId: "c2"` 
 ```json
 {
   "format": "newzeditor-project",
-  "formatVersion": 4,
+  "formatVersion": 5,
   "timeUnit": "ms",
   "title": "Corte simples (exemplo)",
   "output": { "width": 1080, "height": 1920, "fps": 30 },
@@ -95,7 +114,8 @@ O trecho de 4000 a 7000 do arquivo foi removido. Uma legenda com `clipId: "c2"` 
       { "id": "c1", "mediaId": "m1", "sourceInMs": 0, "sourceOutMs": 4000, "color": { "exposure": 20, "temperature": 30 } },
       { "id": "c2", "mediaId": "m1", "sourceInMs": 7000, "sourceOutMs": 12000 } ] }
   ],
-  "captions": [ { "id": "t1", "clipId": "c2", "startMs": 200, "endMs": 2500, "text": "Pulamos 3 segundos!" } ]
+  "captions": [ { "id": "t1", "clipId": "c2", "startMs": 200, "endMs": 2500, "text": "Pulamos 3 segundos!" } ],
+  "markers": [ { "id": "k1", "atMs": 6000, "note": "põe um zoom aqui" } ]
 }
 ```
 
@@ -104,7 +124,7 @@ O trecho de 4000 a 7000 do arquivo foi removido. Uma legenda com `clipId: "c2"` 
 | Campo | Obrigatório | Descrição |
 | --- | --- | --- |
 | `format` | sim | Sempre `"newzeditor-project"` |
-| `formatVersion` | sim | `4` nesta versão (1, 2 e 3 também abrem) |
+| `formatVersion` | sim | `5` nesta versão (1 a 4 também abrem) |
 | `timeUnit` | sim | Sempre `"ms"` |
 | `title`, `createdBy`, `notes` | não | Texto livre. `createdBy`: `claude`, `gpt`, `editor` ou `humano` |
 | `output.width`, `height`, `fps` | não (os três juntos) | Tamanho e fps do MP4. Largura e altura pares, de 16 a 7680; fps de 1 a 120. Sem `output`, vale o da 1ª mídia de vídeo |
@@ -121,10 +141,11 @@ O trecho de 4000 a 7000 do arquivo foi removido. Uma legenda com `clipId: "c2"` 
 | trecho de texto: `id`, `timelineStartMs`, `durationMs`, `text.content` | sim (v3) | Texto na tela; `animIn`, `animOut` e o resto de `text` são opcionais |
 | `groups[].id`, `label` | não (v3) | Blocos |
 | `captions[].id`, `clipId`, `startMs`, `endMs`, `text` | sim | Legenda presa ao trecho |
+| `markers[].id`, `atMs`, `note` | não (v5) | Marcador: pedido para a IA num instante da timeline; `durationMs`, `done` e `reply` são opcionais |
 
 ## O que o editor confere ao abrir e ao salvar
 
-- Estrutura igual ao esquema v4 (ou v1/v2/v3, para arquivos antigos). Ao abrir um arquivo v1 a v3, as faixas de áudio vão para antes da principal e as de vídeo e texto para depois, todas viram `"any"` e os nomes automáticos ("Música", "Texto"…) saem.
+- Estrutura igual ao esquema v5 (ou v1 a v4, para arquivos antigos). Ao abrir um arquivo v1 a v3, as faixas de áudio vão para antes da principal e as de vídeo e texto para depois, todas viram `"any"` e os nomes automáticos ("Música", "Texto"…) saem.
 - Texto: conteúdo, tamanho, posição, cores e tipos de animação válidos; `groupId` que existe em `groups` (bloco vazio gera aviso).
 - IDs repetidos; `mediaId` e `clipId` que não existem.
 - Uma, e só uma, faixa principal de vídeo.
@@ -134,6 +155,7 @@ O trecho de 4000 a 7000 do arquivo foi removido. Uma legenda com `clipId: "c2"` 
 - Volume de 0 a 2; `output` com tamanho par e fps de 1 a 120.
 - Cores dentro dos limites; texto ou som na faixa principal é erro.
 - Caminho com `\` (erro) ou absoluto (aviso).
+- Marcadores: pedido não vazio, `atMs` não negativo, `durationMs` maior que 0, IDs sem repetir; marcador depois do fim do vídeo gera aviso.
 - Projeto sem trechos abre normalmente, com o aviso "projeto vazio" (é assim que um projeto novo começa). Só a exportação exige pelo menos um trecho.
 - A prévia e o MP4 usam todas as faixas: vídeo e imagem das faixas depois da principal por cima (centralizados, encaixados no quadro), som de cada faixa misturado (volume da faixa × volume do trecho), texto animado e legendas por cima de tudo. Faixa oculta (`hidden`) não aparece (o som dela continua); faixa muda (`muted`) fica em silêncio. Trecho extra que passa do fim da faixa principal gera aviso: a parte que passa não toca nem entra no MP4.
 

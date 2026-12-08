@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Projeto NewzEditor (formato v4: v3 + faixas livres e cores do trecho). Tempos sempre em milissegundos inteiros.
+ * Projeto NewzEditor (formato v5: v4 + marcadores com pedidos para a IA; v4: faixas livres e cores do trecho). Tempos sempre em milissegundos inteiros.
  * <p>
  * {@link #tracks} tem todas as faixas, na ordem das camadas (as de depois ficam por cima).
  * Uma delas é a faixa principal ({@link #main}): trechos em sequência, sem buraco, como na v1.
@@ -12,7 +12,7 @@ import java.util.List;
  */
 public final class Project {
     public static final String FORMAT = "newzeditor-project";
-    public static final int FORMAT_VERSION = 4;
+    public static final int FORMAT_VERSION = 5;
     public static final String TIME_UNIT = "ms";
 
     public String title;
@@ -28,6 +28,8 @@ public final class Project {
     public final List<Caption> captions = new ArrayList<>();
     /** Blocos (v3): itens das faixas extras que andam juntos; cada trecho aponta com groupId. */
     public final List<Group> groups = new ArrayList<>();
+    /** Marcadores (v5): pedidos deixados na timeline para a IA. Não aparecem no vídeo. */
+    public final List<Marker> markers = new ArrayList<>();
 
     public Project() {
         main.id = "v1";
@@ -223,6 +225,24 @@ public final class Project {
     public static final class Group {
         public String id;
         public String label;
+    }
+
+    /** Marcador (v5): um pedido num instante (ou trecho) da timeline. */
+    public static final class Marker {
+        public String id;
+        /** Instante na timeline (ms desde o começo do vídeo final). */
+        public long atMs;
+        /** Opcional: o pedido vale de atMs até atMs + durationMs. */
+        public Long durationMs;
+        public String note;
+        public boolean done;
+        /** O que foi feito (escrito por quem fez o pedido: Claude, GPT). */
+        public String reply;
+    }
+
+    public Marker marker(String id) {
+        for (Marker m : markers) if (m.id.equals(id)) return m;
+        return null;
     }
 
     public static final class Caption {

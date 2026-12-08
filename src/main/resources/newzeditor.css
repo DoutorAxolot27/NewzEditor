@@ -339,3 +339,32 @@
 .titulo-grupo { -fx-font-weight: bold; -fx-font-size: 13px; -fx-text-fill: -texto; }
 .grupo-config { -fx-padding: 0 0 8 0; -fx-border-color: transparent transparent -borda transparent; -fx-border-width: 0 0 1 0; }
 .rolagem-config, .rolagem-config > .viewport { -fx-background-color: transparent; -fx-background: transparent; }
+
+/* "⋯" no canto da capa do projeto (menu inicial) */
+.mais-cartao {
+    -fx-background-color: rgba(40, 43, 48, 0.9);
+    -fx-border-color: rgba(255, 255, 255, 0.28);
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-text-fill: #ffffff;
+    -fx-font-size: 13px;
+    -fx-padding: 0 10 0 10;
+    -fx-min-width: 44;
+    -fx-pref-height: 30;
+    -fx-max-height: 30;
+    -fx-cursor: hand;
+}
+.mais-cartao:hover { -fx-background-color: -destaque; -fx-border-color: -destaque; }
+.menu-item.perigo .label { -fx-text-fill: #e5534b; }
+/* menu do "•••" do cartão: maior, fácil de clicar */
+.menu-cartao { -fx-padding: 6 0 6 0; }
+.menu-cartao .menu-item { -fx-padding: 9 22 9 16; -fx-pref-width: 210; }
+.menu-cartao .menu-item .label { -fx-font-size: 14px; }
+/* número do marcador na lista (mesma cor da bandeirinha na régua) */
+.marcador-num {
+    -fx-text-fill: #14161a;
+    -fx-font-weight: bold;
+    -fx-font-size: 11px;
+    -fx-padding: 0 6 0 6;
+    -fx-background-radius: 4;
+}

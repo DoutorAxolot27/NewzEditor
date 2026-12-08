@@ -81,6 +81,16 @@ public final class TimelineView extends Pane {
     private LongConsumer onSeek = ms -> {};
     private Consumer<String> onClipClicked = id -> {};
     private Consumer<String> onCaptionClicked = id -> {};
+    private Consumer<String> onMarkerClicked = id -> {};
+    private BiConsumer<String, Long> onMarkerMoved = (id, ms) -> {};
+    /** Marcador escolhido (contorno branco na bandeirinha). */
+    String selectedMarker;
+    /** Bandeirinha sendo arrastada na régua. */
+    private String markerGrab;
+    private double markerGrabX;
+    private double markerGrabOffset;
+    private boolean markerDragging;
+    private long markerDragMs;
     private Consumer<String> onTrackSelected = id -> {};
     private BiConsumer<String, String> onTrackToggle = (id, what) -> {};
     private TrackMenu onTrackMenu = (id, x, y) -> {};
@@ -141,6 +151,9 @@ public final class TimelineView extends Pane {
     public void setOnSeek(LongConsumer c) { onSeek = c; }
     public void setOnClipClicked(Consumer<String> c) { onClipClicked = c; }
     public void setOnCaptionClicked(Consumer<String> c) { onCaptionClicked = c; }
+    public void setOnMarkerClicked(Consumer<String> c) { onMarkerClicked = c; }
+    public void setOnMarkerMoved(BiConsumer<String, Long> c) { onMarkerMoved = c; }
+    public void selectMarker(String id) { selectedMarker = id; draw(); }
     public void setOnTrackSelected(Consumer<String> c) { onTrackSelected = c; }
     /** what: "mudo", "solo", "escondida" ou "travada". */
     public void setOnTrackToggle(BiConsumer<String, String> c) { onTrackToggle = c; }
@@ -700,6 +713,23 @@ public final class TimelineView extends Pane {
             draw();
             return;
         }
+        if (y < RULER_H) {
+            // bandeirinha de marcador na régua: escolhe (e pode arrastar para mudar o instante)
+            String mk = markerAt(x, y);
+            if (mk != null) {
+                selectedMarker = mk;
+                onMarkerClicked.accept(mk);
+                if (e.getButton() == MouseButton.PRIMARY) {
+                    markerGrab = mk;
+                    markerGrabX = x;
+                    markerDragging = false;
+                    markerDragMs = project.marker(mk).atMs;
+                    markerGrabOffset = x - msToX(markerDragMs); // a bandeirinha não pula para o mouse
+                }
+                draw();
+                return;
+            }
+        }
         long ms = xToMs(x);
         if (y >= RULER_H) {
             double[] at = addTextRect();
@@ -769,6 +799,13 @@ public final class TimelineView extends Pane {
 
     private void dragged(MouseEvent e) {
         if (timeline == null) return;
+        if (markerGrab != null) {
+            if (!markerDragging && Math.abs(e.getX() - markerGrabX) < DRAG_START_PX) return;
+            markerDragging = true;
+            markerDragMs = Math.max(0, xToMs(e.getX() - markerGrabOffset));
+            draw();
+            return;
+        }
         if (boxing) { boxX1 = e.getX(); boxY1 = e.getY(); draw(); return; }
         if (grab != null) {
             if (!dragging && Math.abs(e.getX() - grab.x()) < DRAG_START_PX && Math.abs(e.getY() - grab.y()) < DRAG_START_PX) return;
@@ -802,6 +839,18 @@ public final class TimelineView extends Pane {
     public void setOnScrub(LongConsumer c) { onScrub = c; }
 
     private void released(MouseEvent e) {
+        if (markerGrab != null) {
+            String id = markerGrab;
+            boolean moved = markerDragging;
+            long at = markerDragMs;
+            markerGrab = null;
+            markerDragging = false;
+            Project.Marker m = project == null ? null : project.marker(id);
+            if (m != null && moved && at != m.atMs) onMarkerMoved.accept(id, at);
+            else if (m != null) onSeek.accept(m.atMs); // só clique: a agulha vai até o marcador
+            draw();
+            return;
+        }
         if (boxing) { boxX1 = e.getX(); boxY1 = e.getY(); finishBox(); return; }
         if (scrubbing) {
             scrubbing = false;
@@ -1063,6 +1112,7 @@ public final class TimelineView extends Pane {
 
     private Cursor cursorFor(double x, double y) {
         if (dragging) return canvas.getCursor();
+        if (y < RULER_H && markerAt(x, y) != null) return Cursor.HAND;
         Grab g = timeline == null ? null : hitAt(x, y);
         if (g == null || (g.track() != null && g.track().locked)) return Cursor.DEFAULT;
         return isMove(g.kind()) ? Cursor.OPEN_HAND : Cursor.H_RESIZE;
@@ -1103,18 +1153,25 @@ public final class TimelineView extends Pane {
     double[] benchScrubForTest(double x0, double x1, int frameCount) {
         double y = RULER_H / 2.0;
         fire(MouseEvent.MOUSE_PRESSED, x0, y, false);
-        long total = 0;
-        for (int f = 1; f <= frameCount; f++) {
+        // os primeiros quadros aquecem (JIT, cache das miniaturas) e não entram na conta
+        int warm = 10;
+        double[] ms = new double[frameCount];
+        for (int f = 1 - warm; f <= frameCount; f++) {
             long t0 = System.nanoTime();
             for (int k = 1; k <= 8; k++) {
-                double x = x0 + (x1 - x0) * ((f - 1) * 8 + k) / (frameCount * 8.0);
+                double x = x0 + (x1 - x0) * (Math.max(0, f - 1) * 8 + k) / (frameCount * 8.0);
                 fire(MouseEvent.MOUSE_DRAGGED, x, y, false);
             }
             frames.handle(0);
-            total += System.nanoTime() - t0;
+            if (f >= 1) ms[f - 1] = (System.nanoTime() - t0) / 1e6;
         }
         fire(MouseEvent.MOUSE_RELEASED, x1, y, false);
-        return new double[]{total / 1e6 / frameCount, positionMs};
+        // mediana: um engasgo do Windows ou do coletor de lixo num quadro não muda o resultado
+        double mean = java.util.Arrays.stream(ms).average().orElse(0);
+        double[] sorted = ms.clone();
+        java.util.Arrays.sort(sorted);
+        double median = sorted[sorted.length / 2], max = sorted[sorted.length - 1];
+        return new double[]{median, positionMs, mean, max};
     }
 
     /**
@@ -1125,7 +1182,7 @@ public final class TimelineView extends Pane {
         fire(MouseEvent.MOUSE_PRESSED, x0, y, true);
         fire(MouseEvent.MOUSE_DRAGGED, x0 + DRAG_START_PX * 2, y, true);
         javafx.scene.Parent root = canvas.getScene().getRoot();
-        long frame = 0, layout = 0, render = 0;
+        double[] frame = new double[steps], layout = new double[steps], render = new double[steps];
         javafx.scene.image.WritableImage shot = null;
         for (int i = 1; i <= steps; i++) {
             double x = x0 + (x1 - x0) * i / steps;
@@ -1138,21 +1195,30 @@ public final class TimelineView extends Pane {
             long t2 = System.nanoTime();
             shot = canvas.snapshot(null, shot); // pinta de verdade os comandos do quadro (placa de vídeo)
             long t3 = System.nanoTime();
-            frame += t1 - t0;
-            layout += t2 - t1;
-            render += t3 - t2;
+            frame[i - 1] = (t1 - t0) / 1e6;
+            layout[i - 1] = (t2 - t1) / 1e6;
+            render[i - 1] = (t3 - t2) / 1e6;
         }
         cancelDrag();
         // base de comparação: o mesmo "print" de uma tela vazia do mesmo tamanho (custo de ler a imagem de volta)
         Canvas empty = new Canvas(canvas.getWidth(), canvas.getHeight());
         javafx.scene.image.WritableImage e = null;
-        long t0 = System.nanoTime();
+        double[] base = new double[steps];
         for (int i = 0; i < steps; i++) {
+            long t0 = System.nanoTime();
             empty.getGraphicsContext2D().fillRect(0, 0, 10, 10);
             e = empty.snapshot(null, e);
+            base[i] = (System.nanoTime() - t0) / 1e6;
         }
-        double baseline = (System.nanoTime() - t0) / 1e6 / steps;
-        return new double[]{frame / 1e6 / steps, layout / 1e6 / steps, render / 1e6 / steps - baseline, baseline};
+        // medianas: um engasgo do Windows ou do coletor de lixo num passo não muda o resultado
+        double baseline = median(base);
+        return new double[]{median(frame), median(layout), Math.max(0, median(render) - baseline), baseline};
+    }
+
+    private static double median(double[] v) {
+        double[] s = v.clone();
+        java.util.Arrays.sort(s);
+        return s[s.length / 2];
     }
 
     private void fire(javafx.event.EventType<MouseEvent> type, double x, double y, boolean alt) { fire(type, x, y, false, false, alt, 1); }
@@ -1245,6 +1311,7 @@ public final class TimelineView extends Pane {
         drawAddAudio(g);
         drawAddText(g);
         drawRuler(g, w);
+        drawMarkers(g, w, h);
 
         // mais faixas do que cabem: barrinha à direita (role com a roda do mouse)
         double view = rowsViewHeight(), content = contentHeight();
@@ -1274,6 +1341,82 @@ public final class TimelineView extends Pane {
         }
         drawDropHint(g, w, h);
         drawDragBadge(g, w, h);
+    }
+
+    // ---------------------------------------------------------------- marcadores (pedidos para a IA)
+
+    static final double FLAG_W = 20, FLAG_H = 15;
+
+    private long markerShownMs(Project.Marker m) { return m.id.equals(markerGrab) && markerDragging ? markerDragMs : m.atMs; }
+
+    /** Bandeirinha de marcador no ponto (x, y) da régua, ou null. A de cima (desenhada por último) ganha. */
+    private String markerAt(double x, double y) {
+        if (project == null || y < 2 || y > 3 + FLAG_H + 2) return null;
+        String hit = null;
+        for (Project.Marker m : project.markers) {
+            double mx = msToX(markerShownMs(m));
+            if (mx >= HEAD_W - 1 && x >= mx - 2 && x <= mx + FLAG_W + 1) hit = m.id;
+        }
+        return hit;
+    }
+
+    /** Pendente: laranja; feito: verde. */
+    static Color markerColor(Project.Marker m) { return m.done ? Color.web("#3fb950") : Color.web("#f5a524"); }
+
+    private void drawMarkers(GraphicsContext g, double w, double h) {
+        if (project == null || project.markers.isEmpty()) return;
+        g.setFont(Font.font("Segoe UI", FontWeight.BOLD, 10));
+        g.setTextAlign(TextAlignment.CENTER);
+        g.setTextBaseline(VPos.CENTER);
+        for (int i = 0; i < project.markers.size(); i++) {
+            Project.Marker m = project.markers.get(i);
+            long at = markerShownMs(m);
+            double x = msToX(at);
+            Color c = markerColor(m);
+            if (m.durationMs != null) {
+                // marcador de trecho: faixa colorida na régua e sombra leve sobre as faixas
+                double x0 = Math.max(HEAD_W, x), x1 = Math.min(w, msToX(at + m.durationMs));
+                if (x1 > x0) {
+                    g.setFill(Color.color(c.getRed(), c.getGreen(), c.getBlue(), 0.10));
+                    g.fillRect(x0, RULER_H, x1 - x0, h - RULER_H);
+                    g.setFill(Color.color(c.getRed(), c.getGreen(), c.getBlue(), 0.85));
+                    g.fillRect(x0, RULER_H - 4, x1 - x0, 4);
+                }
+            }
+            if (x < HEAD_W - 1 || x > w) continue;
+            g.setStroke(Color.color(c.getRed(), c.getGreen(), c.getBlue(), 0.7));
+            g.setLineWidth(1.5);
+            g.setLineDashes(4, 3);
+            g.strokeLine(x + 0.75, RULER_H, x + 0.75, h);
+            g.setLineDashes((double[]) null);
+            g.setFill(c);
+            g.fillRect(x, 3, 2, RULER_H - 3); // mastro
+            g.fillRoundRect(x, 3, FLAG_W, FLAG_H, 5, 5);
+            if (m.id.equals(selectedMarker)) {
+                g.setStroke(Color.WHITE);
+                g.setLineWidth(1.5);
+                g.strokeRoundRect(x, 3, FLAG_W, FLAG_H, 5, 5);
+            }
+            g.setFill(Color.web("#14161a"));
+            g.fillText(String.valueOf(i + 1), x + FLAG_W / 2 + 1, 3 + FLAG_H / 2);
+        }
+        g.setLineWidth(1);
+        g.setTextAlign(TextAlignment.LEFT);
+        g.setTextBaseline(VPos.TOP);
+    }
+
+    /** Para o autoteste: x da bandeirinha do marcador na tela (-1 se fora). */
+    double markerXForTest(String id) {
+        Project.Marker m = project == null ? null : project.marker(id);
+        return m == null ? -1 : msToX(m.atMs);
+    }
+
+    /** Para o autoteste: arrasta a bandeirinha de x0 para x1 na régua. */
+    void dragMarkerForTest(double x0, double x1) {
+        double y = 3 + FLAG_H / 2;
+        fire(MouseEvent.MOUSE_PRESSED, x0 + FLAG_W / 2, y, false);
+        for (int i = 1; i <= 6; i++) fire(MouseEvent.MOUSE_DRAGGED, x0 + FLAG_W / 2 + (x1 - x0) * i / 6, y, false);
+        fire(MouseEvent.MOUSE_RELEASED, x1 + FLAG_W / 2, y, false);
     }
 
     private Color headerBg() { return theme.headerBg(); }
@@ -1428,6 +1571,9 @@ public final class TimelineView extends Pane {
         return theme.clipFill(i);
     }
 
+    /** Altura da onda embaixo das miniaturas do vídeo: cresce junto com a faixa (18 px na altura normal). */
+    static double waveStripH(double hgt) { return Math.max(18, Math.round(hgt * 0.3)); }
+
     private void drawClip(GraphicsContext g, Project.Track t, Project.Clip c, int i, double x0, double x1, double top, double hgt) {
         double cw = Math.max(2, x1 - x0 - 2);
         if (!t.main && cw < 6) { x0 = (x0 + x1) / 2 - 4; cw = 6; } // item fininho: aparece com 6 px para dar para ver e pegar
@@ -1445,7 +1591,7 @@ public final class TimelineView extends Pane {
         double thumbH = 0;
         Project.TrackKind kind = project.kindOf(c);
         if (kind == Project.TrackKind.VIDEO && file != null && cache != null && hgt >= 40) {
-            thumbH = hgt - 18;
+            thumbH = hgt - waveStripH(hgt);
             drawThumbs(g, c, file, image, x0 + 1, x1 - 1, top, thumbH);
         }
         // forma de onda: áudio na faixa toda, vídeo na faixa de baixo

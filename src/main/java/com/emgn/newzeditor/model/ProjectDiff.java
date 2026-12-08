@@ -71,6 +71,17 @@ public final class ProjectDiff {
         for (Project.Caption b : before.captions)
             if (caption(after, b.id) == null) out.add(t("Legenda {0} removida", b.id));
 
+        for (Project.Marker a : after.markers) {
+            Project.Marker b = before.marker(a.id);
+            if (b == null) { out.add(t("Marcador {0} adicionado em {1} ms: \"{2}\"", a.id, a.atMs, a.note)); continue; }
+            if (a.done && !b.done) out.add(t("Marcador {0} feito", a.id) + (a.reply != null ? ": " + a.reply : ""));
+            else if (!a.done && b.done) out.add(t("Marcador {0} voltou a pendente", a.id));
+            field(out, t("Marcador {0}", a.id), t("instante"), b.atMs, a.atMs);
+            field(out, t("Marcador {0}", a.id), t("pedido"), b.note, a.note);
+        }
+        for (Project.Marker b : before.markers)
+            if (after.marker(b.id) == null) out.add(t("Marcador {0} removido", b.id));
+
         field(out, t("Projeto"), t("saída"), output(before.output), output(after.output));
         field(out, t("Projeto"), t("título"), before.title, after.title);
         field(out, t("Projeto"), t("autor"), before.createdBy, after.createdBy);

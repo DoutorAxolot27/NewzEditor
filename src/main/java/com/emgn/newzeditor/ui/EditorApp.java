@@ -378,6 +378,27 @@ public final class EditorApp extends Application {
         PREFS.put("recentes", String.join("\n", list));
     }
 
+    /** Projeto renomeado (a pasta mudou): o recente aponta para o caminho novo, no mesmo lugar da lista. */
+    void replaceRecent(Path old, Path now) {
+        if (AutoTest.running) return;
+        List<String> list = new ArrayList<>();
+        for (Path p : recentProjects()) list.add((p.equals(old) ? now : p).toString());
+        PREFS.put("recentes", String.join("\n", list));
+    }
+
+    /** Manda para a Lixeira do Windows (nunca apaga de vez). O autoteste troca por uma que apaga só a cópia de teste. */
+    static java.util.function.Predicate<Path> trash = EditorApp::moveToTrash;
+
+    static boolean moveToTrash(Path p) {
+        try {
+            return java.awt.Desktop.isDesktopSupported()
+                    && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.MOVE_TO_TRASH)
+                    && java.awt.Desktop.getDesktop().moveToTrash(p.toFile());
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     void forgetRecent(Path f) {
         List<String> list = new ArrayList<>();
         for (Path p : recentProjects()) if (!p.equals(f)) list.add(p.toString());
@@ -405,7 +426,7 @@ public final class EditorApp extends Application {
         try {
             Path f = com.emgn.newzeditor.io.ProjectStore.create(projectsFolder(), name);
             open(f);
-            addMediaFiles(media);
+            addMediaFiles(media, true); // projeto criado a partir do vídeo: ele já entra na timeline
         } catch (IOException e) {
             alert(Alert.AlertType.ERROR, t("Não consegui criar o projeto"), e.getMessage());
         }
@@ -952,6 +973,8 @@ public final class EditorApp extends Application {
         colorRailB = railButton(Icons.PALETTE, t("Cores"), t("Ajustar cores do trecho escolhido: exposição, contraste, saturação, temperatura e transparência"), () -> railTab(COLOR_TAB));
         colorRailB.setDisable(true);
         rightRail.add(colorRailB); // índice 8 = aba 8
+        markerRailB = railButton(Icons.FLAG, t("Marcadores"), t("Marcadores: pedidos para o Claude em pontos do vídeo"), () -> railTab(MARKER_TAB));
+        rightRail.add(markerRailB); // índice 9 = aba 9
         Region sep = new Region();
         sep.getStyleClass().add("trilho-separador");
         Region railSpace = new Region();
@@ -966,7 +989,7 @@ public final class EditorApp extends Application {
         });
         rightRail.get(4).setTooltip(new Tooltip(t("Claude, JSON e Mudanças: clique de novo para esconder o painel")));
         // "Trechos" saiu da barra: cortar, mover, apagar e o volume já estão na timeline e no painel Áudio
-        rail.getChildren().add(rightRail.get(1));
+        rail.getChildren().addAll(rightRail.get(1), markerRailB);
         rail.getChildren().addAll(sep, audioRailB, colorRailB, textRailB, railSpace, rightRail.get(4), settingsB);
         rail.setPadding(new Insets(8, 4, 8, 4));
         rail.getStyleClass().add("trilho");
@@ -981,7 +1004,7 @@ public final class EditorApp extends Application {
         else showDetails(tab);
     }
 
-    private void showDetails(int tab) {
+    void showDetails(int tab) {
         if (!PREFS.getBoolean("verDetalhes", true)) togglePane("verDetalhes");
         tabs.getSelectionModel().select(tab);
         updateRails();
@@ -1036,6 +1059,10 @@ public final class EditorApp extends Application {
     /** Aba "Ajustar cores" (v4) do trecho de vídeo ou imagem escolhido. */
     static final int COLOR_TAB = 8;
     final ColorPanel colorPanel = new ColorPanel(this);
+    /** Aba "Marcadores" (v5): pedidos para o Claude na timeline. */
+    static final int MARKER_TAB = 9;
+    final MarkerPanel markerPanel = new MarkerPanel(this);
+    Button markerRailB;
     Button colorRailB;
     Button textRailB;
     Button audioRailB;
@@ -1070,6 +1097,8 @@ public final class EditorApp extends Application {
         // clique num trecho: abre Trechos, menos quando o painel Áudio está aberto (ele passa a mostrar o trecho clicado)
         timelineView.setOnClipClicked(id -> { selectClip(id); Project.Clip c = project == null ? null : project.clip(id); if (c != null && c.isText()) showDetails(TEXT_TAB); }); // o painel Trechos saiu da barra: a aba aberta continua
         timelineView.setOnCaptionClicked(id -> { tabs.getSelectionModel().select(1); selectCaption(id); });
+        timelineView.setOnMarkerClicked(id -> { showDetails(MARKER_TAB); markerPanel.select(id); });
+        timelineView.setOnMarkerMoved((id, ms) -> changeMarker(id, t("instante {0}", Main.fmt(ms)), m -> m.atMs = ms));
         timelineView.setOnTrackToggle(this::toggleTrack);
         timelineView.setOnTrackMenu(this::trackMenu);
         timelineView.setOnEdit(this::dragEdit);
@@ -1096,7 +1125,8 @@ public final class EditorApp extends Application {
                 new Tab(t("Configurações"), settings.node()),
                 new Tab(t("Áudio"), audioPanel.node()),
                 new Tab(t("Texto"), textPanel.node()),
-                new Tab(t("Cores"), colorPanel.node()));
+                new Tab(t("Cores"), colorPanel.node()),
+                new Tab(t("Marcadores"), markerPanel.node()));
         int savedTab = Math.min(PREFS.getInt("aba", 1), tabs.getTabs().size() - 1);
         tabs.getSelectionModel().select(savedTab <= 0 ? 1 : savedTab); // Trechos não tem mais ícone: abre em Legendas
         tabs.getSelectionModel().selectedIndexProperty().addListener((o, a, b) -> PREFS.putInt("aba", b.intValue()));
@@ -1409,6 +1439,7 @@ public final class EditorApp extends Application {
         layers.setProject(project, file.getParent(), soloTracks);
         textLayer.setProject(project);
         player.setProject(project, file.getParent());
+        markerPanel.refresh();
 
         filling = true;
         Timeline tl = new Timeline(project);
@@ -1867,6 +1898,54 @@ public final class EditorApp extends Application {
         refreshAll(List.of());
     }
 
+    // ---------------------------------------------------------------- marcadores (pedidos para o Claude)
+
+    /** Pergunta o pedido e põe um marcador no cursor. */
+    void addMarkerAtCursor() {
+        if (project == null) return;
+        player.pause();
+        javafx.scene.control.TextInputDialog d = new javafx.scene.control.TextInputDialog();
+        d.setTitle(t("Novo marcador"));
+        d.setHeaderText(t("O que fazer em {0}?", Main.fmt(player.positionMs())));
+        d.setContentText(t("Pedido:"));
+        d.getEditor().setPromptText(t("ex.: põe um efeito de zoom aqui"));
+        d.getEditor().setPrefColumnCount(32);
+        styleDialog(d);
+        d.showAndWait().map(String::trim).filter(s -> !s.isEmpty()).ifPresent(note -> {
+            String id = addMarker(player.positionMs(), note);
+            showDetails(MARKER_TAB);
+            markerPanel.select(id);
+        });
+    }
+
+    /** Marcador novo no instante at (ms da timeline). Devolve o ID. */
+    String addMarker(long at, String note) {
+        String id = nextId("k", project.markers.stream().map(x -> x.id).toList());
+        edit(t("marcador em {0}", Main.fmt(at)), () -> {
+            Project.Marker m = new Project.Marker();
+            m.id = id;
+            m.atMs = Math.max(0, at);
+            m.note = note;
+            project.markers.add(m);
+        });
+        timelineView.selectMarker(id);
+        setStatus(t("Marcador {0} em {1}. Peça ao Claude: \"faz os marcadores\"", project.markers.size(), Main.fmt(at)) + undoHint());
+        return id;
+    }
+
+    /** Muda um marcador (pedido, instante, trecho, feito) como um passo do desfazer. */
+    void changeMarker(String id, String what, java.util.function.Consumer<Project.Marker> change) {
+        Project.Marker m = project == null ? null : project.marker(id);
+        if (m == null) return;
+        edit(t("marcador {0}: {1}", id, what), () -> change.accept(project.marker(id)));
+    }
+
+    void removeMarker(String id) {
+        if (project == null || project.marker(id) == null) return;
+        edit(t("apagou o marcador {0}", id), () -> project.markers.removeIf(m -> m.id.equals(id)));
+        setStatus(t("Marcador apagado") + undoHint());
+    }
+
     void addCaptionAtCursor() {
         if (project == null || project.clips.isEmpty()) return;
         Timeline tl = new Timeline(project);
@@ -2219,7 +2298,7 @@ public final class EditorApp extends Application {
                     return null;
                 }
                 seekTo(drop.startMs());
-                addMediaFiles(d.files());
+                addMediaFiles(d.files(), true); // soltou na timeline: entra nela
                 return null;
             }
             real = f;
@@ -2247,7 +2326,7 @@ public final class EditorApp extends Application {
         selectClip(cid);
         timelineView.reveal(cid);
         setStatus(t("Entrou na faixa principal em {0}", Main.fmt(new Timeline(project).clipStartMs(cid))) + undoHint());
-        if (fresh) offerSplitAudio(cid, real);
+        if (fresh) offerSplitAudio(real);
         return cid;
     }
 
@@ -2265,7 +2344,7 @@ public final class EditorApp extends Application {
         String path;
         try { path = ProjectStore.importMedia(file.getParent(), real, ProjectStore.ImportMode.KEEP); }
         catch (IOException e) { setStatus(e.getMessage()); return; }
-        if (existing == null && kind == null) { addMediaEntry(path, real); return; }
+        if (existing == null && kind == null) { addMediaEntry(path, real, true); return; }
         if (kind == null && isAudioOnly(path)) kind = Project.TrackKind.AUDIO;
         if (kind == null && MediaPaths.isImage(path)) kind = Project.TrackKind.VIDEO; // imagem não entra na principal
         if (existing == null) existing = addFolderMedia(real, path);
@@ -2301,13 +2380,30 @@ public final class EditorApp extends Application {
         return best;
     }
 
-    /** Adiciona cada arquivo como mídia + um trecho inteiro no corte mais perto do cursor. */
-    void addMediaFiles(List<Path> files) {
+    /** Importar: cada arquivo entra só na biblioteca; para a timeline, o usuário arrasta. */
+    void addMediaFiles(List<Path> files) { addMediaFiles(files, false); }
+
+    /** place = também põe um trecho inteiro no corte mais perto do cursor (soltar na timeline, projeto novo). */
+    void addMediaFiles(List<Path> files, boolean place) {
         if (project == null) return;
-        for (Path f : files) importFile(f, this::addMediaEntry);
+        for (Path f : files) importFile(f, (path, real) -> addMediaEntry(path, real, place));
     }
 
-    private void addMediaEntry(String path, Path real) {
+    private void addMediaEntry(String path, Path real, boolean place) {
+        if (!place) {
+            Project.Media m = project.media.stream().filter(x -> x.path.equals(path)).findFirst().orElse(null);
+            boolean fresh = m == null;
+            if (fresh) m = addFolderMedia(real, path);
+            if (m == null) return;
+            showLibraryTab(LIB_MEDIA);
+            librarySearch.clear();
+            mediaList.getSelectionModel().select(m.id);
+            mediaList.scrollTo(m.id);
+            setStatus(fresh ? t("{0} está na biblioteca: arraste para a timeline", real.getFileName())
+                    : t("{0} já estava na biblioteca", real.getFileName()));
+            if (fresh && !isAudioOnly(path) && !MediaPaths.isImage(path)) offerSplitAudio(real);
+            return;
+        }
         if (MediaPaths.isImage(path)) {
             // imagem não tem duração (o ffprobe lê 1 quadro, 40 ms): entra por cima, no cursor, com 5 s
             Project.Media im = project.media.stream().filter(x -> x.path.equals(path)).findFirst().orElse(null);
@@ -2344,17 +2440,17 @@ public final class EditorApp extends Application {
             project.clips.add(at, c);
         });
         seekTo(new Timeline(project).clipStartMs(cid));
-        offerSplitAudio(cid, real);
+        offerSplitAudio(real);
     }
 
     /** Para o autoteste: resposta da pergunta "separar os áudios?" (null = perguntar). */
     static Boolean testSplitAnswer;
 
     /**
-     * Vídeo com 2 ou mais faixas de áudio: pergunta (ou usa a resposta lembrada) e põe da 2ª em diante
-     * em faixas de áudio próprias, alinhadas ao trecho. A 1ª continua junto com o vídeo.
+     * Vídeo com 2 ou mais faixas de áudio: pergunta (ou usa a resposta lembrada) e separa da 2ª em diante
+     * em arquivos .m4a que entram só na biblioteca (o usuário arrasta para a timeline). A 1ª continua junto com o vídeo.
      */
-    private void offerSplitAudio(String clipId, Path video) {
+    private void offerSplitAudio(Path video) {
         com.emgn.newzeditor.io.MediaInfo info;
         try { info = com.emgn.newzeditor.io.MediaInfo.probe(video); } catch (IOException e) { return; }
         int n = info.audioStreams();
@@ -2367,7 +2463,7 @@ public final class EditorApp extends Application {
             Alert a = new Alert(Alert.AlertType.CONFIRMATION);
             a.setTitle(t("Vídeo com {0} áudios", n));
             a.setHeaderText(t("{0} tem {1} faixas de áudio", video.getFileName(), n));
-            Label why = new Label(t("Separar põe cada áudio numa faixa da timeline, para ajustar o volume, deixar mudo ou cortar cada um. O 1º áudio continua junto com o vídeo; os outros viram arquivos .m4a em midia/. O vídeo original não muda.") + "\n\n"
+            Label why = new Label(t("Separar transforma cada áudio num arquivo .m4a em midia/, que aparece na biblioteca. Arraste para a timeline os que quiser usar, para ajustar o volume, deixar mudo ou cortar cada um. O 1º áudio continua junto com o vídeo. O vídeo original não muda.") + "\n\n"
                     + t("Sem separar, só o 1º áudio toca."));
             why.setWrapText(true);
             javafx.scene.control.CheckBox remember = new javafx.scene.control.CheckBox(t("Lembrar minha resposta (dá para mudar em Configurações)"));
@@ -2391,8 +2487,8 @@ public final class EditorApp extends Application {
                 List<Long> durs = new ArrayList<>();
                 for (Path f : files) durs.add(probe.durationMs(f).orElse(-1));
                 javafx.application.Platform.runLater(() -> {
-                    if (!projectAtStart.equals(file) || project == null || project.clip(clipId) == null) return;
-                    addSplitAudio(clipId, video, files, durs, info.audioTitles());
+                    if (!projectAtStart.equals(file) || project == null) return;
+                    addSplitAudio(video, files, durs);
                 });
             } catch (IOException e) {
                 javafx.application.Platform.runLater(() -> alert(Alert.AlertType.ERROR, t("Não consegui separar os áudios"), e.getMessage()));
@@ -2402,31 +2498,25 @@ public final class EditorApp extends Application {
         t.start();
     }
 
-    private void addSplitAudio(String clipId, Path video, List<Path> files, List<Long> durs, List<String> titles) {
-        Project.Clip vc = project.clip(clipId);
-        long start = new Timeline(project).clipStartMs(clipId);
-        List<String> tracks = new ArrayList<>();
+    /** Os áudios separados entram só na biblioteca (sem trecho na timeline): o usuário arrasta os que quiser. */
+    private void addSplitAudio(Path video, List<Path> files, List<Long> durs) {
+        List<String> added = new ArrayList<>();
         edit(t("separou {0} áudio(s) de {1}", files.size(), video.getFileName()), () -> {
             for (int i = 0; i < files.size(); i++) {
                 if (durs.get(i) <= 0) continue;
+                String path = ProjectStore.MEDIA_DIR + "/" + files.get(i).getFileName();
+                if (project.media.stream().anyMatch(x -> x.path.equals(path))) continue;
                 Project.Media m = new Project.Media();
                 m.id = nextId("m", project.media.stream().map(x -> x.id).toList());
-                m.path = ProjectStore.MEDIA_DIR + "/" + files.get(i).getFileName();
+                m.path = path;
                 m.durationMs = durs.get(i);
                 try { m.sizeBytes = Files.size(files.get(i)); } catch (IOException ignored) { /* sem tamanho */ }
                 project.media.add(m);
-                Project.Track t = ClipEdit.newTrack(project, Project.TrackKind.AUDIO, null);
-                Project.Clip c = new Project.Clip();
-                c.id = nextId("c", project.allClips().stream().map(x -> x.id).toList());
-                c.mediaId = m.id;
-                c.sourceInMs = vc.sourceInMs;
-                c.sourceOutMs = Math.min(vc.sourceOutMs, m.durationMs);
-                c.timelineStartMs = start;
-                t.clips.add(c);
-                tracks.add(t.id.toUpperCase(java.util.Locale.ROOT));
+                added.add(m.id);
             }
         });
-        setStatus(t("Áudios separados em {0} (alinhados ao trecho {1}; ao mover o vídeo, mova os áudios junto)", String.join(", ", tracks), clipId) + undoHint());
+        fillMediaList();
+        setStatus(t("{0} áudio(s) separado(s) na biblioteca: arraste para a timeline", added.size()) + undoHint());
     }
 
     // ---------------------------------------------------------------- salvar
@@ -2529,6 +2619,7 @@ public final class EditorApp extends Application {
         keys.add(edit, k("Saída do trecho = cursor"), false, ed, () -> clipFromCursor(false), "O");
         keys.add(edit, k("Nova legenda no cursor"), false, ed, this::addCaptionAtCursor, "T");
         keys.add(edit, k("Novo texto no cursor"), false, ed, this::addTextAtCursor, "Shift+T");
+        keys.add(edit, k("Novo marcador no cursor (pedido para o Claude)"), false, ed, this::addMarkerAtCursor, "B");
         keys.add(edit, k("Apagar o selecionado"), false, ed, this::deleteSelected, "Delete", "Backspace");
         keys.add(edit, k("Agrupar em bloco"), true, ed, this::groupSelected, "Shortcut+G");
         keys.add(edit, k("Desfazer o bloco"), true, ed, this::ungroupSelected, "Shortcut+Shift+G");
@@ -3041,7 +3132,7 @@ public final class EditorApp extends Application {
         a.showAndWait();
     }
 
-    private void styleDialog(Dialog<?> a) {
+    void styleDialog(Dialog<?> a) {
         a.initOwner(stage);
         a.setGraphic(null);
         a.getDialogPane().getStylesheets().add(getClass().getResource("/newzeditor.css").toExternalForm());

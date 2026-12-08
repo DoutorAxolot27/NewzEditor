@@ -417,8 +417,64 @@ final class AutoTest {
                         press(KeyCode.ESCAPE);
                         check(app.helpOverlay == null, "Esc fecha a tela de atalhos");
                         app.dirty = false;
-                        after(300, this::phaseF);
+                        after(300, this::phaseMarkers);
                     });
+                });
+            });
+        });
+    }
+
+    // ---------------- Marcadores (pedidos para o Claude)
+
+    private void phaseMarkers() {
+        line("");
+        line("MARCADORES");
+        TimelineView tv = app.timelineView;
+        String start = com.emgn.newzeditor.io.ProjectFile.toJson(app.project);
+        int before = app.project.markers.size();
+        String k1 = app.addMarker(1000, "coloque um efeito aqui");
+        String k2 = app.addMarker(3000, "rebaixe o som para virar meme");
+        check(app.project.markers.size() == before + 2 && app.project.marker(k1).atMs == 1000 && !k1.equals(k2),
+                "dois marcadores novos (" + k1 + " em 0:01, " + k2 + " em 0:03)");
+        app.showDetails(EditorApp.MARKER_TAB);
+        app.markerPanel.refresh();
+        check(app.markerPanel.list.getItems().size() == before + 2, "o painel Marcadores lista os dois");
+        after(300, () -> {
+            double x = tv.markerXForTest(k2);
+            check(x >= 0, "a bandeirinha do 2º marcador aparece na régua (x=" + Math.round(x) + ")");
+            tv.dragMarkerForTest(x, x); // só um clique
+            check(k2.equals(app.markerPanel.current()) && k2.equals(tv.selectedMarker)
+                    && app.tabs.getSelectionModel().getSelectedIndex() == EditorApp.MARKER_TAB,
+                    "clicar na bandeirinha escolhe o marcador e abre o painel");
+            long target = 4000;
+            double dx = 1000 * tv.pxPerMs();
+            tv.dragMarkerForTest(x, x + dx);
+            long at = app.project.marker(k2).atMs;
+            check(Math.abs(at - target) <= 60, "arrastar a bandeirinha muda o instante (" + Main.fmt(at) + ")");
+            app.undo();
+            check(app.project.marker(k2).atMs == 3000, "Ctrl+Z volta o instante");
+            app.markerPanel.select(k1);
+            app.markerPanel.note.setText("coloque um efeito de zoom aqui");
+            app.markerPanel.applyNote();
+            check(app.project.marker(k1).note.equals("coloque um efeito de zoom aqui"), "o pedido é editado no painel");
+            app.markerPanel.note.setText("   ");
+            app.markerPanel.applyNote();
+            check(app.project.marker(k1).note.equals("coloque um efeito de zoom aqui"), "pedido vazio é recusado");
+            app.markerPanel.done.setSelected(false);
+            app.markerPanel.done.fire(); // fire troca para marcado e avisa o painel
+            check(app.project.marker(k1).done, "\"Feito\" marca o marcador como feito (bandeirinha verde)");
+            String desc = Main.describe(app.project);
+            check(desc.contains("MARCADORES") && desc.contains("PENDENTE") && desc.contains("rebaixe o som"),
+                    "o validar mostra os marcadores pendentes");
+            after(300, () -> {
+                shot("prova-marcadores.png");
+                after(800, () -> {
+                app.removeMarker(k2);
+                check(app.project.marker(k2) == null, "Apagar marcador tira da lista");
+                for (int i = 0; i < 20 && !com.emgn.newzeditor.io.ProjectFile.toJson(app.project).equals(start); i++) app.undo();
+                check(com.emgn.newzeditor.io.ProjectFile.toJson(app.project).equals(start), "desfazer tudo tira os marcadores");
+                app.dirty = false;
+                after(300, this::phaseF);
                 });
             });
         });
@@ -453,7 +509,7 @@ final class AutoTest {
             fail("não consegui gerar o áudio de teste: " + e.getMessage());
         }
         app.player.seek(1000);
-        app.addMediaFiles(List.of(music));
+        app.addMediaFiles(List.of(music), true); // como soltar na timeline
         Project.Track a1t = app.project.extraTracks().stream().filter(t -> !t.clips.isEmpty()).findFirst().orElse(null);
         if (a1t != null) A1 = a1t.id;
         musicClip = a1t == null || a1t.clips.isEmpty() ? null : a1t.clips.get(0).id;
@@ -717,16 +773,17 @@ final class AutoTest {
         // velocidade: cada quadro do arrasto (e o layout da janela depois dele) tem que caber folgado em 16 ms
         double[] v1 = tv.benchDragForTest(tv.xOf(tl.clipStartMs(0) + 300), tv.xOf(tl.clipStartMs(0) + 300) + 400, tv.yOf("v1"), 120);
         double[] a1 = tv.benchDragForTest(tv.xOf(ms0 + dur / 2), tv.xOf(ms0 + dur / 2) + 400, y, 120);
-        line(String.format(java.util.Locale.ROOT, "   medida do arrasto (ms por quadro: regra+desenho / layout da janela / pintura): V1 %.2f / %.2f / %.2f · A1 %.2f / %.2f / %.2f",
+        line(String.format(java.util.Locale.ROOT, "   medida do arrasto (mediana em ms por quadro: regra+desenho / layout da janela / pintura): V1 %.2f / %.2f / %.2f · A1 %.2f / %.2f / %.2f",
                 v1[0], v1[1], v1[2], a1[0], a1[1], a1[2]) + String.format(java.util.Locale.ROOT, " (tirado o custo do print: %.2f)", v1[3]));
-        check(v1[0] + v1[1] + v1[2] < 10 && a1[0] + a1[1] + a1[2] < 10, "arrasto leve (menos de 10 ms por quadro, a tela tem 16 ms)");
+        check(v1[0] + v1[1] + v1[2] < 10 && a1[0] + a1[1] + a1[2] < 10, "arrasto leve (mediana abaixo de 10 ms por quadro, a tela tem 16 ms)");
         check(ProjectFile.toJson(app.project).equals(start), "medir o arrasto não mudou o projeto");
 
         // agulha arrastada na régua com mouse rápido (8 eventos por quadro)
         double sx0 = tv.xOf(200), sx1 = tv.xOf(tl.mainTotalMs() - 500);
         double[] sc = tv.benchScrubForTest(sx0, sx1, 60);
-        line(String.format(java.util.Locale.ROOT, "   medida da agulha: %.2f ms por quadro (8 eventos do mouse)", sc[0]));
-        check(sc[0] < 10, "arrastar a agulha é leve (menos de 10 ms por quadro)");
+        line(String.format(java.util.Locale.ROOT, "   medida da agulha (8 eventos do mouse por quadro, 60 quadros): mediana %.2f ms, média %.2f ms, pior quadro %.2f ms",
+                sc[0], sc[2], sc[3]));
+        check(sc[0] < 10, "arrastar a agulha é leve (mediana abaixo de 10 ms por quadro)");
         check(Math.abs(tv.xOf((long) sc[1]) - sx1) < 2, "ao soltar, a agulha fica onde o mouse soltou (" + Main.fmt((long) sc[1]) + ")");
         app.player.seek(0);
 
@@ -1123,7 +1180,7 @@ final class AutoTest {
         check(app.timelineView.rows().stream().anyMatch(r -> r.track() == tt), "a faixa de texto aparece na timeline");
         check(app.problems.stream().noneMatch(p -> p.isError()), "o texto passa na validação (" + app.problems.stream().filter(p -> p.isError()).map(Object::toString).toList() + ")");
         String json = ProjectFile.toJson(app.project);
-        check(json.contains("\"formatVersion\": 4") && json.contains("\"kind\": \"any\"") && json.contains("\"slide-up\""), "o JSON sai na v4 com a faixa livre e a animação");
+        check(json.contains("\"formatVersion\": " + Project.FORMAT_VERSION) && json.contains("\"kind\": \"any\"") && json.contains("\"slide-up\""), "o JSON sai na versão atual com a faixa livre e a animação");
         after(600, () -> {
             shot("prova-texto-timeline.png");
             after(200, () -> {
@@ -1515,11 +1572,22 @@ final class AutoTest {
         long mainEnd = new Timeline(app.project).mainTotalMs();
         app.player.seek(mainEnd); // o vídeo entra no corte mais perto do cursor: aqui, o fim
         EditorApp.testSplitAnswer = true;
-        app.addMediaFiles(List.of(two));
+        app.addMediaFiles(List.of(two), true);
         waitSplit(0, () -> {
-            Project.Track mic = app.project.extraTracks().stream().filter(t -> t.clips.stream().anyMatch(c -> { Project.Media mm = app.project.media(c.mediaId); return mm != null && mm.path.endsWith("(áudio 2).m4a"); })).findFirst().orElse(null);
+            Project.Media micM = app.project.media.stream().filter(mm -> mm.path.endsWith("(áudio 2).m4a")).findFirst().orElse(null);
+            check(micM != null && app.mediaList.getItems().contains(micM.id), "vídeo com 2 áudios: o 2º aparece na biblioteca");
+            check(micM != null && app.project.allClips().stream().noneMatch(c -> c.mediaId.equals(micM.id)), "e não entra sozinho na timeline");
+            // o usuário arrasta o áudio para baixo da principal, no começo do vídeo
+            if (micM != null) app.edit("teste: pôr o áudio 2", () -> {
+                Project.Track nt = com.emgn.newzeditor.model.ClipEdit.newTrack(app.project, Project.TrackKind.AUDIO, null);
+                Project.Clip c = new Project.Clip();
+                c.id = "c" + (app.project.allClips().size() + 50);
+                c.mediaId = micM.id; c.sourceInMs = 0; c.sourceOutMs = micM.durationMs; c.timelineStartMs = mainEnd;
+                nt.clips.add(c);
+            });
+            Project.Track mic = app.project.extraTracks().stream().filter(t -> t.clips.stream().anyMatch(c -> micM != null && c.mediaId.equals(micM.id))).findFirst().orElse(null);
             Project.Clip mc = mic == null || mic.clips.isEmpty() ? null : mic.clips.get(0);
-            check(mic != null && app.project.isBelowMain(mic), "vídeo com 2 áudios: o 2º vai para uma faixa embaixo da principal");
+            check(mic != null && app.project.isBelowMain(mic), "arrastado: o 2º áudio fica numa faixa embaixo da principal");
             check(mc != null && mc.timelineStartMs == mainEnd && mc.sourceInMs == 0,
                     "alinhado ao trecho do vídeo (começa em " + (mc == null ? "?" : Main.fmt(mc.timelineStartMs)) + ", o vídeo entrou em " + Main.fmt(mainEnd) + ")");
             check(Files.isRegularFile(midia.resolve("dois-audios (áudio 2).m4a")), "o áudio separado está em midia/ e o vídeo original continua lá");
@@ -1819,6 +1887,59 @@ final class AutoTest {
 
     // ---------------- H: menu inicial e mídia de outra pasta/disco
 
+    /** "⋯" do cartão no menu inicial: renomear (nome e pasta) e excluir (Lixeira; aqui, só a cópia de teste é apagada). */
+    private void projectMenuTest(Path project, Runnable next) {
+        app.dirty = false;
+        app.showHome();
+        after(800, () -> {
+            int cards = app.home.cardCount();
+            check(app.home.lookupAll(".mais-cartao").size() == cards, "cada cartão de projeto tem o botão ⋯ (" + cards + ")");
+            Path folder = app.projectsFolder();
+            check(com.emgn.newzeditor.io.ProjectStore.deleteTarget(work.resolve(source.getFileName()), folder).equals(work.resolve(source.getFileName()).toAbsolutePath().normalize()),
+                    "projeto fora da pasta de projetos: excluir leva só o arquivo, não a pasta");
+            Path renamed = app.home.renameProject(project, "Casa Nova Teste");
+            check(renamed != null && renamed.getParent().getFileName().toString().equals("casa-nova-teste") && !Files.exists(project),
+                    "renomear muda o nome e a pasta (" + (renamed == null ? "falhou" : folder.relativize(renamed)) + ")");
+            check(renamed != null && "Casa Nova Teste".equals(com.emgn.newzeditor.io.ProjectStore.describe(renamed).title()), "o cartão mostra o nome novo");
+            check(renamed != null && Files.isRegularFile(renamed.getParent().resolve("midia/clipe de fora.mp4")), "a mídia de midia/ foi junto com a pasta");
+            after(600, () -> {
+                shot("prova-inicio-menu.png");
+                // abre o menu do "•••" e tira o print só dele (o print da janela não pega menus)
+                javafx.scene.Node more = app.home.lookup(".mais-cartao");
+                if (more instanceof javafx.scene.control.Button b) b.fire();
+                after(500, () -> {
+                    javafx.stage.Window pop = javafx.stage.Window.getWindows().stream()
+                            .filter(w -> w instanceof javafx.scene.control.ContextMenu cm && cm.isShowing() && cm.getStyleClass().contains("menu-cartao"))
+                            .findFirst().orElse(null);
+                    check(pop != null && pop.getWidth() >= 200, "o ••• abre o menu do projeto, largo para clicar ("
+                            + (pop == null ? "não abriu" : Math.round(pop.getWidth()) + " px") + ")");
+                    if (pop != null) {
+                        shotOf(pop, "prova-inicio-menu-aberto.png");
+                        after(400, () -> ((javafx.scene.control.ContextMenu) pop).hide());
+                    }
+                });
+            });
+            after(2400, () -> { // os prints saem um pouco depois: só então exclui
+                java.util.function.Predicate<Path> real = EditorApp.trash;
+                List<Path> sent = new ArrayList<>();
+                EditorApp.trash = p -> {
+                    if (!p.startsWith(work.toAbsolutePath().normalize())) return false; // nunca fora da pasta de teste
+                    sent.add(p);
+                    try (var s = Files.walk(p)) {
+                        for (Path f : s.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(f);
+                    } catch (IOException ex) { return false; }
+                    return true;
+                };
+                boolean gone = renamed != null && app.home.deleteProject(renamed);
+                EditorApp.trash = real;
+                check(gone && sent.size() == 1 && sent.get(0).equals(renamed.getParent()) && !Files.exists(renamed.getParent()),
+                        "excluir manda a pasta inteira do projeto para a Lixeira");
+                check(app.home.cardCount() == cards - 1, "o cartão some da lista (" + app.home.cardCount() + ")");
+                next.run();
+            });
+        });
+    }
+
     private void phaseH() {
         line("");
         line("H) MENU INICIAL e MÍDIA DE OUTRA PASTA");
@@ -1854,15 +1975,15 @@ final class AutoTest {
                     check(ok, "mídia de outro disco foi copiada para midia/ (" + (p.media.isEmpty() ? "nada" : p.media.get(0).path) + ")");
                     check(Files.isRegularFile(newProject.getParent().resolve("midia/clipe de fora.mp4")), "a cópia existe na pasta do projeto");
                     check(Files.isRegularFile(outsideClip), "o arquivo original continua onde estava");
-                    check(p.clips.size() == 1 && p.clips.get(0).sourceOutMs == 12000, "virou um trecho inteiro de 12 s na timeline");
+                    check(p.clips.isEmpty() && app.mediaList.getItems().contains(p.media.get(0).id), "importar só põe na biblioteca: a timeline continua vazia");
                     check(app.save(), "salvou o projeto novo");
                     shot("prova-midia-de-fora.png");
                     try { Files.deleteIfExists(outsideClip); Files.deleteIfExists(outsideClip.getParent()); } catch (IOException ignored) { }
-                    after(400, () -> {
+                    after(400, () -> projectMenuTest(newProject, () -> {
                         app.projectsFolderOverride = null;
                         app.open(original);
                         after(1200, this::phaseD);
-                    });
+                    }));
                 });
             });
         });
@@ -2005,7 +2126,7 @@ final class AutoTest {
     private void shot(String name) { shotOf(app.stage, name); }
 
 
-    private void shotOf(javafx.stage.Stage st, String name) {
+    private void shotOf(javafx.stage.Window st, String name) {
         Platform.runLater(() -> {
             try {
                 WritableImage img = st.getScene().snapshot(null);

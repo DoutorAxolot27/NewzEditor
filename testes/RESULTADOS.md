@@ -1,5 +1,40 @@
 # Resultados dos testes
 
+## 08/12/2026 (16): marcadores (pedidos para o Claude) e formato v5
+
+- **Formato v5:** `markers` na raiz, cada um com `{id, atMs, note}` e, opcionais, `durationMs`, `done` e `reply`. Arquivo v1 a v4 continua abrindo; ao salvar vira v5 e o original fica em `.vN.bak`. Esquema `newzeditor-projeto.v5.schema.json`, `docs/FORMATO.md`, `PROMPT-PARA-IA.md` e `CLAUDE.md` atualizados.
+- **Na janela:** tecla B (ou "Marcador aqui" no painel) cria um marcador na agulha e pergunta o pedido. A bandeirinha numerada fica na régua, laranja quando pendente e verde quando feita. Clicar nela escolhe o marcador e abre o painel; arrastar muda o instante. O painel **Marcadores** (ícone da bandeirinha, à direita) lista todos e deixa editar o pedido, mover para a agulha, valer por um trecho, marcar "Feito", ver a resposta do Claude e apagar. Tudo entra no desfazer.
+- **Para o Claude:** o `validar` imprime os marcadores (número, instante, PENDENTE/feito, pedido, resposta). A aba Mudanças mostra marcador adicionado, feito, movido e apagado.
+- Testes: `.\gradlew.bat test` passou, com `FormatV5Test` novo (ida e volta, esquema, erros, Mudanças, v4 → v5 com `.bak`).
+- Autoteste completo: PASSOU, 281 checagens. Novas: dois marcadores criados e listados, bandeirinha na régua, clique escolhe e abre o painel, arrasto muda o instante para 0:04, Ctrl+Z volta, pedido editado, pedido vazio recusado, "Feito" marca, `validar` mostra os pendentes, apagar tira, desfazer tudo volta ao original. Print: `prova-marcadores.png`.
+- Não testado: o Claude fazendo os marcadores de um projeto de verdade; a janela de "Novo marcador" aberta pela tecla B (o autoteste cria pelo código).
+
+## 08/12/2026 (15): "•••" nos cartões de projeto: renomear e excluir
+
+- Cada cartão do menu inicial tem um botão "•••" no canto da capa (o mesmo menu do botão direito): Abrir, Renomear…, Mostrar na pasta, Tirar da lista de recentes (só se estiver nos recentes) e Excluir….
+- **Renomear:** muda o nome do projeto e, se a pasta é só dele dentro da pasta de projetos, renomeia a pasta também (ex.: "Casa Nova Teste" → `casa-nova-teste/`). Se a pasta estiver em uso, muda só o nome. Os recentes passam a apontar para o caminho novo.
+- **Excluir:** pede confirmação dizendo o que vai: a pasta inteira (com quantos arquivos e MB de `midia/`) ou, se o projeto está fora da pasta de projetos, só o `.newz.json`. Vai para a **Lixeira do Windows** (nunca apaga de vez). Mídia usada de onde está não é tocada.
+- Autoteste: PASSOU, 268 checagens. Novas: botão em cada cartão, renomear muda nome e pasta, a mídia vai junto, excluir manda a pasta para a Lixeira (no teste, a "Lixeira" só apaga a cópia de teste), o cartão some, e projeto de fora leva só o arquivo. Print: `prova-inicio-menu.png`.
+- Ajuste: o menu e o botão estavam miúdos. Agora o botão tem 44×30 px e o menu 236 px de largura, com letra de 14 px. O autoteste abre o menu e tira o print só dele (`prova-inicio-menu-aberto.png`); 269 checagens, PASSOU.
+- Não testado: a Lixeira de verdade.
+
+## 07/12/2026 (14): medidas de velocidade do autoteste estáveis
+
+- A medida da agulha e a do arrasto faziam a média dos quadros, então um único engasgo do Windows ou do coletor de lixo (quadros isolados de 40 a 200 ms) fazia falhar às vezes. Agora usam a **mediana** (a agulha também descarta 10 quadros de aquecimento). O resultado mostra ainda a média e o pior quadro da agulha.
+- 3 rodadas seguidas do autoteste completo: PASSOU nas 3. Arrasto V1 ≈ 6 ms por quadro somando as partes; agulha 0,45 a 0,53 ms de mediana. Pior quadro da agulha: 46, 89 e 2 ms (engasgos raros, que vale olhar se aparecer travada de verdade ao arrastar a agulha).
+
+## 07/12/2026 (13): onda do vídeo cresce com a faixa
+
+- A forma de onda embaixo das miniaturas do vídeo tinha 18 px fixos: ao aumentar a "Altura das faixas", só as miniaturas cresciam. Agora a onda ocupa 30 % da altura do trecho (mínimo 18 px). Em 200 %, passa de 18 para cerca de 33 px (print `visual-faixas-altas.png`).
+- Autoteste completo: PASSOU, 261 checagens. Na primeira rodada falhou de novo a medida da agulha (16 ms com só 8 amostras; o desenho do arrasto mediu 0,76 ms); na segunda deu 1,9 ms. Essa medida está instável.
+
+## 07/12/2026 (12): importar só põe na biblioteca
+
+- Importar (botão Importar, ou arrastar arquivos para a biblioteca ou para a janela) agora só põe a mídia na biblioteca, já selecionada. Nada entra na timeline até o usuário arrastar.
+- Vídeo com vários áudios: os áudios separados (`(áudio N).m4a`) também ficam só na biblioteca.
+- Continua pondo na timeline: soltar arquivos na própria timeline, clique duplo na aba Pastas e arrastar um vídeo no menu inicial (cria o projeto já com ele).
+- Autoteste: PASSOU, 261 checagens. Checagens novas: "o 2º aparece na biblioteca", "e não entra sozinho na timeline" e "importar só põe na biblioteca: a timeline continua vazia".
+
 ## 07/12/2026 (11): faixa nova entre duas faixas vira linha fina
 
 - Antes, ao arrastar para criar uma faixa nova entre duas faixas, aparecia uma tira roxa de 26 px por cima dos itens das duas. Agora aparece só uma linha fina no vão (mais grossa no trecho onde o item vai ficar), com a bolinha "+". A tira continua só onde há espaço vazio ("+ Adicionar áudio", "+ Adicionar texto").

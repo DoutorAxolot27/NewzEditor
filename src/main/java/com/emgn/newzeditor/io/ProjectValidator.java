@@ -141,8 +141,24 @@ public final class ProjectValidator {
                 out.add(Problem.warning(Kind.STRUCTURE, w, "bloco vazio: nenhum trecho aponta para ele"));
         }
 
-        // Legendas
+        // Marcadores (pedidos para a IA): não entram no vídeo; só conferem os números
         Timeline tl = new Timeline(p);
+        Set<String> markerIds = new HashSet<>();
+        for (int i = 0; i < p.markers.size(); i++) {
+            Project.Marker m = p.markers.get(i);
+            String w = "markers[" + i + "] (" + m.id + ")";
+            checkId(m.id, w, markerIds, out);
+            if (m.note == null || m.note.isBlank())
+                out.add(Problem.error(Kind.STRUCTURE, w, "o pedido (note) está vazio"));
+            if (m.atMs < 0)
+                out.add(Problem.error(Kind.RANGE, w, "atMs não pode ser negativo (" + m.atMs + ")"));
+            if (m.durationMs != null && m.durationMs <= 0)
+                out.add(Problem.error(Kind.RANGE, w, "durationMs precisa ser maior que 0 (" + m.durationMs + ")"));
+            if (m.atMs > tl.totalMs() && tl.totalMs() > 0)
+                out.add(Problem.warning(Kind.RANGE, w, "o marcador está depois do fim do vídeo (" + m.atMs + " > " + tl.totalMs() + " ms)"));
+        }
+
+        // Legendas
         seen.clear();
         for (int i = 0; i < p.captions.size(); i++) {
             Project.Caption c = p.captions.get(i);

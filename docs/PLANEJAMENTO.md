@@ -43,7 +43,7 @@
 | extra | Logo temporária (desenho recortado) no topo, no menu inicial e no ícone da janela | feito |
 | **D6** (parte) | Arrastar na timeline: mover trechos (na principal muda a ordem; nas outras muda o instante e a faixa), puxar as bordas para cortar, mover e esticar legendas; gruda no cursor e nas bordas (Alt solta); não deixa sobrepor; faixa travada não mexe; Ctrl+Z desfaz | feito |
 | **D6** (mais) | Mover para qualquer faixa como num editor livre: sair e entrar na principal, trocar de faixa, faixa nova criada sozinha (em cima de outro trecho, acima ou abaixo de tudo); cortes param no vizinho | feito |
-| extra | Vídeo com vários áudios: pergunta (com "lembrar minha resposta") e separa cada áudio numa faixa (arquivos .m4a em midia/, o vídeo não muda) | feito |
+| extra | Vídeo com vários áudios: pergunta (com "lembrar minha resposta") e separa cada áudio (arquivos .m4a em midia/, que ficam na biblioteca, o vídeo não muda) | feito |
 | extra | Estilos prontos (Padrão, Estúdio roxo, Meia-noite, Grafite, Floresta), escuro e claro, no botão da paleta | feito |
 | extra | Aparência no jeito do Clipchamp: barras de ícones dos dois lados, prévia em cima da timeline, controles de tocar na barra da timeline, painéis arredondados, trechos arredondados com contorno branco ao escolher; "Estúdio roxo" vira o estilo padrão | feito |
 | extra | Painel Claude (vê quando o Claude está editando, com histórico); miniaturas na biblioteca; arrasto mais leve (um desenho por quadro); Ctrl+Z também com o cursor numa caixa de texto de uma linha | feito |
@@ -143,6 +143,9 @@ Também entrou (além do Clipchamp): **pastas vinculadas** para todos os projeto
 | extra ✅ | Biblioteca com abas (06/12/2026) | Abas Mídias | Pastas | Modelos, Pesquisar em cima; tamanhos dos painéis só mudam quando você arrasta | não |
 | extra ✅ | Faixas de texto e som mais baixas (07/12/2026) | Faixa só de texto ou de som com 55 % da altura da de vídeo; botões no meio | não |
 | extra ✅ | Faixa nova entre faixas como linha fina (07/12/2026) | Ao arrastar, a faixa nova entre duas faixas aparece como linha no vão, sem tapar os itens | não |
+| extra ✅ | Importar só põe na biblioteca (07/12/2026) | Vídeo e áudios separados ficam na biblioteca; o usuário arrasta para a timeline | não |
+| extra ✅ | Onda do vídeo cresce com a faixa (07/12/2026) | A forma de onda embaixo das miniaturas acompanha a altura da faixa | não |
+| extra ✅ | Renomear e excluir projeto (08/12/2026) | Botão ••• nos cartões do menu inicial: renomear (nome e pasta) e excluir (vai para a Lixeira) | não |
 | **C5** | Filtros prontos | Lista com miniatura de cada filtro aplicada ao trecho | sim (`filter`) |
 | **C6** | Transições entre trechos | Arrastar uma transição entre dois trechos (fade cruzado, escurecer, apagamento) | sim (`transition`) |
 | **C7** | Texto com estilos | Textos prontos (título, caixa, contorno) como trechos de texto numa faixa | sim (faixa de texto) |
@@ -165,6 +168,7 @@ Salvar itens escolhidos (imagem, texto animado, vídeo, música) como **modelo**
 | **M3** ✅ | MP4 com várias faixas (= **F4**) + texto (pronto em 06/12/2026) | Vídeo/imagem por cima, mistura das músicas e o texto animado no MP4. O texto é desenhado pelo próprio editor quadro a quadro (igual à prévia) e sobreposto pelo ffmpeg | — |
 | **M4** ✅ | Blocos na timeline (pronto em 06/12/2026) | Escolher vários itens (Ctrl+clique / arrastar uma caixa), agrupar e desagrupar; o bloco move junto; clique duplo entra no bloco para editar por dentro | — |
 | **M5** ✅ | Modelos (pronto em 06/12/2026) | "Salvar como modelo": pasta global `modelos/<nome>/` (mídias copiadas + `modelo.newz.json`), seção MODELOS na biblioteca, clique duplo põe o bloco no cursor (ou arrastar para a timeline); o Claude também lê e usa (`docs/FORMATO.md`, "Modelos") | — |
+| **M6** ✅ | Marcadores (pronto em 08/12/2026) | Bandeirinhas numeradas na régua com um pedido para o Claude (tecla B, painel Marcadores); o Claude lê os pendentes, faz, marca `done` e responde em `reply` | v5 |
 
 Ordem: M1 → M2 → M3 → M4 → M5. Os blocos só valem nas faixas extras (a faixa principal continua magnética).
 

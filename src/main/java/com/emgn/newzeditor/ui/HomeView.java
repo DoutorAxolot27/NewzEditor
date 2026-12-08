@@ -167,13 +167,88 @@ final class HomeView extends BorderPane {
         card.setOnMouseClicked(ev -> {
             if (ev.getButton() == javafx.scene.input.MouseButton.PRIMARY) app.open(e.file());
         });
+        ContextMenu menu = menu(e);
+        card.setOnContextMenuRequested(ev -> menu.show(card, ev.getScreenX(), ev.getScreenY()));
+
+        // "⋯" no canto da capa: o mesmo menu do botão direito (renomear, excluir…)
+        Button more = new Button("•••");
+        more.getStyleClass().add("mais-cartao");
+        more.setTooltip(new Tooltip(t("Mais opções")));
+        more.setFocusTraversable(false);
+        more.addEventHandler(javafx.scene.input.MouseEvent.MOUSE_CLICKED, javafx.event.Event::consume); // não abre o projeto
+        more.setOnAction(ev -> menu.show(more, javafx.geometry.Side.BOTTOM, 0, 2));
+        StackPane.setAlignment(more, Pos.TOP_RIGHT);
+        StackPane.setMargin(more, new Insets(6));
+        thumb.getChildren().add(more);
+        return card;
+    }
+
+    private ContextMenu menu(ProjectStore.Entry e) {
+        MenuItem open = new MenuItem(t("Abrir"));
+        open.setOnAction(ev -> app.open(e.file()));
+        MenuItem rename = new MenuItem(t("Renomear…"));
+        rename.setDisable(!e.readable());
+        rename.setOnAction(ev -> askRename(e));
         MenuItem show = new MenuItem(t("Mostrar na pasta"));
         show.setOnAction(ev -> app.showInFolder(e.file()));
         MenuItem forget = new MenuItem(t("Tirar da lista de recentes"));
+        forget.setVisible(app.recentProjects().contains(e.file()));
         forget.setOnAction(ev -> { app.forgetRecent(e.file()); refresh(); });
-        ContextMenu menu = new ContextMenu(show, forget);
-        card.setOnContextMenuRequested(ev -> menu.show(card, ev.getScreenX(), ev.getScreenY()));
-        return card;
+        MenuItem delete = new MenuItem(t("Excluir…"));
+        delete.getStyleClass().add("perigo");
+        delete.setOnAction(ev -> askDelete(e));
+        ContextMenu m = new ContextMenu(open, rename, show, forget, new javafx.scene.control.SeparatorMenuItem(), delete);
+        m.getStyleClass().add("menu-cartao");
+        return m;
+    }
+
+    private void askRename(ProjectStore.Entry e) {
+        javafx.scene.control.TextInputDialog d = new javafx.scene.control.TextInputDialog(e.title());
+        d.setTitle(t("Renomear projeto"));
+        d.setHeaderText(t("Novo nome para {0}", e.title()));
+        d.setContentText(t("Nome:"));
+        app.styleDialog(d);
+        d.showAndWait().map(String::trim).filter(s -> !s.isEmpty() && !s.equals(e.title())).ifPresent(name -> renameProject(e.file(), name));
+    }
+
+    /** Renomeia (nome e, se der, a pasta) e atualiza a lista. Devolve o arquivo do projeto depois (null se falhou). */
+    Path renameProject(Path file, String name) {
+        try {
+            Path now = ProjectStore.rename(file, name, app.projectsFolder(), app.probe);
+            if (!now.equals(file)) app.replaceRecent(file, now);
+            refresh();
+            return now;
+        } catch (java.io.IOException ex) {
+            app.alert(javafx.scene.control.Alert.AlertType.ERROR, t("Não consegui renomear"), ex.getMessage());
+            return null;
+        }
+    }
+
+    private void askDelete(ProjectStore.Entry e) {
+        boolean whole = ProjectStore.ownFolder(e.file(), app.projectsFolder());
+        Path target = ProjectStore.deleteTarget(e.file(), app.projectsFolder());
+        long[] media = whole ? ProjectStore.mediaFolderSize(e.file()) : new long[]{0, 0};
+        String what = whole
+                ? t("A pasta inteira do projeto vai para a Lixeira:") + "\n" + target
+                  + (media[0] > 0 ? "\n\n" + t("Inclui {0} arquivo(s) de mídia copiados para midia/ ({1} MB).", media[0], Math.round(media[1] / 1e6)) : "")
+                : t("Só o arquivo do projeto vai para a Lixeira (a pasta dele tem outras coisas):") + "\n" + target;
+        String keep = t("Vídeos e músicas usados de onde estão (de fora do projeto) não são tocados. Dá para recuperar pela Lixeira do Windows.");
+        if (!app.ask(t("Excluir o projeto {0}?", e.title()), what + "\n\n" + keep)) return;
+        deleteProject(e.file());
+    }
+
+    /** Manda o projeto para a Lixeira (nunca apaga de vez) e tira dos recentes. */
+    boolean deleteProject(Path file) {
+        Path target = ProjectStore.deleteTarget(file, app.projectsFolder());
+        if (!EditorApp.trash.test(target)) {
+            app.alert(javafx.scene.control.Alert.AlertType.ERROR, t("Não consegui mandar para a Lixeira"),
+                    t("Feche programas que estejam usando arquivos dessa pasta e tente de novo.") + "\n" + target);
+            return false;
+        }
+        app.forgetRecent(file);
+        refresh();
+        app.setStatus(t("Projeto foi para a Lixeira: {0}", target.getFileName()));
+        return true;
     }
 
     private static String when(ProjectStore.Entry e) {
