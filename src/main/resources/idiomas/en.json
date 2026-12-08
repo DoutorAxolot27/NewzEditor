@@ -555,7 +555,7 @@
   "Meu modelo": "My template",
   "Modelo {0} apagado": "Template {0} deleted",
   "Modelo {0} entrou em {1}": "Template {0} placed at {1}",
-  "Modelo {0} salvo ({1}). Está em MODELOS, na biblioteca, para qualquer projeto.": "Template {0} saved ({1}). It's in TEMPLATES, in the library, for any project.",
+  "Modelo {0} salvo ({1}). Está na aba Modelos da biblioteca, para qualquer projeto.": "Template {0} saved ({1}). It's in the Templates tab of the library, for any project.",
   "Nenhum modelo. Escolha itens na timeline e clique em + (ou Editar > Salvar como modelo).": "No templates. Select items on the timeline and click + (or Edit > Save as template).",
   "Nome do modelo (1 item)": "Template name (1 item)",
   "Nome do modelo ({0} itens)": "Template name ({0} items)",
@@ -612,5 +612,12 @@
   "ajustou as cores do trecho {0}": "adjusted the colors of clip {0}",
   "texto não entra na faixa principal": "text cannot go on the main track",
   "tirou o ajuste de cores do trecho {0}": "removed the color adjustment of clip {0}",
-  "áudio não entra na faixa principal": "audio cannot go on the main track"
+  "áudio não entra na faixa principal": "audio cannot go on the main track",
+  "Mídias": "Media",
+  "Pastas": "Folders",
+  "Modelos": "Templates",
+  "Pesquisar": "Search",
+  "Procurando…": "Searching…",
+  "Nenhuma pasta vinculada.": "No linked folder.",
+  "Nada com \"{0}\" nas pastas.": "Nothing with \"{0}\" in the folders."
 }

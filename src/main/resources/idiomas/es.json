@@ -555,7 +555,7 @@
   "Meu modelo": "Mi plantilla",
   "Modelo {0} apagado": "Plantilla {0} borrada",
   "Modelo {0} entrou em {1}": "La plantilla {0} entró en {1}",
-  "Modelo {0} salvo ({1}). Está em MODELOS, na biblioteca, para qualquer projeto.": "Plantilla {0} guardada ({1}). Está en PLANTILLAS, en la biblioteca, para cualquier proyecto.",
+  "Modelo {0} salvo ({1}). Está na aba Modelos da biblioteca, para qualquer projeto.": "Plantilla {0} guardada ({1}). Está en la pestaña Plantillas de la biblioteca, para cualquier proyecto.",
   "Nenhum modelo. Escolha itens na timeline e clique em + (ou Editar > Salvar como modelo).": "Ninguna plantilla. Elige elementos en la línea de tiempo y haz clic en + (o Editar > Guardar como plantilla).",
   "Nome do modelo (1 item)": "Nombre de la plantilla (1 elemento)",
   "Nome do modelo ({0} itens)": "Nombre de la plantilla ({0} elementos)",
@@ -612,5 +612,12 @@
   "ajustou as cores do trecho {0}": "ajustó los colores del clip {0}",
   "texto não entra na faixa principal": "el texto no entra en la pista principal",
   "tirou o ajuste de cores do trecho {0}": "quitó el ajuste de colores del clip {0}",
-  "áudio não entra na faixa principal": "el audio no entra en la pista principal"
+  "áudio não entra na faixa principal": "el audio no entra en la pista principal",
+  "Mídias": "Medios",
+  "Pastas": "Carpetas",
+  "Modelos": "Plantillas",
+  "Pesquisar": "Buscar",
+  "Procurando…": "Buscando…",
+  "Nenhuma pasta vinculada.": "Ninguna carpeta vinculada.",
+  "Nada com \"{0}\" nas pastas.": "Nada con \"{0}\" en las carpetas."
 }

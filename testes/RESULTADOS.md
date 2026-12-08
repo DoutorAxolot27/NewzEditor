@@ -1,5 +1,33 @@
 # Resultados dos testes
 
+## 07/12/2026 (11): faixa nova entre duas faixas vira linha fina
+
+- Antes, ao arrastar para criar uma faixa nova entre duas faixas, aparecia uma tira roxa de 26 px por cima dos itens das duas. Agora aparece só uma linha fina no vão (mais grossa no trecho onde o item vai ficar), com a bolinha "+". A tira continua só onde há espaço vazio ("+ Adicionar áudio", "+ Adicionar texto").
+- Checagem nova: "faixa nova encostada em outra faixa: só uma linha fina no vão" (print `prova-soltar-faixa-nova.png`).
+- Autoteste completo: PASSOU, 259 checagens. Na primeira rodada falhou a medida de tempo da agulha (12,6 ms, PC ocupado, sem relação); na segunda deu 3,4 ms.
+
+## 07/12/2026 (10): faixas de texto e de som mais baixas
+
+- Faixa só de texto ou só de som agora tem 55 % da altura da faixa de vídeo (mínimo 30 px) e acompanha o "Altura das faixas". Antes era 40 contra 56. Faixa com vídeo continua alta.
+- Nas faixas baixas, os botões (olho, cadeado, M, S) ficam no meio da altura e o nome ("Faixa 2") para antes deles.
+- Autoteste completo: PASSOU, 258 checagens. Na primeira rodada falhou de novo o player do vídeo por cima demorando a abrir, sem relação com esta mudança; na segunda passou. Print: `prova-blocos.png` (Faixa 2 de texto e Faixa 4 de som baixas, Faixas 1 e 3 de vídeo altas).
+
+## 06/12/2026 (9): biblioteca com abas e tamanhos guardados de verdade
+
+- **Pedido do usuário:** guardar os tamanhos que ele deixa (a biblioteca voltava estreita); tirar os 2 botões de baixo da lista de mídias; pesquisa em cima; Pastas e Modelos ao lado de Mídias.
+- **Tamanhos:** antes, o editor guardava a largura toda vez que o divisor mudava, inclusive quando a própria janela empurrava o divisor (janela menor, painel da direita mais largo). Aí o tamanho guardado encolhia sozinho (estava guardado 369 px, aparecia ~240). Agora só guarda quando você solta um divisor que arrastou; quando a janela muda de tamanho, volta ao que você deixou (e, se a janela estiver estreita, encolhe só naquela vez). Vale para a biblioteca, os detalhes e a altura da timeline.
+- **Biblioteca:** abas **Mídias | Pastas | Modelos** no topo (a escolhida fica guardada) e **Pesquisar** logo abaixo, valendo para a aba aberta, sem ligar para maiúsculas e acentos (Esc limpa). Nas Pastas, a pesquisa procura nos arquivos das pastas vinculadas e subpastas (em segundo plano, até 300). Relocalizar e Procurar pelo nome saíram de baixo e foram para o botão direito numa mídia. Salvar um modelo abre a aba Modelos.
+- **Autoteste:** aba Pastas mostra só as pastas; "PIA" acha piano.m4a na subpasta; "abertúra" na aba Mídias mostra só abertura.mp4; trocar de aba tira a pesquisa da anterior; apagar a pesquisa mostra tudo. Prints: `testes/prova-pastas.png`, `testes/prova-biblioteca.png`. Testes de unidade e autoteste completo: PASSOU (258 checagens; numa 1ª rodada o vídeo por cima da fase F não abriu a tempo, e passou na seguinte). O arrasto dos divisores com o mouse de verdade não é testado: falta o usuário confirmar.
+
+## 06/12/2026 (8): vídeo travando com "Ajustar cores"
+
+- **Pedido do usuário:** gravação de 33 s, "tá lagando quando mudo a saturação ou cor".
+- **O que a gravação mostrou:** com cor no trecho, a imagem da prévia só mudava a cada ~0,5 s (15 quadros da gravação iguais seguidos), enquanto o tempo andava normal. Medido com a diferença entre quadros vizinhos da área da prévia.
+- **Causa:** o JavaFX não redesenha na tela um vídeo (MediaView) que tem efeito a cada quadro novo; só quando outra coisa perto muda. O vídeo em si andava (61 de 66 olhadas mudaram, com e sem cor).
+- **Correção** (`ui/ColorEffect.java`): enquanto um vídeo com cor toca, um ajuste invisível no efeito a cada quadro da janela obriga o redesenho (vale para a principal e para vídeo por cima).
+- **Autoteste fase X** (`$env:NEWZ_AUTOTESTE_FASE="cores"`, numa cópia do projeto aaa2): sem cor 72 quadros/s na janela; com cores fortes 73 quadros/s, agulha sem empacar, imagem anda igual, redesenho forçado 436 vezes em 6 s. Testes de unidade e autoteste completo: PASSOU. Falta o usuário confirmar na tela dele.
+- **Ícone na barra de tarefas** (print do usuário: botão com o ícone padrão do Windows): a janela tem o logo (pedido ao Windows: `WM_GETICON` grande e pequeno com o mesmo ícone; o java.exe tem a xícara do Java). Provável causa: a barra pede o ícone quando a janela aparece, com o editor ainda ocupado abrindo. Agora o editor manda o ícone de novo 1,5 s e 5 s depois de abrir. **O usuário confirmou: o logo aparece na barra.**
+
 ## 06/12/2026 (7): Ajustar cores e faixas livres (formato v4)
 
 - **Pedido do usuário:** "Ajustar cores" como no Clipchamp, e poder pôr qualquer coisa em qualquer faixa, com faixas sem tipo e sem nome.

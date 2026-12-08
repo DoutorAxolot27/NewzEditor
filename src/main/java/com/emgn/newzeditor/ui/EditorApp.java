@@ -28,6 +28,7 @@ import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
@@ -253,11 +254,11 @@ public final class EditorApp extends Application {
         SplitPane.setResizableWithParent(timelinePane, false);
         vsplit.setOrientation(javafx.geometry.Orientation.VERTICAL);
         vsplit.getItems().setAll(previewPane, timelinePane);
-        vsplit.getDividers().get(0).positionProperty().addListener((o, a, b) -> {
-            if (!layoutReady || AutoTest.running) return;
-            PREFS.putDouble("divTimeline", b.doubleValue());
-            if (vsplit.getHeight() > 200) PREFS.putDouble("pxTimeline", (1 - b.doubleValue()) * vsplit.getHeight());
-        });
+        // tamanhos: só guarda quando VOCÊ arrasta um divisor; quando a janela muda de tamanho, volta ao que você deixou
+        watchDividerDrag(hsplit, this::saveSideWidths);
+        watchDividerDrag(vsplit, this::saveTimelineHeight);
+        hsplit.widthProperty().addListener((o, a, b) -> { if (!draggingDivider) applyDividers(); });
+        vsplit.heightProperty().addListener((o, a, b) -> { if (!draggingDivider) applyDividers(); });
         layoutTopRow();
         root.setLeft(buildLeftRail());
         root.setRight(buildRightRail());
@@ -302,6 +303,13 @@ public final class EditorApp extends Application {
         });
         chrome.setMaximized(PREFS.getBoolean("janelaMax", false) || autotest);
         stage.show();
+        // a barra de tarefas pede o ícone na hora em que a janela aparece; se o editor ainda está ocupado abrindo,
+        // ela fica com o ícone padrão do Windows. Mandar o ícone de novo depois de abrir faz ela redesenhar o botão.
+        for (int ms : new int[]{1500, 5000}) {
+            javafx.animation.PauseTransition icon = new javafx.animation.PauseTransition(javafx.util.Duration.millis(ms));
+            icon.setOnFinished(e -> stage.getIcons().setAll(List.copyOf(stage.getIcons())));
+            icon.play();
+        }
         // a janela já tem o tamanho de verdade: agora sim põe os divisores e passa a guardá-los
         // a janela sem moldura recebe o tamanho final um pouco depois de aparecer: espera assentar
         // (enquanto abre, cada mudança de largura repõe as divisórias onde você deixou)
@@ -582,17 +590,36 @@ public final class EditorApp extends Application {
         if (det) items.add(detailsPane);
         hsplit.getItems().setAll(items);
         applyDividers();
-        for (int i = 0; i < hsplit.getDividers().size(); i++) {
-            boolean isLib = lib && i == 0;
-            hsplit.getDividers().get(i).positionProperty().addListener((o, a, b) -> {
-                // só guarda depois que a janela abriu com o tamanho de verdade (antes os valores são provisórios)
-                if (layoutReady && !AutoTest.running) {
-                    PREFS.putDouble(isLib ? "divEsquerda" : "divDireita", b.doubleValue());
-                    double w = hsplit.getWidth();
-                    if (w > 200) PREFS.putDouble(isLib ? "pxBiblioteca" : "pxDetalhes", isLib ? b.doubleValue() * w : (1 - b.doubleValue()) * w);
-                }
-            });
-        }
+    }
+
+    /** Você está arrastando um divisor agora (aí a janela não repõe os tamanhos guardados). */
+    private boolean draggingDivider;
+
+    /** Guarda o tamanho quando você solta um divisor que arrastou (e só aí). */
+    private void watchDividerDrag(SplitPane sp, Runnable save) {
+        sp.addEventFilter(javafx.scene.input.MouseEvent.MOUSE_PRESSED, e -> {
+            for (Node n = e.getPickResult().getIntersectedNode(); n != null && n != sp; n = n.getParent())
+                if (n.getStyleClass().contains("split-pane-divider")) { draggingDivider = true; return; }
+        });
+        sp.addEventFilter(javafx.scene.input.MouseEvent.MOUSE_RELEASED, e -> {
+            if (!draggingDivider) return;
+            draggingDivider = false;
+            if (!AutoTest.running) save.run();
+        });
+    }
+
+    private void saveSideWidths() {
+        boolean lib = hsplit.getItems().contains(libraryPane), det = hsplit.getItems().contains(detailsPane);
+        double w = hsplit.getWidth();
+        if (w <= 200) return;
+        double[] pos = hsplit.getDividerPositions();
+        if (lib && pos.length > 0) PREFS.putDouble("pxBiblioteca", pos[0] * w);
+        if (det && pos.length > 0) PREFS.putDouble("pxDetalhes", (1 - pos[pos.length - 1]) * w);
+    }
+
+    private void saveTimelineHeight() {
+        double h = vsplit.getHeight();
+        if (h > 200 && vsplit.getDividers().size() == 1) PREFS.putDouble("pxTimeline", (1 - vsplit.getDividerPositions()[0]) * h);
     }
 
     /** Põe os divisores onde você deixou da última vez. */
@@ -604,8 +631,9 @@ public final class EditorApp extends Application {
         double w = hsplit.getWidth();
         if (!AutoTest.running && w > 200) {
             double lpx = PREFS.getDouble("pxBiblioteca", -1), rpx = PREFS.getDouble("pxDetalhes", -1);
-            if (lpx > 0) l = lpx / w;
-            if (rpx > 0) r = 1 - rpx / w;
+            // janela estreita: encolhe só nesta vez (o tamanho guardado não muda)
+            if (lpx > 0) l = Math.max(0.05, Math.min(0.45, lpx / w));
+            if (rpx > 0) r = Math.max(0.5, Math.min(0.97, 1 - rpx / w));
         }
         if (l < 0.05 || l > 0.45) l = 0.17;
         if (r < 0.5 || r > 0.97) r = 0.74;
@@ -614,7 +642,7 @@ public final class EditorApp extends Application {
         else if (det) hsplit.setDividerPositions(r);
         double t = AutoTest.running ? 0.68 : PREFS.getDouble("divTimeline", 0.68);
         double hh = vsplit.getHeight(), tpx = AutoTest.running ? -1 : PREFS.getDouble("pxTimeline", -1);
-        if (tpx > 0 && hh > 200) t = 1 - tpx / hh;
+        if (tpx > 0 && hh > 200) t = Math.max(0.2, Math.min(0.9, 1 - tpx / hh));
         if (vsplit.getDividers().size() == 1) vsplit.setDividerPositions(t < 0.2 || t > 0.9 ? 0.68 : t);
     }
 
@@ -630,6 +658,14 @@ public final class EditorApp extends Application {
         shell.getChildren().add(helpOverlay);
     }
 
+    /** Abas da biblioteca: 0 = Mídias, 1 = Pastas, 2 = Modelos. */
+    static final int LIB_MEDIA = 0, LIB_FOLDERS = 1, LIB_MODELS = 2;
+    final javafx.scene.control.TextField librarySearch = new javafx.scene.control.TextField();
+    private final List<Button> libTabs = new ArrayList<>();
+    private final StackPane libContent = new StackPane();
+    private Node[] libPages;
+    int libraryTab;
+
     private Node buildLibrary() {
         Button importB = new Button(t("Importar"), Icons.icon(Icons.ADD));
         importB.getStyleClass().add("secundario");
@@ -638,32 +674,104 @@ public final class EditorApp extends Application {
         importB.setFocusTraversable(false);
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox head = new HBox(6, section(t("MÍDIAS")), spacer, importB);
-        head.setAlignment(Pos.CENTER_LEFT);
+        HBox mediaHead = new HBox(6, spacer, importB);
+        mediaHead.setAlignment(Pos.CENTER_RIGHT);
         VBox.setVgrow(mediaList, Priority.ALWAYS);
         mediaList.setPlaceholder(hint(t("Nenhuma mídia. Importe ou arraste um vídeo para a janela.")));
         mediaList.setCellFactory(lv -> new MediaCell());
-        HBox tools = new HBox(2,
-                iconButton(Icons.LINK, t("Relocalizar: escolher onde o arquivo está agora"), this::relocateSelected),
-                iconButton(Icons.SEARCH, t("Procurar automaticamente pelo nome"), this::autoLocateMissing));
-        Button music = new Button(t("Música"));
-        music.setTooltip(new Tooltip(t("Pôr a mídia escolhida como música, a partir do cursor (faixa de áudio)")));
-        music.setOnAction(e -> placeOnTrack(selectedMedia(), Project.TrackKind.AUDIO));
-        Button over = new Button(t("Por cima"));
-        over.setTooltip(new Tooltip(t("Pôr a mídia escolhida por cima do vídeo, a partir do cursor (faixa de vídeo)")));
-        over.setOnAction(e -> placeOnTrack(selectedMedia(), Project.TrackKind.VIDEO));
-        for (Button b : List.of(music, over)) { b.setFocusTraversable(false); b.getStyleClass().add("secundario"); }
-        HBox place = new HBox(6, music, over);
-        place.setVisible(false);
-        place.setManaged(false); // ficam na barra de ícones da esquerda
-        VBox.setVgrow(folders.node(), Priority.ALWAYS);
-        VBox.setVgrow(modelBrowser.node(), Priority.ALWAYS);
-        VBox box = new VBox(10, head, mediaList, tools, place, folders.node(), modelBrowser.node(),
-                hint(t("Os arquivos de mídia nunca são alterados.")));
+        mediaList.setContextMenu(mediaMenu());
+        VBox mediaPage = new VBox(6, mediaHead, mediaList);
+        libPages = new Node[]{mediaPage, folders.node(), modelBrowser.node()};
+        for (Node n : libPages) VBox.setVgrow(n, Priority.ALWAYS);
+        libContent.getChildren().setAll(libPages);
+        VBox.setVgrow(libContent, Priority.ALWAYS);
+
+        // abas no topo, como no Clipchamp: Mídias | Pastas | Modelos
+        HBox tabsBar = new HBox(2);
+        tabsBar.getStyleClass().add("grupo-abas");
+        String[] names = {t("Mídias"), t("Pastas"), t("Modelos")};
+        for (int i = 0; i < names.length; i++) {
+            int idx = i;
+            Button b = new Button(names[i]);
+            b.getStyleClass().add("aba-grupo");
+            b.setFocusTraversable(false);
+            b.setMaxWidth(Double.MAX_VALUE);
+            HBox.setHgrow(b, Priority.ALWAYS);
+            b.setOnAction(e -> showLibraryTab(idx));
+            libTabs.add(b);
+            tabsBar.getChildren().add(b);
+        }
+        librarySearch.setPromptText(t("Pesquisar"));
+        librarySearch.setFocusTraversable(false);
+        librarySearch.getStyleClass().add("pesquisa");
+        librarySearch.textProperty().addListener((o, a, b) -> applyLibrarySearch());
+        librarySearch.setOnKeyPressed(e -> { if (e.getCode() == KeyCode.ESCAPE) { librarySearch.clear(); e.consume(); } });
+        Node glass = Icons.icon(Icons.SEARCH);
+        StackPane search = new StackPane(librarySearch, glass);
+        StackPane.setAlignment(glass, Pos.CENTER_LEFT);
+        StackPane.setMargin(glass, new Insets(0, 0, 0, 8));
+        glass.setMouseTransparent(true);
+        librarySearch.setPadding(new Insets(5, 8, 5, 30));
+
+        VBox box = new VBox(10, tabsBar, search, libContent, hint(t("Os arquivos de mídia nunca são alterados.")));
         box.setPadding(new Insets(12));
         box.setMinWidth(170);
         box.getStyleClass().add("lateral");
+        showLibraryTab(AutoTest.running ? LIB_MEDIA : Math.max(0, Math.min(2, PREFS.getInt("abaBiblioteca", LIB_MEDIA))));
         return box;
+    }
+
+    /** Mostra uma aba da biblioteca (Mídias, Pastas ou Modelos); a pesquisa vale para ela. */
+    void showLibraryTab(int idx) {
+        libraryTab = idx;
+        for (int i = 0; i < libPages.length; i++) {
+            libPages[i].setVisible(i == idx);
+            libPages[i].setManaged(i == idx);
+            libTabs.get(i).pseudoClassStateChanged(ATIVO, i == idx);
+        }
+        if (!AutoTest.running) PREFS.putInt("abaBiblioteca", idx);
+        applyLibrarySearch();
+    }
+
+    private void applyLibrarySearch() {
+        String q = librarySearch.getText() == null ? "" : librarySearch.getText().strip();
+        // cada aba filtra só ela; as outras voltam a mostrar tudo
+        folders.filter(libraryTab == LIB_FOLDERS ? q : "");
+        modelBrowser.filter(libraryTab == LIB_MODELS ? q : "");
+        fillMediaList();
+    }
+
+    /** O texto aparece no nome? (sem ligar para maiúsculas e acentos) */
+    static boolean matches(String name, String filter) {
+        if (filter == null || filter.isBlank()) return true;
+        return fold(name).contains(fold(filter.strip()));
+    }
+
+    private static String fold(String s) {
+        return java.text.Normalizer.normalize(s == null ? "" : s, java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "").toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** A lista de mídias (com a pesquisa da biblioteca, se estiver na aba Mídias). Os itens são os IDs das mídias. */
+    private void fillMediaList() {
+        if (project == null) { mediaList.getItems().clear(); return; }
+        String q = libraryTab == LIB_MEDIA ? librarySearch.getText() : "";
+        String sel = mediaList.getSelectionModel().getSelectedItem();
+        List<String> ids = project.media.stream().filter(m -> matches(m.path.replaceFirst("^.*/", ""), q)).map(m -> m.id).toList();
+        mediaList.setItems(FXCollections.observableArrayList(ids));
+        if (sel != null && ids.contains(sel)) mediaList.getSelectionModel().select(sel);
+        else if (!ids.isEmpty()) mediaList.getSelectionModel().select(0);
+    }
+
+    /** Botão direito numa mídia: achar o arquivo quando ele saiu do lugar. */
+    private ContextMenu mediaMenu() {
+        MenuItem relocate = new MenuItem(t("Relocalizar: escolher onde o arquivo está agora"));
+        relocate.setOnAction(e -> relocateSelected());
+        MenuItem auto = new MenuItem(t("Procurar automaticamente pelo nome"));
+        auto.setOnAction(e -> autoLocateMissing());
+        ContextMenu m = new ContextMenu(relocate, auto);
+        m.setOnShowing(e -> theme.apply(m.getScene().getRoot()));
+        return m;
     }
 
     private Node buildTimelinePane() {
@@ -1335,15 +1443,7 @@ public final class EditorApp extends Application {
         fillClipForm();
         fillCaptionForm();
 
-        List<String> mediaItems = new ArrayList<>();
-        for (Project.Media m : project.media) {
-            Path f = MediaPaths.portabilityIssue(m.path) == null ? MediaPaths.resolve(file.getParent(), m.path) : null;
-            boolean ok = f != null && Files.isRegularFile(f);
-            mediaItems.add((ok ? "✓  " : "✗  " + t("não encontrada") + " · ") + m.path
-                    + (m.durationMs != null ? "   " + Main.fmt(m.durationMs) : ""));
-        }
-        mediaList.setItems(FXCollections.observableArrayList(mediaItems));
-        if (mediaList.getSelectionModel().isEmpty() && !mediaItems.isEmpty()) mediaList.getSelectionModel().select(0);
+        fillMediaList();
 
         refreshJson();
         updateTitle();
@@ -1833,9 +1933,8 @@ public final class EditorApp extends Application {
     // ---------------------------------------------------------------- mídias
 
     private void relocateSelected() {
-        int i = mediaList.getSelectionModel().getSelectedIndex();
-        if (project == null || i < 0) return;
-        Project.Media m = project.media.get(i);
+        Project.Media m = selectedMedia();
+        if (m == null) return;
         FileChooser fc = new FileChooser();
         fc.setTitle(t("Onde está {0}?", m.path));
         fc.setInitialDirectory(file.getParent().toFile());
@@ -2641,8 +2740,8 @@ public final class EditorApp extends Application {
     }
 
     private Project.Media selectedMedia() {
-        int i = mediaList.getSelectionModel().getSelectedIndex();
-        return project == null || i < 0 || i >= project.media.size() ? null : project.media.get(i);
+        String id = mediaList.getSelectionModel().getSelectedItem();
+        return project == null || id == null ? null : project.media(id);
     }
 
     static boolean isAudioOnly(String path) {
@@ -2815,10 +2914,11 @@ public final class EditorApp extends Application {
             String e = err;
             javafx.application.Platform.runLater(() -> {
                 modelBrowser.refresh();
+                if (r != null) showLibraryTab(LIB_MODELS); // mostra onde ele ficou
                 if (r != null) {
                     for (com.emgn.newzeditor.io.Models.Model x : modelBrowser.list.getItems())
                         if (x.file().equals(r.file())) modelBrowser.list.getSelectionModel().select(x);
-                    setStatus(t("Modelo {0} salvo ({1}). Está em MODELOS, na biblioteca, para qualquer projeto.", r.name(),
+                    setStatus(t("Modelo {0} salvo ({1}). Está na aba Modelos da biblioteca, para qualquer projeto.", r.name(),
                             n(r.items(), "1 item", "{0} itens")));
                 } else setStatus(t("Não consegui salvar o modelo: {0}", e));
                 if (done != null) done.accept(r);
@@ -3102,9 +3202,8 @@ public final class EditorApp extends Application {
         @Override protected void updateItem(String item, boolean empty) {
             super.updateItem(item, empty);
             setText(null);
-            int i = getIndex();
-            if (empty || project == null || i < 0 || i >= project.media.size()) { setGraphic(null); return; }
-            Project.Media m = project.media.get(i);
+            Project.Media m = empty || project == null || item == null ? null : project.media(item);
+            if (m == null) { setGraphic(null); setTooltip(null); setOnDragDetected(null); return; }
             Path f = MediaPaths.portabilityIssue(m.path) == null ? MediaPaths.resolve(file.getParent(), m.path) : null;
             boolean ok = f != null && Files.isRegularFile(f);
 

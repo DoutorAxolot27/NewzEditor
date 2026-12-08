@@ -82,6 +82,7 @@ final class AutoTest {
         // outro idioma ("--idioma=en"): só confere a tradução e tira os prints (as outras fases conferem textos em português)
         // só a medida do arrasto tocando (para rodar numa cópia de um projeto de verdade): $env:NEWZ_AUTOTESTE_FASE="arrastar"
         if ("arrastar".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(3000, () -> dragWhilePlayingTest(() -> finish(null))); return; }
+        if ("cores".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(3000, () -> colorPlayTest(() -> finish(null))); return; }
         if ("tocar".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(Long.parseLong(System.getenv().getOrDefault("NEWZ_AUTOTESTE_ESPERA", "3000")), () -> playStallTest(() -> finish(null))); return; }
         after(1500, com.emgn.newzeditor.Idioma.code().equals("pt") ? this::phaseA : this::phaseIdioma);
     }
@@ -930,6 +931,7 @@ final class AutoTest {
     private void modelsTest(Runnable then) {
         line("");
         line("M5) MODELOS E ITEM FININHO");
+        app.showLibraryTab(EditorApp.LIB_MODELS);
         TimelineView tv = app.timelineView;
         String start = ProjectFile.toJson(app.project);
 
@@ -992,6 +994,7 @@ final class AutoTest {
                         try { app.modelBrowser.models.delete(listed); } catch (IOException e) { fail("não apagou o modelo: " + e.getMessage()); }
                         app.modelBrowser.refresh();
                         check(app.modelBrowser.list.getItems().isEmpty() && !Files.exists(listed.dir()), "apagar o modelo tira a pasta dele");
+                        app.showLibraryTab(EditorApp.LIB_MEDIA);
                         then.run();
                     });
                 });
@@ -1069,6 +1072,8 @@ final class AutoTest {
             check(nd != null && nd.trackId() == null && !nd.main(), "soltar nas legendas mostra a faixa nova");
             after(400, () -> {
                 shot("prova-soltar-faixa-nova.png");
+                check(tv.lastDropHintForTest.equals("linha"),
+                        "faixa nova encostada em outra faixa: só uma linha fina no vão, sem tapar os itens (" + tv.lastDropHintForTest + ")");
                 tv.showDrop(tv.xOf(4100), tv.yOf("v1"), Project.TrackKind.VIDEO, false, 2000, "clipe-teste.mp4");
                 after(400, () -> {
                     shot("prova-soltar-principal.png");
@@ -1170,6 +1175,65 @@ final class AutoTest {
                 }
             }.start();
         });
+    }
+
+    /** Toca 6 s sem cor e 6 s com cores fortes no trecho principal: mede quadros da janela e se a agulha empaca. */
+    private void colorPlayTest(Runnable then) {
+        line("");
+        line("X) TOCAR COM \"AJUSTAR CORES\": fica leve?");
+        long from = Long.parseLong(System.getenv().getOrDefault("NEWZ_AUTOTESTE_DE", "20000"));
+        Project.Clip c = app.project.clips.get(new Timeline(app.project).locate(from).clipIndex());
+        Project.ColorAdjust heavy = new Project.ColorAdjust();
+        heavy.exposure = 30; heavy.contrast = 100; heavy.saturation = 40; heavy.temperature = 50;
+        double[][] res = new double[2][];
+        Runnable[] run = new Runnable[1];
+        int[] round = {0};
+        long[] pokesLast = {0};
+        run[0] = () -> {
+            int r = round[0];
+            app.setClipColor(c.id, r == 0 ? null : heavy);
+            long pokes0 = ColorEffect.pokesForTest();
+            app.player.seek(from);
+            after(2500, () -> {
+                app.player.play();
+                long[] st = {System.nanoTime(), app.player.positionMs(), System.nanoTime(), 0, 0, 0, 0, 0, 0, 0};
+                javafx.scene.SnapshotParameters sp = new javafx.scene.SnapshotParameters();
+                new javafx.animation.AnimationTimer() {
+                    @Override public void handle(long now) {
+                        if (st[5] != 0) st[6] = Math.max(st[6], now - st[5]);
+                        st[5] = now;
+                        st[4]++;
+                        long pos = app.player.positionMs();
+                        if (pos != st[1]) { st[3] = Math.max(st[3], now - st[2]); st[1] = pos; st[2] = now; }
+                        // quadro do vídeo que a prévia tem agora (com o efeito): conta quantas vezes ele muda
+                        if (now - st[9] > 90_000_000L) {
+                            st[9] = now;
+                            WritableImage im = app.player.viewForTest().snapshot(sp, null);
+                            long h = 0;
+                            PixelReader pr = im.getPixelReader();
+                            for (int yy = 0; yy < (int) im.getHeight(); yy += 7) for (int xx = 0; xx < (int) im.getWidth(); xx += 7) h = h * 31 + pr.getArgb(xx, yy);
+                            if (h != st[8]) st[7]++;
+                            st[8] = h;
+                        }
+                        if (now - st[0] < 6_000_000_000L) return;
+                        stop();
+                        app.player.pause();
+                        if (r == 1) pokesLast[0] = ColorEffect.pokesForTest() - pokes0;
+                        res[r] = new double[]{st[4] / ((now - st[0]) / 1e9), st[6] / 1e6, st[3] / 1e6, (pos - from) / 1000.0, st[7]};
+                        line(String.format(java.util.Locale.ROOT, "   %s: %.0f quadros/s na janela, maior parada %.0f ms, agulha parada no máximo %.0f ms, andou %.1f s em 6 s, imagem do vídeo mudou %.0f vezes (de ~66 olhadas)",
+                                r == 0 ? "sem cor" : "com cores", res[r][0], res[r][1], res[r][2], res[r][3], res[r][4]));
+                        if (r == 0) { round[0] = 1; run[0].run(); return; }
+                        app.setClipColor(c.id, null);
+                        check(res[1][0] >= res[0][0] * 0.8 && res[1][1] < 200, "com cores a janela fica quase tão leve quanto sem");
+                        check(res[1][2] < 400, "com cores a agulha não empaca");
+                        check(res[1][4] >= res[0][4] * 0.8, "com cores a imagem do vídeo anda como sem cor");
+                        check(pokesLast[0] > 200, "com cores, o vídeo é redesenhado na tela a cada quadro (" + pokesLast[0] + " vezes em 6 s)");
+                        then.run();
+                    }
+                }.start();
+            });
+        };
+        run[0].run();
     }
 
     /** Maior intervalo entre dois quadros da janela (ms), para ver se ela parou. */
@@ -1364,6 +1428,9 @@ final class AutoTest {
             return;
         }
         String start = ProjectFile.toJson(app.project);
+        app.showLibraryTab(EditorApp.LIB_FOLDERS);
+        check(app.folders.node().isVisible() && !app.modelBrowser.node().isVisible() && !app.mediaList.getParent().isVisible(),
+                "aba Pastas da biblioteca: mostra só as pastas (Mídias e Modelos ficam nas outras abas)");
         check(app.folders.link(folder), "vincular a pasta grava em pastas-vinculadas.json");
         check(new com.emgn.newzeditor.io.LinkedFolders(app.folders.linked.file()).folders().size() == 1, "o arquivo tem a pasta (o Claude lê o mesmo arquivo)");
         var top = app.folders.tree.getRoot().getChildren();
@@ -1403,10 +1470,28 @@ final class AutoTest {
                 "vídeo com o cursor em 0:00.300: entra no começo (corte mais perto), não no fim");
         after(700, () -> {
             shot("prova-pastas.png");
-            after(200, () -> {
-                for (int i = 0; i < 6 && !ProjectFile.toJson(app.project).equals(start); i++) press(KeyCode.Z, "ctrl");
-                check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z tira a música de novo");
-                then.run();
+            after(300, () -> {
+            // pesquisa da biblioteca (em cima, vale para a aba aberta)
+            app.librarySearch.setText("PIA");
+            check(!app.folders.tree.isVisible() && app.folders.found.isVisible(), "pesquisar nas Pastas troca a árvore pela lista do que achou");
+            after(900, () -> {
+                check(app.folders.found.getItems().size() == 1 && app.folders.found.getItems().get(0).getFileName().toString().equals("piano.m4a"),
+                        "\"PIA\" acha piano.m4a dentro da subpasta (sem ligar para maiúsculas): " + app.folders.found.getItems());
+                shot("prova-biblioteca.png");
+                after(200, () -> {
+                    app.librarySearch.setText("abertúra");
+                    app.showLibraryTab(EditorApp.LIB_MEDIA);
+                    List<String> shown = List.copyOf(app.mediaList.getItems());
+                    check(shown.size() == 1 && app.project.media(shown.get(0)).path.endsWith("abertura.mp4"),
+                            "aba Mídias com \"abertúra\": só a abertura.mp4 (sem ligar para acentos)");
+                    check(app.folders.tree.isVisible(), "trocar de aba tira a pesquisa da aba anterior");
+                    app.librarySearch.clear();
+                    check(app.mediaList.getItems().size() == app.project.media.size(), "apagar a pesquisa mostra todas as mídias de novo");
+                    for (int i = 0; i < 6 && !ProjectFile.toJson(app.project).equals(start); i++) press(KeyCode.Z, "ctrl");
+                    check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z tira a música de novo");
+                    then.run();
+                });
+            });
             });
         });
     }

@@ -26,10 +26,40 @@ final class ColorEffect {
     static void apply(Node node, Project.ColorAdjust c) {
         Project.ColorAdjust adj = c == null || c.isNeutral() ? null : c.copy();
         Object old = node.getProperties().get(KEY);
-        if (old == null && adj == null) { node.setOpacity(1); node.setEffect(null); return; }
+        if (old == null && adj == null) { node.setOpacity(1); node.setEffect(null); track(node, false); return; }
         if (old == null) node.layoutBoundsProperty().addListener((o, a, b) -> rebuild(node));
         node.getProperties().put(KEY, adj == null ? Boolean.FALSE : adj);
         rebuild(node);
+    }
+
+    /**
+     * Vídeo com efeito: o JavaFX não redesenha o MediaView na tela a cada quadro novo (só quando outra coisa
+     * por perto muda; ficava ~2 quadros por segundo). Enquanto o vídeo toca, um ajuste invisível no efeito
+     * a cada quadro da janela obriga o redesenho.
+     */
+    private static final java.util.Set<Node> WITH_EFFECT = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+    private static boolean flip;
+    private static final javafx.animation.AnimationTimer POKE = new javafx.animation.AnimationTimer() {
+        @Override public void handle(long now) {
+            flip = !flip;
+            for (Node n : WITH_EFFECT) {
+                if (!(n instanceof javafx.scene.media.MediaView mv) || mv.getMediaPlayer() == null
+                        || mv.getMediaPlayer().getStatus() != javafx.scene.media.MediaPlayer.Status.PLAYING) continue;
+                Effect e = n.getEffect();
+                if (e instanceof Blend b) b.setOpacity(flip ? 1 : 0.99999);
+                else if (e instanceof javafx.scene.effect.ColorAdjust ca) ca.setHue(flip ? 0 : 1e-6);
+                pokes++;
+            }
+        }
+    };
+    private static long pokes;
+
+    /** Só para o autoteste: quantas vezes o redesenho foi forçado. */
+    static long pokesForTest() { return pokes; }
+
+    private static void track(Node node, boolean on) {
+        if (on) WITH_EFFECT.add(node); else WITH_EFFECT.remove(node);
+        if (WITH_EFFECT.isEmpty()) POKE.stop(); else POKE.start();
     }
 
     private static void rebuild(Node node) {
@@ -37,6 +67,7 @@ final class ColorEffect {
         Project.ColorAdjust c = v instanceof Project.ColorAdjust a ? a : null;
         node.setOpacity(c == null ? 1 : ColorMath.opacity(c));
         node.setEffect(c == null ? null : effect(c, node.getLayoutBounds()));
+        track(node, node.getEffect() != null);
     }
 
     /** O efeito para um retângulo do tamanho do vídeo (as cores de apoio cobrem só ele). */

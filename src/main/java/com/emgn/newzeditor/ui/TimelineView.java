@@ -52,6 +52,7 @@ import java.util.function.LongConsumer;
 public final class TimelineView extends Pane {
     static final double HEAD_W = 168, RULER_H = 24, CAP_H = 22, VIDEO_H = 56, AUDIO_H = 40, GAP = 3, BAR_H = 12, RIGHT = 10;
     private static final double BTN = 20;
+    static final double LOW_RATIO = 0.55;
 
     /** Uma linha da timeline: a das legendas (track == null) ou uma faixa. */
     record Row(Project.Track track, double y, double h) {}
@@ -354,7 +355,7 @@ public final class TimelineView extends Pane {
         if (project == null) return;
         // altura escolhida pelo usuário (a das legendas cresce menos: é só uma linha de texto)
         double capH = Math.round(CAP_H * Math.min(rowScale, 1.5)), videoH = Math.round(VIDEO_H * rowScale),
-                audioH = Math.round(AUDIO_H * rowScale);
+                audioH = Math.max(30, Math.round(videoH * LOW_RATIO)); // texto e som: pouco mais da metade do vídeo
         double y = 0;
         rows.add(new Row(null, y, capH));
         y += capH + GAP;
@@ -509,6 +510,20 @@ public final class TimelineView extends Pane {
         // faixa nova: uma faixa tracejada do tamanho da timeline onde ela vai nascer, com "+" no ponto do mouse
         double mid = newTrackLineY(d), hh = 26, top = mid - hh / 2;
         double left = HEAD_W + 4, right = w - RIGHT - 2;
+        if (rows.stream().anyMatch(r -> r.track() != null && rowTop(r) < top + hh - 1 && rowTop(r) + r.h() > top + 1)) {
+            // entre duas faixas: a tira cobriria os itens delas; só uma linha fina no vão, mais grossa onde o item vai ficar
+            g.setStroke(Color.color(accent.getRed(), accent.getGreen(), accent.getBlue(), 0.6));
+            g.setLineWidth(2);
+            g.strokeLine(left, mid, right, mid);
+            g.setStroke(accent);
+            g.setLineWidth(4);
+            g.strokeLine(Math.max(left, x0), mid, Math.max(Math.max(left, x0) + 6, Math.min(right, x1)), mid);
+            plusDot(g, Math.max(left + 10, Math.min(right - 10, x0)), mid, accent);
+            g.setLineWidth(1);
+            lastDropHintForTest = "linha";
+            return;
+        }
+        lastDropHintForTest = "faixa";
         g.setFill(Color.color(accent.getRed(), accent.getGreen(), accent.getBlue(), 0.30));
         g.fillRoundRect(left, top, right - left, hh, 8, 8);
         g.setStroke(accent);
@@ -521,6 +536,9 @@ public final class TimelineView extends Pane {
         plusDot(g, Math.max(left + 10, Math.min(right - 10, x0)), mid, accent);
         g.setLineWidth(1);
     }
+
+    /** Para o autoteste: como a última faixa nova foi mostrada ("linha" entre faixas ou "faixa" no espaço vazio). */
+    String lastDropHintForTest = "";
 
     /** Bolinha roxa com "+" (onde a coisa vai entrar). */
     private static void plusDot(GraphicsContext g, double x, double y, Color accent) {
@@ -1193,8 +1211,11 @@ public final class TimelineView extends Pane {
 
     private double buttonX(int i) { return HEAD_W - 10 - (i + 1) * (BTN + 3); }
 
+    /** Faixa baixa (texto, som): botões no meio da altura; faixa alta: embaixo. */
+    private static double buttonY(double top, double h) { return h < 46 ? top + Math.round((h - BTN) / 2) : top + h - BTN - 6; }
+
     private String headerButtonAt(Row r, double x, double y) {
-        double by = rowTop(r) + r.h() - BTN - 6;
+        double by = buttonY(rowTop(r), r.h());
         if (y < by || y > by + BTN) return null;
         List<String> b = buttons(r.track());
         for (int i = 0; i < b.size(); i++) { double bx = buttonX(i); if (x >= bx && x <= bx + BTN) return b.get(i); }
@@ -1299,8 +1320,10 @@ public final class TimelineView extends Pane {
         g.fillText(tag, 10, top + 6);
         g.setFont(Font.font("Segoe UI", 12));
         g.setFill(theme.clipText());
-        double tx = 10 + tag.length() * 8 + 6;
-        fitText(g, title, tx, top + 5, HEAD_W - 8 - tx, 12);
+        double tx = tag.isEmpty() ? 10 : 10 + tag.length() * 8 + 6;
+        // faixa baixa: os botões ficam na mesma linha do nome, então o nome para antes deles
+        double end = hgt < 46 && !tag.equals("T") ? buttonX(3) - 1 : HEAD_W - 8;
+        fitText(g, title, tx, top + (hgt < 46 ? Math.round((hgt - 14) / 2) : 5), end - tx, 12);
     }
 
     /** Texto cortado com "…" para caber em maxW (conta aproximada pela letra média; sem recorte, que é lento). */
@@ -1381,9 +1404,9 @@ public final class TimelineView extends Pane {
                 case "travada" -> t.locked;
                 default -> t.hidden;
             };
-            drawButton(g, what, buttonX(i), top + hgt - BTN - 6, on);
+            drawButton(g, what, buttonX(i), buttonY(top, hgt), on);
         }
-        if (t.volume != null && Math.abs(t.volume - 1) > 0.001) {
+        if (hgt >= 46 && t.volume != null && Math.abs(t.volume - 1) > 0.001) {
             g.setFont(Font.font("Segoe UI", 10));
             g.setFill(theme.ruler());
             g.setTextBaseline(VPos.TOP);

@@ -140,6 +140,9 @@ Também entrou (além do Clipchamp): **pastas vinculadas** para todos os projeto
 | **C3** | Velocidade | 0,1× a 16×, com marcas 1×, 2×, 4× | sim (`speed`) |
 | **C4** ✅ | Ajustar cores (pronto em 06/12/2026) | Ícone **Cores**: exposição, contraste, saturação, temperatura, transparência e Redefinir; a prévia usa a mesma conta do MP4 (`ColorMath`) | v4 (`color`) |
 | **C12** ✅ | Faixas livres (pronto em 06/12/2026) | Faixas sem tipo nem nome ("Faixa 1", "Faixa 2"…): vídeo, imagem, som e texto em qualquer faixa extra; faixa embaixo da principal só toca o som. "+ Faixa": nova em cima ou embaixo. Projetos v1 a v3 abrem já arrumados | v4 (`"kind": "any"`) |
+| extra ✅ | Biblioteca com abas (06/12/2026) | Abas Mídias | Pastas | Modelos, Pesquisar em cima; tamanhos dos painéis só mudam quando você arrasta | não |
+| extra ✅ | Faixas de texto e som mais baixas (07/12/2026) | Faixa só de texto ou de som com 55 % da altura da de vídeo; botões no meio | não |
+| extra ✅ | Faixa nova entre faixas como linha fina (07/12/2026) | Ao arrastar, a faixa nova entre duas faixas aparece como linha no vão, sem tapar os itens | não |
 | **C5** | Filtros prontos | Lista com miniatura de cada filtro aplicada ao trecho | sim (`filter`) |
 | **C6** | Transições entre trechos | Arrastar uma transição entre dois trechos (fade cruzado, escurecer, apagamento) | sim (`transition`) |
 | **C7** | Texto com estilos | Textos prontos (título, caixa, contorno) como trechos de texto numa faixa | sim (faixa de texto) |

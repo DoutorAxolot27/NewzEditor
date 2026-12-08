@@ -60,7 +60,9 @@ final class ModelBrowser {
         Button refresh = EditorApp.iconButton(Icons.REPLAY, t("Atualizar os modelos"), this::refresh);
         Region space = new Region();
         HBox.setHgrow(space, Priority.ALWAYS);
-        HBox head = new HBox(4, title, space, refresh, save);
+        title.setVisible(false); // o nome fica na aba "Modelos" da biblioteca
+        title.setManaged(false);
+        HBox head = new HBox(4, space, refresh, save);
         head.setAlignment(Pos.CENTER_LEFT);
         VBox.setVgrow(list, Priority.ALWAYS);
         box = new VBox(6, head, list);
@@ -79,11 +81,16 @@ final class ModelBrowser {
     /** Lê a pasta de novo (o Claude também pode criar modelos), mantendo o escolhido. */
     void refresh() {
         Models.Model sel = selected();
-        List<Models.Model> all = models.list();
+        List<Models.Model> all = models.list().stream().filter(m -> EditorApp.matches(m.name(), filter)).toList();
         list.setItems(FXCollections.observableArrayList(all));
         if (sel != null)
             for (int i = 0; i < all.size(); i++) if (all.get(i).file().equals(sel.file())) list.getSelectionModel().select(i);
     }
+
+    private String filter = "";
+
+    /** Pesquisa da biblioteca: mostra só os modelos com esse texto no nome. */
+    void filter(String text) { filter = text == null ? "" : text; refresh(); }
 
     Models.Model selected() { return list.getSelectionModel().getSelectedItem(); }
 

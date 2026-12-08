@@ -113,7 +113,9 @@ public final class PreviewPlayer {
     }
     public List<CutInfo> cuts() { return cuts; }
 
-    /** Ajustar cores (v4) do trecho da principal que está na tela. */
+    /** Só para o autoteste: o vídeo da prévia. */
+    MediaView viewForTest() { return view; }
+
     /** Reaplica as cores do trecho na tela (depois de mexer no painel Ajustar cores). */
     public void refreshColor() { applyColor(); }
 

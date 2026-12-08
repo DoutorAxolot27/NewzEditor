@@ -28,6 +28,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.function.BiConsumer;
 
 /**
@@ -66,10 +67,25 @@ final class FolderBrowser {
         Button refresh = EditorApp.iconButton(Icons.REPLAY, t("Atualizar as pastas"), this::refresh);
         Region space = new Region();
         HBox.setHgrow(space, Priority.ALWAYS);
-        HBox head = new HBox(4, title, space, refresh, add);
+        title.setVisible(false); // o nome fica na aba "Pastas" da biblioteca
+        title.setManaged(false);
+        HBox head = new HBox(4, space, refresh, add);
         head.setAlignment(Pos.CENTER_LEFT);
         // TreeView não tem "placeholder": o aviso fica por cima, enquanto não há pasta
-        javafx.scene.layout.StackPane area = new javafx.scene.layout.StackPane(tree, empty);
+        found.setFocusTraversable(false);
+        found.setVisible(false);
+        found.setCellFactory(lv -> new FoundCell());
+        found.setPlaceholder(searching);
+        searching.setWrapText(true);
+        searching.getStyleClass().add("dica");
+        found.setOnMouseClicked(e -> {
+            if (e.getButton() == MouseButton.PRIMARY && e.getClickCount() == 2) {
+                Path p = selected();
+                if (p != null && Files.isRegularFile(p)) use.accept(p, null);
+            }
+        });
+        found.setContextMenu(menu());
+        javafx.scene.layout.StackPane area = new javafx.scene.layout.StackPane(tree, found, empty);
         alignTopLeft(empty);
         VBox.setVgrow(area, Priority.ALWAYS);
         box = new VBox(6, head, area);
@@ -100,8 +116,9 @@ final class FolderBrowser {
             items.add(it);
         }
         root.getChildren().setAll(items);
-        empty.setVisible(items.isEmpty());
+        empty.setVisible(items.isEmpty() && filter.isEmpty());
         reopen(root, open);
+        if (!filter.isEmpty()) filter(filter); // pesquisando: procura de novo
     }
 
     private static void collectOpen(TreeItem<Path> it, java.util.Set<Path> open) {
@@ -117,6 +134,7 @@ final class FolderBrowser {
     }
 
     Path selected() {
+        if (found.isVisible()) return found.getSelectionModel().getSelectedItem();
         TreeItem<Path> it = tree.getSelectionModel().getSelectedItem();
         return it == null ? null : it.getValue();
     }
@@ -229,6 +247,77 @@ final class FolderBrowser {
             setOnDragDetected(e -> {
                 Path f = getItem();
                 if (f == null || getTreeItem() instanceof DirItem || !Files.isRegularFile(f)) return;
+                javafx.scene.input.Dragboard db = startDragAndDrop(javafx.scene.input.TransferMode.COPY);
+                javafx.scene.input.ClipboardContent cc = new javafx.scene.input.ClipboardContent();
+                cc.putString(EditorApp.DRAG_FILE + f.toAbsolutePath().normalize());
+                db.setContent(cc);
+                e.consume();
+            });
+        }
+    }
+
+    // ---------------------------------------------------------------- pesquisa
+
+    /** Arquivos achados pela pesquisa da biblioteca (no lugar da árvore enquanto há texto). */
+    final javafx.scene.control.ListView<Path> found = new javafx.scene.control.ListView<>();
+    private final Label searching = new Label();
+    private String filter = "";
+    private int searchId;
+
+    /** Pesquisa da biblioteca: procura arquivos com esse texto no nome, dentro das pastas vinculadas e subpastas. */
+    void filter(String text) {
+        filter = text == null ? "" : text.strip();
+        int id = ++searchId;
+        boolean on = !filter.isEmpty();
+        found.setVisible(on);
+        tree.setVisible(!on);
+        if (!on) { found.getItems().clear(); return; }
+        empty.setVisible(false);
+        found.getItems().clear();
+        searching.setText(t("Procurando…"));
+        List<Path> roots = linked.folders().stream().map(LinkedFolders.Folder::dir).toList();
+        String f = filter;
+        Thread th = new Thread(() -> {
+            List<Path> out = new java.util.ArrayList<>();
+            for (Path r : roots) search(r, f, out, 0, id);
+            javafx.application.Platform.runLater(() -> {
+                if (id != searchId) return;
+                found.getItems().setAll(out);
+                searching.setText(roots.isEmpty() ? t("Nenhuma pasta vinculada.") : t("Nada com \"{0}\" nas pastas.", f));
+            });
+        }, "pesquisa-pastas");
+        th.setDaemon(true);
+        th.start();
+    }
+
+    private static final int MAX_FOUND = 300;
+
+    private void search(Path dir, String f, List<Path> out, int depth, int id) {
+        if (depth > 8 || out.size() >= MAX_FOUND || id != searchId) return;
+        for (Path p : LinkedFolders.children(dir)) {
+            if (out.size() >= MAX_FOUND) return;
+            if (Files.isDirectory(p)) search(p, f, out, depth + 1, id);
+            else if (EditorApp.matches(p.getFileName().toString(), f)) out.add(p);
+        }
+    }
+
+    private final class FoundCell extends javafx.scene.control.ListCell<Path> {
+        @Override protected void updateItem(Path p, boolean empty) {
+            super.updateItem(p, empty);
+            if (empty || p == null) { setText(null); setGraphic(null); setTooltip(null); setOnDragDetected(null); return; }
+            Label name = new Label(p.getFileName().toString());
+            Label where = new Label(p.getParent() == null ? "" : p.getParent().toString().replace('\\', '/'));
+            where.getStyleClass().add("dica");
+            VBox text = new VBox(1, name, where);
+            text.setMinWidth(0);
+            HBox row = new HBox(8, Icons.icon(EditorApp.isAudioOnly(p.toString()) ? Icons.MUSIC : Icons.MOVIE), text);
+            row.setAlignment(Pos.CENTER_LEFT);
+            setText(null);
+            setGraphic(row);
+            setTooltip(new Tooltip(p + "\n" + t("Clique duplo: pôr no projeto (sem copiar)") + "\n" + t("Arraste para a timeline")));
+            setOnDragDetected(e -> {
+                Path f = getItem();
+                if (f == null || !Files.isRegularFile(f)) return;
                 javafx.scene.input.Dragboard db = startDragAndDrop(javafx.scene.input.TransferMode.COPY);
                 javafx.scene.input.ClipboardContent cc = new javafx.scene.input.ClipboardContent();
                 cc.putString(EditorApp.DRAG_FILE + f.toAbsolutePath().normalize());
