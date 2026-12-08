@@ -67,6 +67,12 @@ public final class PreviewPlayer {
     private final List<CutInfo> cuts = new ArrayList<>();
     private String lastError;
     private int recoveries;
+    /** Vigia da imagem: o player às vezes segue andando (tempo e som) sem mandar mais quadros para a prévia. */
+    private long frameHash, frameSinceNs, frameSincePos, lastFrameProbe;
+    private int frozenFixedClip = -1;
+    private int videoRevives;
+    static final long FROZEN_NS = 1_000_000_000L;
+    private final javafx.scene.SnapshotParameters frameParams = new javafx.scene.SnapshotParameters();
 
     private final AnimationTimer timer = new AnimationTimer() {
         @Override public void handle(long now) { tick(now); }
@@ -101,6 +107,8 @@ public final class PreviewPlayer {
         return p;
     }
     public int recoveries() { return recoveries; }
+    /** Vezes que a imagem da prévia ficou parada com o vídeo andando e o player foi trocado por um novo. */
+    public int videoRevives() { return videoRevives; }
     /** Leituras de tempo ignoradas logo depois de uma troca no corte. */
     public int ignoredReadings() { return ignoredReadings; }
     public long lastIgnoredMs() { return lastIgnoredMs; }
@@ -113,8 +121,26 @@ public final class PreviewPlayer {
     }
     public List<CutInfo> cuts() { return cuts; }
 
+    /** Só para o autoteste: imita a imagem congelada (a prévia passa a mostrar outro player, parado). */
+    void injectFrozenViewForTest() {
+        if (clipIndex < 0) return;
+        MediaPlayer o = other(project.clips.get(clipIndex).mediaId, current);
+        if (o != null && o != current) { o.pause(); view.setMediaPlayer(o); }
+    }
+
     /** Só para o autoteste: o vídeo da prévia. */
     MediaView viewForTest() { return view; }
+
+    /** Qual player está na prévia (mídia/slot), o estado e o tempo, para o autoteste. */
+    String currentForTest() {
+        if (current == null) return "nenhum";
+        String slot = "?";
+        for (var e : players.entrySet()) for (int i = 0; i < 2; i++) if (e.getValue()[i] == current) slot = e.getKey() + "/" + i;
+        return slot + " " + current.getStatus() + " " + Math.round(current.getCurrentTime().toMillis()) + " ms rate " + current.getRate()
+                + (view.getMediaPlayer() == current ? "" : " (VIEW MOSTRA OUTRO)") + " trecho " + (clipIndex >= 0 ? project.clips.get(clipIndex).id : "-");
+    }
+    /** Onde o player da prévia está no original agora (-1 sem player). */
+    long mediaMsForTest() { return current == null ? -1 : Math.round(current.getCurrentTime().toMillis()); }
 
     /** Reaplica as cores do trecho na tela (depois de mexer no painel Ajustar cores). */
     public void refreshColor() { applyColor(); }
@@ -246,6 +272,7 @@ public final class PreviewPlayer {
         clipIndex = pos.clipIndex();
         applyColor();
         clipWallStart = 0; // o relógio de referência recomeça quando a busca chegar (ver tick)
+        frameSinceNs = 0; // o vigia da imagem recomeça do ponto novo
         seekTargetSourceMs = pos.sourceMs();
         seekStartedNanos = System.nanoTime();
         long target = pos.sourceMs();
@@ -393,8 +420,44 @@ public final class PreviewPlayer {
             long inClip = Math.max(0, cur - clip.sourceInMs);
             positionMs = timeline.clipStartMs(clipIndex) + clip.toTimeline(inClip);
         }
+        watchFrames(now);
         if (tickListener != null) tickListener.accept(new Tick(now, positionMs, readClip, cur));
         onPosition.accept(positionMs);
+    }
+
+    /**
+     * Tocando, olha a imagem da prévia 3 vezes por segundo (bem pequena, uma conta rápida). Se ela fica igual por mais
+     * de 1 s enquanto a agulha anda, o player travou só na imagem (visto num vídeo longo: um trecho sim, outro não):
+     * troca esse player por um novo no mesmo ponto. Uma vez por trecho, para não ficar trocando numa cena parada de verdade.
+     */
+    private void watchFrames(long now) {
+        if (now - lastFrameProbe < 300_000_000L) return;
+        lastFrameProbe = now;
+        if (view.getScene() == null || !view.isVisible() || view.getBoundsInLocal().getWidth() < 2) return;
+        double k = 24 / Math.max(24, view.getBoundsInLocal().getWidth());
+        frameParams.setTransform(javafx.scene.transform.Transform.scale(k, k));
+        javafx.scene.image.WritableImage img = view.snapshot(frameParams, null);
+        javafx.scene.image.PixelReader pr = img.getPixelReader();
+        long h = 1125899906842597L;
+        if (pr != null) for (int y = 0; y < (int) img.getHeight(); y++) for (int x = 0; x < (int) img.getWidth(); x++) h = 31 * h + pr.getArgb(x, y);
+        if (h != frameHash || frameSinceNs == 0) { frameHash = h; frameSinceNs = now; frameSincePos = positionMs; return; }
+        if (now - frameSinceNs < FROZEN_NS || positionMs - frameSincePos < 800 || frozenFixedClip == clipIndex) return;
+        frozenFixedClip = clipIndex;
+        videoRevives++;
+        frameSinceNs = 0;
+        revive(current);
+    }
+
+    /** Joga fora o player que parou de mostrar a imagem e continua do mesmo ponto com outro (o par da mídia é recriado). */
+    private void revive(MediaPlayer stuck) {
+        if (stuck == null || clipIndex < 0) return;
+        MediaPlayer[] pair = players.get(project.clips.get(clipIndex).mediaId);
+        if (pair == null) return;
+        if (pair[0] == stuck) pair[0] = null; else if (pair[1] == stuck) pair[1] = null; else return;
+        if (preparedPlayer == stuck) { preparedPlayer = null; preparedClip = -1; }
+        current = null;
+        stuck.dispose();
+        startAt(positionMs);
     }
 
     /** O reserva está pronto se já carregou e está parado perto da entrada do próximo trecho. */

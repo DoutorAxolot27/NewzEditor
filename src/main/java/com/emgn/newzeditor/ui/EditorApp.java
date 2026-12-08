@@ -1433,7 +1433,18 @@ public final class EditorApp extends Application {
             Alert a = new Alert(Alert.AlertType.CONFIRMATION);
             a.setTitle(t("Projeto alterado fora do editor"));
             a.setHeaderText(t("O arquivo mudou no disco (talvez o Claude tenha editado), e você tem mudanças não salvas."));
-            a.setContentText(t("Mudanças no arquivo:") + "\n• " + String.join("\n• ", diff));
+            // o Claude pode mudar centenas de trechos: só as primeiras linhas aqui, a lista toda rola em "Mostrar detalhes"
+            int shown = Math.min(diff.size(), 6);
+            String head = t("Mudanças no arquivo:") + "\n• " + String.join("\n• ", diff.subList(0, shown));
+            if (diff.size() > shown) {
+                head += "\n" + t("… e mais {0} (lista completa nos detalhes abaixo e na aba Mudanças)", diff.size() - shown);
+                TextArea all = new TextArea("• " + String.join("\n• ", diff));
+                all.setEditable(false);
+                all.setWrapText(true);
+                all.setPrefRowCount(14);
+                a.getDialogPane().setExpandableContent(all);
+            }
+            a.setContentText(head);
             ButtonType load = new ButtonType(t("Usar a versão do disco"), ButtonBar.ButtonData.OK_DONE);
             ButtonType keep = new ButtonType(t("Manter as minhas"), ButtonBar.ButtonData.CANCEL_CLOSE);
             a.getButtonTypes().setAll(load, keep);

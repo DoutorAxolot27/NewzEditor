@@ -83,6 +83,8 @@ final class AutoTest {
         // só a medida do arrasto tocando (para rodar numa cópia de um projeto de verdade): $env:NEWZ_AUTOTESTE_FASE="arrastar"
         if ("arrastar".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(3000, () -> dragWhilePlayingTest(() -> finish(null))); return; }
         if ("cores".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(3000, () -> colorPlayTest(() -> finish(null))); return; }
+        if ("velocidade".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(3000, () -> speedPlayTest(() -> finish(null))); return; }
+        if ("congela".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(4000, () -> freezeTest(() -> finish(null))); return; }
         if ("tocar".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(Long.parseLong(System.getenv().getOrDefault("NEWZ_AUTOTESTE_ESPERA", "3000")), () -> playStallTest(() -> finish(null))); return; }
         after(1500, com.emgn.newzeditor.Idioma.code().equals("pt") ? this::phaseA : this::phaseIdioma);
     }
@@ -482,7 +484,31 @@ final class AutoTest {
                 for (int i = 0; i < 20 && !com.emgn.newzeditor.io.ProjectFile.toJson(app.project).equals(start); i++) app.undo();
                 check(com.emgn.newzeditor.io.ProjectFile.toJson(app.project).equals(start), "desfazer tudo tira os marcadores");
                 app.dirty = false;
-                after(300, this::phaseSpeed);
+                after(300, this::phaseFrozen);
+                });
+            });
+        });
+    }
+
+    // ---------------- Imagem da prévia congelada (o vídeo anda, a imagem não)
+
+    private void phaseFrozen() {
+        line("");
+        line("IMAGEM CONGELADA");
+        app.player.seek(500);
+        after(1200, () -> {
+            int rev0 = app.player.videoRevives();
+            app.player.play();
+            after(1000, () -> {
+                app.player.injectFrozenViewForTest();
+                line("   imitei o defeito em " + Main.fmt(app.player.positionMs()) + ": " + app.player.currentForTest());
+                after(2600, () -> {
+                    String now = app.player.currentForTest();
+                    app.player.pause();
+                    line("   depois: " + now);
+                    check(app.player.videoRevives() > rev0, "a prévia percebe a imagem parada com o vídeo andando e troca o player");
+                    check(!now.contains("VIEW MOSTRA OUTRO"), "a prévia volta a mostrar o player que está tocando");
+                    after(300, this::phaseSpeed);
                 });
             });
         });
@@ -1248,6 +1274,57 @@ final class AutoTest {
         });
     }
 
+    /**
+     * Toca NEWZ_AUTOTESTE_SEG segundos (padrão 30) a partir de NEWZ_AUTOTESTE_DE e confere de 100 em 100 ms se a
+     * imagem da prévia muda: mede o maior tempo com a imagem parada enquanto a agulha anda ("travou a prévia").
+     */
+    private void freezeTest(Runnable then) {
+        line("");
+        long from = Long.parseLong(System.getenv().getOrDefault("NEWZ_AUTOTESTE_DE", "100000"));
+        long secs = Long.parseLong(System.getenv().getOrDefault("NEWZ_AUTOTESTE_SEG", "30"));
+        line("W) PRÉVIA CONGELANDO? toca " + secs + " s a partir de " + Main.fmt(from));
+        javafx.scene.media.MediaView mv = app.player.viewForTest();
+        app.player.seek(from);
+        after(2500, () -> {
+            javafx.scene.SnapshotParameters sp = new javafx.scene.SnapshotParameters();
+            sp.setTransform(javafx.scene.transform.Transform.scale(0.08, 0.08));
+            long t0 = System.nanoTime();
+            long[] st = {0, -1, 0, 0, 0}; // [0] hash anterior, [1] desde (ns) a imagem parada, [2] agulha nesse início, [3] maior parada (ms), [4] paradas > 500 ms
+            String[] worst = {""};
+            String[] startInfo = {""};
+            List<String> events = new ArrayList<>();
+            app.player.play();
+            javafx.animation.Timeline probe = new javafx.animation.Timeline(new javafx.animation.KeyFrame(javafx.util.Duration.millis(100), e -> {
+                long now = System.nanoTime();
+                javafx.scene.image.WritableImage img = mv.snapshot(sp, null);
+                long h = 1125899906842597L;
+                javafx.scene.image.PixelReader pr = img.getPixelReader();
+                for (int y = 0; y < (int) img.getHeight(); y++) for (int x = 0; x < (int) img.getWidth(); x++) h = 31 * h + pr.getArgb(x, y);
+                long pos = app.player.positionMs();
+                if (h != st[0] || st[1] < 0) {
+                    if (st[1] >= 0) {
+                        long frozen = (now - st[1]) / 1_000_000, walked = pos - st[2];
+                        if (walked > 300 && frozen > st[3]) { st[3] = frozen; worst[0] = Main.fmt(st[2]) + " → " + Main.fmt(pos); }
+                        if (walked > 300 && frozen > 500) { st[4]++; events.add("   imagem parada " + frozen + " ms enquanto a agulha foi de " + Main.fmt(st[2]) + " a " + Main.fmt(pos) + " | no começo: " + startInfo[0] + " | no fim: " + app.player.currentForTest()); }
+                    }
+                    st[0] = h; st[1] = now; st[2] = pos;
+                    startInfo[0] = app.player.currentForTest();
+                }
+            }));
+            probe.setCycleCount(javafx.animation.Animation.INDEFINITE);
+            probe.play();
+            after(secs * 1000, () -> {
+                probe.stop();
+                app.player.pause();
+                events.stream().limit(30).forEach(this::line);
+                line("   maior parada da imagem com a agulha andando: " + st[3] + " ms (" + worst[0] + "); paradas acima de 0,5 s: " + st[4]
+                        + "; agulha andou " + Main.fmt(app.player.positionMs() - from) + " em " + (System.nanoTime() - t0) / 1_000_000 / 1000 + " s" + "; players trocados pelo vigia: " + app.player.videoRevives());
+                check(st[4] == 0, "a imagem da prévia não congela com a agulha andando");
+                then.run();
+            });
+        });
+    }
+
     /** Toca 10 s e mede se a agulha (o relógio do vídeo) empaca, e quantas buscas a prévia fez sozinha. */
     private void playStallTest(Runnable then) {
         line("");
@@ -1288,6 +1365,69 @@ final class AutoTest {
                     then.run();
                 }
             }.start();
+        });
+    }
+
+    /**
+     * Toca 8 s com o trecho do ponto de partida em outra velocidade (NEWZ_AUTOTESTE_VEL, padrão 4): mede se a agulha
+     * anda junto com o relógio, se volta para trás e quanto o player anda no original. Para rodar numa cópia de um
+     * projeto de verdade: $env:NEWZ_AUTOTESTE_FASE="velocidade".
+     */
+    private void speedPlayTest(Runnable then) {
+        line("");
+        double speed = Double.parseDouble(System.getenv().getOrDefault("NEWZ_AUTOTESTE_VEL", "4"));
+        long from = Long.parseLong(System.getenv().getOrDefault("NEWZ_AUTOTESTE_DE", "0"));
+        Project.Clip c = app.project.clips.get(new Timeline(app.project).locate(from).clipIndex());
+        app.setClipSpeed(c.id, speed);
+        line("V) TOCAR COM " + speed + "× NO " + c.id + " (" + Main.fmt(c.durationMs()) + " na timeline)");
+        List<PreviewPlayer.Tick> ticks = new ArrayList<>();
+        app.player.seek(from);
+        after(2500, () -> {
+            app.player.setTickListener(ticks::add);
+            int ign0 = app.player.ignoredReadings();
+            long t0 = System.nanoTime(), p0 = app.player.positionMs();
+            app.player.play();
+            after(8000, () -> {
+                app.player.pause();
+                app.player.setTickListener(null);
+                long wall = (System.nanoTime() - t0) / 1_000_000, walked = app.player.positionMs() - p0;
+                int back = 0; long maxJump = 0, lastPos = -1; long lastLine = 0;
+                for (PreviewPlayer.Tick k : ticks) {
+                    if (lastPos >= 0 && k.timelineMs() < lastPos - 5) back++;
+                    if (lastPos >= 0) maxJump = Math.max(maxJump, k.timelineMs() - lastPos);
+                    lastPos = k.timelineMs();
+                    if ((k.wallNanos() - t0) / 1_000_000 - lastLine >= 250) {
+                        lastLine = (k.wallNanos() - t0) / 1_000_000;
+                        Project.Clip kc = app.project.clips.get(k.clipIndex());
+                        line(String.format(java.util.Locale.ROOT, "   %5d ms  agulha %s  %s (%s×)  original %s", lastLine,
+                                Main.fmt(k.timelineMs()), kc.id, kc.speed(), Main.fmt(k.sourceMs())));
+                    }
+                }
+                line("   andou " + Main.fmt(walked) + " em " + wall + " ms; voltou para trás " + back + " vez(es); maior salto " + maxJump
+                        + " ms; leituras ignoradas " + (app.player.ignoredReadings() - ign0));
+                check(Math.abs(walked - wall) < wall * 0.15, "a agulha anda junto com o relógio com " + speed + "×");
+                check(back == 0, "a agulha não volta para trás tocando");
+                // pausado: clicar num ponto do trecho rápido e ver se a imagem vai junto
+                app.timelineView.fit();
+                app.timelineView.zoom(new Timeline(app.project).totalMs() / 8000.0); // uns 8 s na tela, como no print do usuário
+                long[] spots = {236, 500, 3000, 236};
+                int[] i = {0};
+                Runnable[] next = new Runnable[1];
+                next[0] = () -> {
+                    if (i[0] >= spots.length) { then.run(); return; }
+                    long at = spots[i[0]++];
+                    app.player.seek(at);
+                    Timeline.Position pos = new Timeline(app.project).locate(at);
+                    after(4000, () -> {
+                        long got = app.player.mediaMsForTest();
+                        line("   pausado em " + Main.fmt(at) + ": o player está em " + Main.fmt(got) + " do original (esperado " + Main.fmt(pos.sourceMs()) + ")");
+                        check(Math.abs(got - pos.sourceMs()) < 150, "pausado: a imagem vai para o ponto clicado (" + Main.fmt(at) + ")");
+                        shot("prova-vel-busca-" + i[0] + ".png");
+                        after(400, next[0]);
+                    });
+                };
+                next[0].run();
+            });
         });
     }
 

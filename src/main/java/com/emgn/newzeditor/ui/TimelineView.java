@@ -1744,22 +1744,28 @@ public final class TimelineView extends Pane {
             Project.Media m = project.media(c.mediaId);
             long dur = m != null && m.durationMs != null ? m.durationMs : c.sourceOutMs;
             MediaCache.Thumbs th = cache.thumbs(projectDir.resolve(".newz-cache"), file, dur);
-            if (th == null || th.frames().isEmpty()) return;
-            frames = th.frames();
-            interval = th.intervalMs();
+            // vídeo longo: as comuns demoram a sair; com zoom as exatas já podem aparecer antes delas
+            frames = th == null ? List.of() : th.frames();
+            interval = th == null || frames.isEmpty() ? MediaCache.intervalFor(dur) : th.intervalMs();
         }
         double tw = h * 16 / 9.0;
-        Image first = image(frames.get(0), h);
+        Image first = frames.isEmpty() ? null : image(frames.get(0), h);
         if (first != null && first.getWidth() > 0) tw = first.getWidth() * h / first.getHeight();
         double start = Math.max(x0, HEAD_W - tw);
         // as miniaturas ficam presas à posição na timeline (não "andam" ao rolar)
         double origin = x0;
         double k0 = Math.floor((start - origin) / tw);
+        // com muito zoom, cada miniatura cobre menos tempo do que o espaço entre as comuns (vídeo longo: uma a cada
+        // vários segundos): pede o quadro exato daquele instante, para a timeline bater com a prévia
+        boolean exactOnes = !image && tw / pxPerMs * c.speed() < interval * 0.75;
+        if (frames.isEmpty() && !exactOnes) return;
         for (double x = origin + k0 * tw; x < Math.min(x1, canvas.getWidth()); x += tw) {
             double mid = x + tw / 2;
             double srcMs = c.sourceInMs + (mid - x0) / pxPerMs * c.speed();
             int idx = image ? 0 : (int) Math.max(0, Math.min(frames.size() - 1, Math.round(srcMs / interval)));
-            Image img = image(frames.get(idx), h);
+            Path exact = exactOnes ? cache.exactThumb(projectDir.resolve(".newz-cache"), file, Math.round(srcMs)) : null;
+            Image img = exact == null ? null : image(exact, h);
+            if ((img == null || img.getProgress() < 1 || img.isError()) && !frames.isEmpty()) img = image(frames.get(idx), h); // a exata ainda carregando
             if (img == null || img.getProgress() < 1 || img.isError()) continue;
             if (x + tw <= x1) g.drawImage(img, x, top, tw, h);
             else {
@@ -1777,8 +1783,7 @@ public final class TimelineView extends Pane {
     private Image image(Path p, double h) {
         double scale = getScene() != null && getScene().getWindow() != null ? getScene().getWindow().getOutputScaleY() : 1;
         double want = Math.ceil(h * scale / 30) * 30;
-        boolean thumb = p.getParent() != null && p.getParent().getParent() != null
-                && p.getParent().getParent().getFileName().toString().startsWith("miniaturas");
+        boolean thumb = p.toString().contains("miniaturas-"); // comuns e exatas: geradas com THUMB_H de altura
         double req = Math.max(30, Math.min(want, thumb ? MediaCache.THUMB_H : 540));
         String key = p + "@" + (int) req;
         Image img = images.get(key);

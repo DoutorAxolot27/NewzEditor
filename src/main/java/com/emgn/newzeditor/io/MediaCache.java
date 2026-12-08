@@ -83,7 +83,56 @@ public final class MediaCache {
         }
     }
 
-    public void close() { worker.shutdownNow(); }
+    public void close() { worker.shutdownNow(); exactWorker.shutdownNow(); }
+
+    // ---------------------------------------------------------------- miniaturas exatas (timeline com zoom)
+
+    /** As miniaturas exatas ficam de 250 em 250 ms do arquivo. */
+    public static final long EXACT_STEP_MS = 250;
+    private final Map<String, Path> exact = new ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentLinkedDeque<ExactReq> exactQueue = new java.util.concurrent.ConcurrentLinkedDeque<>();
+    private record ExactReq(String key, Runnable job) {}
+    private final ExecutorService exactWorker = Executors.newFixedThreadPool(2, r -> { // duas de cada vez: cada uma leva uns 0,5 s num vídeo longo
+        Thread t = new Thread(r, "newz-miniaturas-exatas");
+        t.setDaemon(true);
+        t.setPriority(Thread.MIN_PRIORITY);
+        return t;
+    });
+
+    /**
+     * Miniatura do quadro exato em {@code ms} (arredondado para 250 ms), para a timeline com muito zoom, quando as
+     * miniaturas comuns (uma a cada vários segundos em vídeos longos) ficariam longe do instante. Null enquanto
+     * não está pronta (já pede para gerar; os pedidos mais novos vêm primeiro).
+     */
+    public Path exactThumb(Path cacheDir, Path media, long ms) {
+        long at = Math.max(0, Math.round((double) ms / EXACT_STEP_MS) * EXACT_STEP_MS);
+        String id = media + "|" + at;
+        Path p = exact.get(id);
+        if (p != null) return p;
+        if (!queued.add("exata:" + id)) return null;
+        exactQueue.addLast(new ExactReq("exata:" + id, () -> {
+            waitHold();
+            try {
+                Path f = cacheDir.resolve("miniaturas-" + THUMB_H).resolve(key(media)).resolve("exatas").resolve(at + ".jpg");
+                if (!Files.isRegularFile(f)) {
+                    Files.createDirectories(f.getParent());
+                    String sec = String.format(java.util.Locale.ROOT, "%.3f", at / 1000.0);
+                    run(List.of(Exporter.ffmpeg(), "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", sec, "-i", media.toString(),
+                            "-frames:v", "1", "-vf", "scale=-2:" + THUMB_H, "-q:v", "4", f.toString()));
+                }
+                if (Files.isRegularFile(f)) { exact.put(id, f); onReady.run(); }
+            } catch (IOException | RuntimeException e) {
+                // sem a exata: a timeline continua com a miniatura comum
+            }
+        }));
+        // fila longa (rolou a timeline): esquece os pedidos mais velhos, que já saíram da tela
+        while (exactQueue.size() > 40) {
+            ExactReq old = exactQueue.pollFirst();
+            if (old != null) queued.remove(old.key()); // pode pedir de novo se voltar para a tela
+        }
+        exactWorker.submit(() -> { ExactReq r = exactQueue.pollLast(); if (r != null) r.job().run(); });
+        return null;
+    }
 
     // ---------------------------------------------------------------- geração
 
@@ -145,7 +194,7 @@ public final class MediaCache {
     }
 
     /** Uma miniatura a cada 0,5–10 s, no máximo ~200 por arquivo. */
-    static long intervalFor(long durationMs) {
+    public static long intervalFor(long durationMs) {
         return Math.max(500, Math.min(10_000, durationMs / 200));
     }
 

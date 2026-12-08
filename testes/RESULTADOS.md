@@ -1,5 +1,23 @@
 # Resultados dos testes
 
+## 08/12/2026 (21): prévia congelando com a agulha andando
+
+- Pedido: só deixando o vídeo tocar, a imagem da prévia parava e a timeline seguia.
+- Reproduzido numa cópia do projeto real com o teste novo `NEWZ_AUTOTESTE_FASE=congela` (toca `NEWZ_AUTOTESTE_SEG` segundos a partir de `NEWZ_AUTOTESTE_DE` e compara a imagem da prévia de 100 em 100 ms): em 2 de 6 rodadas, um dos dois players do vídeo (sempre o mesmo, ex.: m1/0) continuou andando (tempo e som) **sem mandar mais quadros**: imagem parada até 12 s, um trecho sim, outro não. Nas outras rodadas, nada. É defeito do player do JavaFX, intermitente.
+- Correção: um **vigia** na prévia. Tocando, olha a imagem 3 vezes por segundo (cópia de 24 px, conta rápida); se ela fica igual por mais de 1 s com a agulha andando, joga fora aquele player e continua do mesmo ponto com um novo (no máximo uma vez por trecho, para uma cena parada de verdade não ficar trocando).
+- Autoteste completo: PASSOU, com a parte nova **IMAGEM CONGELADA** (imita o defeito: a prévia percebe e volta a mostrar o player que toca). `gradlew test`: PASSOU.
+- Cópia do projeto real, 2 × 60 s depois da correção: nenhuma parada e nenhuma troca à toa.
+- Não provado: o vigia destravando o defeito de verdade (ele não apareceu nessas 2 rodadas).
+
+## 08/12/2026 (20): agulha "se perdendo" em vídeo longo e aviso gigante
+
+- Pedido: com zoom, a agulha parecia não bater com a prévia. Causa: num vídeo longo (22 min) a timeline tinha **uma miniatura a cada ~7 s**, então perto da agulha aparecia um quadro de segundos antes ou depois (ex.: a tela de opções), enquanto a prévia estava certa.
+- Agora, com zoom, a timeline pede o **quadro exato** de cada miniatura (de 250 em 250 ms, guardado em `.newz-cache/miniaturas-180/<vídeo>/exatas/`, 2 de cada vez, parado enquanto toca). Enquanto não fica pronta, mostra a comum; com as comuns ainda sendo geradas, as exatas já aparecem.
+- Aviso "Projeto alterado fora do editor" (o Claude salvou e você tinha mudanças não salvas): mostra só as 6 primeiras mudanças; a lista toda fica nos detalhes (com rolagem) e na aba Mudanças. Antes listava centenas de linhas e passava da tela.
+- Prova numa cópia do projeto real (`NEWZ_AUTOTESTE_FASE=velocidade`, c1 a 4×, zoom de ~8 s): tocando, a agulha andou 6,965 s em 8,1 s sem voltar; pausado em 0:00.236 / 0:00.500 / 0:03.000 o player estava exatamente no instante esperado do original; print `prova-vel-busca-4.png` com a miniatura do c1 igual à prévia. PASSOU.
+- Autoteste completo e `gradlew test`: PASSOU.
+- Não testado: o aviso curto com a janela de verdade (só compilação e testes).
+
 ## 08/12/2026 (19): ver o Claude editando ao vivo
 
 - Quando o projeto muda por fora (o Claude salvou), o editor recarrega como antes e agora também:

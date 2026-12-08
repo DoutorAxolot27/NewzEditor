@@ -171,6 +171,7 @@ Salvar itens escolhidos (imagem, texto animado, vídeo, música) como **modelo**
 | **M6** ✅ | Marcadores (pronto em 08/12/2026) | Bandeirinhas numeradas na régua com um pedido para o Claude (tecla B, painel Marcadores); o Claude lê os pendentes, faz, marca `done` e responde em `reply` | v5 |
 | **M7** ✅ | Velocidade do trecho (pronto em 08/12/2026) | `speed` de 0,25× a 4× em vídeo e som: painel Velocidade, prévia com `setRate`, MP4 com `setpts`/`atempo`, legendas e áudio separado acompanham | v6 |
 | **M8** ✅ | Ver o Claude editando ao vivo (pronto em 08/12/2026) | Ao recarregar, o que mudou pisca na timeline, a agulha vai até lá e a prévia mostra "Claude mudou" / "Claude está editando"; desliga em Configurações | — |
+| **M9** ✅ | Timeline exata com zoom e aviso curto (pronto em 08/12/2026) | Miniaturas com o quadro exato do instante quando há zoom (vídeo longo); aviso de mudança externa mostra só o começo da lista | — |
 
 Ordem: M1 → M2 → M3 → M4 → M5. Os blocos só valem nas faixas extras (a faixa principal continua magnética).
 
