@@ -28,6 +28,20 @@ public final class LinkedAudio {
         return an.startsWith(vn + " (áudio ") && an.endsWith(").m4a");
     }
 
+    /** Áudios separados deste vídeo que estão na biblioteca ("vídeo (áudio 2).m4a"...), em ordem de nome. */
+    public static List<Project.Media> splitsOf(Project p, Project.Media video) {
+        List<Project.Media> out = new ArrayList<>();
+        if (video == null || video.path == null) return out;
+        String vn = video.path.replaceFirst("^.*/", "").replaceFirst("\\.[^.]+$", "");
+        for (Project.Media m : p.media) {
+            if (m == video || m.path == null) continue;
+            String an = m.path.replaceFirst("^.*/", "");
+            if (an.startsWith(vn + " (áudio ") && an.endsWith(").m4a")) out.add(m);
+        }
+        out.sort(Comparator.comparing(m -> m.path));
+        return out;
+    }
+
     /** Pares áudio → trecho da faixa principal que estão ligados agora. */
     public static List<Link> find(Project p) {
         List<Link> out = new ArrayList<>();

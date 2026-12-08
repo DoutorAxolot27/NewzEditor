@@ -621,6 +621,14 @@ public final class TimelineView extends Pane {
         dashedPlaceholder(g, r, "T   + " + t("Adicionar texto"));
     }
 
+    /** Largura clicável do convite ("T + Adicionar texto"): o resto da linha só move a agulha. */
+    static final double LABEL_HIT_W = 170;
+
+    /** O mouse está em cima do rótulo do convite (só ele cria texto ou abre o importar). */
+    static boolean onLabel(double[] r, double x, double y) {
+        return r != null && x >= r[0] && x <= r[0] + Math.min(r[2], LABEL_HIT_W) && y >= r[1] && y <= r[1] + r[3];
+    }
+
     /** Retângulo tracejado com o convite ("+ Adicionar ..."), como no Clipchamp. */
     private void dashedPlaceholder(GraphicsContext g, double[] r, String label) {
         g.setStroke(theme.rulerTick());
@@ -733,12 +741,12 @@ public final class TimelineView extends Pane {
         long ms = xToMs(x);
         if (y >= RULER_H) {
             double[] at = addTextRect();
-            if (at != null && e.getButton() == MouseButton.PRIMARY && x >= at[0] && x <= at[0] + at[2] && y >= at[1] && y <= at[1] + at[3]) {
+            if (at != null && e.getButton() == MouseButton.PRIMARY && onLabel(at, x, y)) {
                 onAddText.run();
                 return;
             }
             double[] aa = addAudioRect();
-            if (aa != null && e.getButton() == MouseButton.PRIMARY && x >= aa[0] && x <= aa[0] + aa[2] && y >= aa[1] && y <= aa[1] + aa[3]) {
+            if (aa != null && e.getButton() == MouseButton.PRIMARY && onLabel(aa, x, y)) {
                 onAddAudio.run();
                 return;
             }
@@ -1113,6 +1121,7 @@ public final class TimelineView extends Pane {
     private Cursor cursorFor(double x, double y) {
         if (dragging) return canvas.getCursor();
         if (y < RULER_H && markerAt(x, y) != null) return Cursor.HAND;
+        if (onLabel(addTextRect(), x, y) || onLabel(addAudioRect(), x, y)) return Cursor.HAND;
         Grab g = timeline == null ? null : hitAt(x, y);
         if (g == null || (g.track() != null && g.track().locked)) return Cursor.DEFAULT;
         return isMove(g.kind()) ? Cursor.OPEN_HAND : Cursor.H_RESIZE;

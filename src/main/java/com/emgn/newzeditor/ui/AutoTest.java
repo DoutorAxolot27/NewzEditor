@@ -1145,6 +1145,15 @@ final class AutoTest {
                         if (hadText) app.edit("teste: sem faixas em cima", () -> app.project.tracks.removeIf(t -> !t.main));
                         double[] at = tv.addTextRect();
                         check(at != null && at[1] + at[3] <= tv.yOf("v1"), "sem faixa de texto: aparece \"+ Adicionar texto\" acima dos vídeos");
+                        if (at != null) {
+                            int before = app.project.allClips().size();
+                            double cx = at[0] + at[2] * 0.6, cy = at[1] + at[3] / 2;
+                            tv.pressForTest(cx, cy, false);
+                            tv.releaseForTest(cx, cy, false);
+                            long sought = app.player.positionMs();
+                            check(app.project.allClips().size() == before && tv.addTextRect() != null,
+                                    "clicar no meio da linha \"+ Adicionar texto\" não cria texto (só move a agulha: " + Main.fmt(sought) + ")");
+                        }
                         after(300, () -> {
                             shot("prova-adicionar-audio.png");
                             after(200, () -> {
@@ -1544,7 +1553,7 @@ final class AutoTest {
                     check(app.folders.tree.isVisible(), "trocar de aba tira a pesquisa da aba anterior");
                     app.librarySearch.clear();
                     check(app.mediaList.getItems().size() == app.project.media.size(), "apagar a pesquisa mostra todas as mídias de novo");
-                    for (int i = 0; i < 6 && !ProjectFile.toJson(app.project).equals(start); i++) press(KeyCode.Z, "ctrl");
+                    for (int i = 0; i < 10 && !ProjectFile.toJson(app.project).equals(start); i++) press(KeyCode.Z, "ctrl");
                     check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z tira a música de novo");
                     then.run();
                 });
@@ -1570,29 +1579,29 @@ final class AutoTest {
         }
         String start = ProjectFile.toJson(app.project);
         long mainEnd = new Timeline(app.project).mainTotalMs();
-        app.player.seek(mainEnd); // o vídeo entra no corte mais perto do cursor: aqui, o fim
         EditorApp.testSplitAnswer = true;
-        app.addMediaFiles(List.of(two), true);
+        app.addMediaFiles(List.of(two)); // importar: só na biblioteca
         waitSplit(0, () -> {
             Project.Media micM = app.project.media.stream().filter(mm -> mm.path.endsWith("(áudio 2).m4a")).findFirst().orElse(null);
+            Project.Media vidM = app.project.media.stream().filter(mm -> mm.path.endsWith("dois-audios.mp4")).findFirst().orElse(null);
             check(micM != null && app.mediaList.getItems().contains(micM.id), "vídeo com 2 áudios: o 2º aparece na biblioteca");
-            check(micM != null && app.project.allClips().stream().noneMatch(c -> c.mediaId.equals(micM.id)), "e não entra sozinho na timeline");
-            // o usuário arrasta o áudio para baixo da principal, no começo do vídeo
-            if (micM != null) app.edit("teste: pôr o áudio 2", () -> {
-                Project.Track nt = com.emgn.newzeditor.model.ClipEdit.newTrack(app.project, Project.TrackKind.AUDIO, null);
-                Project.Clip c = new Project.Clip();
-                c.id = "c" + (app.project.allClips().size() + 50);
-                c.mediaId = micM.id; c.sourceInMs = 0; c.sourceOutMs = micM.durationMs; c.timelineStartMs = mainEnd;
-                nt.clips.add(c);
-            });
+            check(micM != null && vidM != null && app.project.allClips().stream().noneMatch(c -> c.mediaId.equals(micM.id) || c.mediaId.equals(vidM.id)),
+                    "importar não põe nem o vídeo nem o áudio na timeline");
+            // o usuário arrasta o vídeo da biblioteca para o fim da principal: o áudio separado vai junto
+            TimelineView tv = app.timelineView;
+            tv.fit();
+            TimelineView.Drop d = tv.dropAt(tv.xOf(mainEnd - 300), tv.yOf(app.project.main.id), Project.TrackKind.VIDEO, false, vidM == null ? 1000 : vidM.durationMs);
+            String vc = d == null || vidM == null ? null
+                    : app.dropMedia(new EditorApp.Dragged(vidM, List.of(), false, Project.TrackKind.VIDEO, false, vidM.durationMs, "t"), d);
+            check(vc != null && new Timeline(app.project).clipStartMs(vc) == mainEnd, "o vídeo arrastado da biblioteca entrou no fim da principal (" + d + ")");
             Project.Track mic = app.project.extraTracks().stream().filter(t -> t.clips.stream().anyMatch(c -> micM != null && c.mediaId.equals(micM.id))).findFirst().orElse(null);
-            Project.Clip mc = mic == null || mic.clips.isEmpty() ? null : mic.clips.get(0);
-            check(mic != null && app.project.isBelowMain(mic), "arrastado: o 2º áudio fica numa faixa embaixo da principal");
+            Project.Clip mc = mic == null ? null : mic.clips.stream().filter(c -> c.mediaId.equals(micM.id)).findFirst().orElse(null);
+            check(mic != null && app.project.isBelowMain(mic), "o 2º áudio entrou junto, numa faixa embaixo da principal");
             check(mc != null && mc.timelineStartMs == mainEnd && mc.sourceInMs == 0,
                     "alinhado ao trecho do vídeo (começa em " + (mc == null ? "?" : Main.fmt(mc.timelineStartMs)) + ", o vídeo entrou em " + Main.fmt(mainEnd) + ")");
             check(Files.isRegularFile(midia.resolve("dois-audios (áudio 2).m4a")), "o áudio separado está em midia/ e o vídeo original continua lá");
             // áudio junto com o vídeo: o vídeo vai para o começo e o áudio dele vai junto
-            int last = app.project.clips.size() - 1;
+            int last = app.project.clips.indexOf(app.project.clip(vc));
             app.edit("teste: vídeo para o começo", () -> app.project.clips.add(0, app.project.clips.remove(last)));
             Project.Clip mc2 = mc == null ? null : app.project.clip(mc.id);
             check(mc2 != null && mc2.timelineStartMs == 0, "mover o vídeo para o começo leva o áudio separado junto ("
@@ -1616,7 +1625,7 @@ final class AutoTest {
             after(800, () -> {
                 shot("prova-dois-audios.png");
                 after(300, () -> {
-                    for (int i = 0; i < 6 && !ProjectFile.toJson(app.project).equals(start); i++) press(KeyCode.Z, "ctrl");
+                    for (int i = 0; i < 10 && !ProjectFile.toJson(app.project).equals(start); i++) press(KeyCode.Z, "ctrl");
                     check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z tira o vídeo e o áudio separado");
                     EditorApp.testSplitAnswer = null;
                     // volta ao arquivo do disco (nada disso foi salvo)
@@ -1729,8 +1738,7 @@ final class AutoTest {
     }
 
     private void waitSplit(int waited, Runnable then) {
-        boolean done = app.project.media.stream().anyMatch(m -> m.path != null && m.path.endsWith("(áudio 2).m4a"))
-                && app.project.extraTracks().stream().anyMatch(t -> !t.clips.isEmpty());
+        boolean done = app.project.media.stream().anyMatch(m -> m.path != null && m.path.endsWith("(áudio 2).m4a"));
         if (done || waited >= 20000) { then.run(); return; }
         after(200, () -> waitSplit(waited + 200, then));
     }

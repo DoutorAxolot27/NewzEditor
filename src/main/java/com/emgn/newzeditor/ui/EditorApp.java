@@ -2318,16 +2318,45 @@ public final class EditorApp extends Application {
         String cid = nextId("c", project.allClips().stream().map(x -> x.id).toList());
         int at = Math.max(0, Math.min(drop.mainIndex(), project.clips.size()));
         Project.Media mm = m;
+        int[] withAudio = {0};
         edit(t("pôs {0} na faixa principal em {1}", m.path.replaceFirst("^.*/", ""), Main.fmt(drop.startMs())), () -> {
             Project.Clip c = new Project.Clip();
             c.id = cid; c.mediaId = mm.id; c.sourceInMs = 0; c.sourceOutMs = len;
             project.clips.add(at, c);
+            withAudio[0] = placeSplitAudio(c);
         });
         selectClip(cid);
         timelineView.reveal(cid);
-        setStatus(t("Entrou na faixa principal em {0}", Main.fmt(new Timeline(project).clipStartMs(cid))) + undoHint());
+        String where = t("Entrou na faixa principal em {0}", Main.fmt(new Timeline(project).clipStartMs(cid)));
+        if (withAudio[0] > 0) where += " " + t("com {0} áudio(s) separado(s) junto", withAudio[0]);
+        setStatus(where + undoHint());
         if (fresh) offerSplitAudio(real);
         return cid;
+    }
+
+    /**
+     * Põe embaixo da principal os áudios separados do vídeo do trecho c (que estão na biblioteca), alinhados com ele,
+     * para andarem juntos ({@link com.emgn.newzeditor.model.LinkedAudio}). Chamar dentro de um {@code edit}. Devolve quantos entraram.
+     */
+    private int placeSplitAudio(Project.Clip c) {
+        Project.Media vm = c.mediaId == null ? null : project.media(c.mediaId);
+        List<Project.Media> splits = com.emgn.newzeditor.model.LinkedAudio.splitsOf(project, vm);
+        if (splits.isEmpty()) return 0;
+        long start = new Timeline(project).clipStartMs(c.id);
+        int n = 0;
+        for (Project.Media am : splits) {
+            long out = am.durationMs == null ? c.sourceOutMs : Math.min(c.sourceOutMs, am.durationMs);
+            if (out <= c.sourceInMs) continue;
+            Project.Clip a = new Project.Clip();
+            a.id = nextId("c", project.allClips().stream().map(x -> x.id).toList());
+            a.mediaId = am.id;
+            a.sourceInMs = c.sourceInMs;
+            a.sourceOutMs = out;
+            a.timelineStartMs = start;
+            ClipEdit.placeOnFreeTrack(project, a, Project.TrackKind.AUDIO);
+            n++;
+        }
+        return n;
     }
 
     /**
@@ -2358,6 +2387,7 @@ public final class EditorApp extends Application {
             Project.Clip c = new Project.Clip();
             c.id = cid; c.mediaId = m.id; c.sourceInMs = 0; c.sourceOutMs = len;
             project.clips.add(at, c);
+            placeSplitAudio(c);
         });
         seekTo(new Timeline(project).clipStartMs(cid));
     }
@@ -2501,6 +2531,7 @@ public final class EditorApp extends Application {
     /** Os áudios separados entram só na biblioteca (sem trecho na timeline): o usuário arrasta os que quiser. */
     private void addSplitAudio(Path video, List<Path> files, List<Long> durs) {
         List<String> added = new ArrayList<>();
+        int[] placed = {0};
         edit(t("separou {0} áudio(s) de {1}", files.size(), video.getFileName()), () -> {
             for (int i = 0; i < files.size(); i++) {
                 if (durs.get(i) <= 0) continue;
@@ -2514,9 +2545,17 @@ public final class EditorApp extends Application {
                 project.media.add(m);
                 added.add(m.id);
             }
+            // o vídeo já está na faixa principal (soltou o arquivo na timeline): os áudios entram junto, alinhados
+            if (!added.isEmpty()) {
+                String vp = ProjectStore.MEDIA_DIR + "/" + video.getFileName();
+                Project.Media vm = project.media.stream().filter(x -> x.path.equals(vp)).findFirst().orElse(null);
+                if (vm != null) for (Project.Clip c : List.copyOf(project.clips))
+                    if (vm.id.equals(c.mediaId)) { placed[0] += placeSplitAudio(c); break; }
+            }
         });
         fillMediaList();
-        setStatus(t("{0} áudio(s) separado(s) na biblioteca: arraste para a timeline", added.size()) + undoHint());
+        if (placed[0] > 0) setStatus(t("{0} áudio(s) separado(s) na timeline, junto com o vídeo", placed[0]) + undoHint());
+        else setStatus(t("{0} áudio(s) separado(s) na biblioteca: arraste para a timeline", added.size()) + undoHint());
     }
 
     // ---------------------------------------------------------------- salvar

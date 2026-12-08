@@ -1,5 +1,12 @@
 # Resultados dos testes
 
+## 08/12/2026 (17): "+ Adicionar texto" só no rótulo e áudio separado junto com o vídeo
+
+- A linha tracejada "+ Adicionar texto" ocupava a largura toda da timeline: clicar em qualquer ponto dela, só para mover a agulha, criava um texto. Agora só o rótulo ("T + Adicionar texto", 170 px) cria o texto, e a mãozinha aparece só nele. O resto da linha move a agulha. Mesma regra para "+ Adicionar áudio".
+- Áudio separado: importar continua pondo o vídeo e os áudios só na biblioteca. Mas, ao arrastar o vídeo da biblioteca para a faixa principal, os áudios separados dele ("vídeo (áudio N).m4a") entram juntos, alinhados embaixo da principal, num passo só do desfazer. Vale também para soltar o arquivo direto na timeline e para o clique duplo na aba Pastas.
+- Autoteste completo: PASSOU, 283 checagens. Novas: "clicar no meio da linha + Adicionar texto não cria texto", "importar não põe nem o vídeo nem o áudio na timeline", "o vídeo arrastado da biblioteca entrou no fim da principal" e "o 2º áudio entrou junto" (alinhado em 0:07.800).
+- Não testado: arrastar com o mouse de verdade (o autoteste chama o mesmo código do soltar).
+
 ## 08/12/2026 (16): marcadores (pedidos para o Claude) e formato v5
 
 - **Formato v5:** `markers` na raiz, cada um com `{id, atMs, note}` e, opcionais, `durationMs`, `done` e `reply`. Arquivo v1 a v4 continua abrindo; ao salvar vira v5 e o original fica em `.vN.bak`. Esquema `newzeditor-projeto.v5.schema.json`, `docs/FORMATO.md`, `PROMPT-PARA-IA.md` e `CLAUDE.md` atualizados.

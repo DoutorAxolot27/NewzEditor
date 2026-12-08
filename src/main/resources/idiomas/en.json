@@ -460,6 +460,8 @@
   "Áudio": "Audio",
   "Áudio {0}": "Audio {0}",
   "{0} áudio(s) separado(s) na biblioteca: arraste para a timeline": "{0} audio(s) split into the library: drag to the timeline",
+  "{0} áudio(s) separado(s) na timeline, junto com o vídeo": "{0} split audio(s) placed on the timeline, together with the video",
+  "com {0} áudio(s) separado(s) junto": "with {0} split audio(s) along",
   "{0} está na biblioteca: arraste para a timeline": "{0} is in the library: drag it to the timeline",
   "{0} já estava na biblioteca": "{0} was already in the library",
   "áudio só vai para faixas de áudio": "audio only goes on audio tracks",

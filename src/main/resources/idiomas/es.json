@@ -460,6 +460,8 @@
   "Áudio": "Audio",
   "Áudio {0}": "Audio {0}",
   "{0} áudio(s) separado(s) na biblioteca: arraste para a timeline": "{0} audio(s) separado(s) en la biblioteca: arrástralos a la línea de tiempo",
+  "{0} áudio(s) separado(s) na timeline, junto com o vídeo": "{0} audio(s) separado(s) en la línea de tiempo, junto con el vídeo",
+  "com {0} áudio(s) separado(s) junto": "con {0} audio(s) separado(s) junto",
   "{0} está na biblioteca: arraste para a timeline": "{0} está en la biblioteca: arrástralo a la línea de tiempo",
   "{0} já estava na biblioteca": "{0} ya estaba en la biblioteca",
   "áudio só vai para faixas de áudio": "el audio solo va a pistas de audio",
