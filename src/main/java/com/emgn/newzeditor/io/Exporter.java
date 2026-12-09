@@ -427,6 +427,16 @@ public final class Exporter {
                 cmd.addAll(List.of("-f", "lavfi", "-t", srcDur, "-i", "anullsrc=r=48000:cl=stereo"));
                 a = "[" + input++ + ":a]";
             }
+            if (c.transform != null && !c.transform.isIdentity()) {
+                // posição/tamanho (v8): a imagem vai por cima de um fundo preto, no lugar pedido
+                graph.append(v).append(speedVideo(c)).append("scale=").append(w).append(':').append(h)
+                     .append(":force_original_aspect_ratio=decrease,setsar=1").append(colorFilters(c.color, false)).append(",fps=").append(fpsStr)
+                     .append(transformFilters(c.transform)).append(",trim=duration=").append(dur).append(",setpts=PTS-STARTPTS[fg").append(i).append("];");
+                graph.append("color=c=black:s=").append(w).append('x').append(h).append(":r=").append(fpsStr).append(":d=").append(dur)
+                     .append(",setsar=1[bg").append(i).append("];[bg").append(i).append("][fg").append(i).append("]overlay=").append(overlayXY(c.transform))
+                     .append(":eof_action=pass,format=yuv420p,trim=duration=").append(dur).append(",setpts=PTS-STARTPTS")
+                     .append(imageFades(c, false)).append("[v").append(i).append("];");
+            } else
             graph.append(v).append(speedVideo(c)).append("scale=").append(w).append(':').append(h)
                  .append(":force_original_aspect_ratio=decrease,pad=").append(w).append(':').append(h)
                  .append(":(ow-iw)/2:(oh-ih)/2:black,setsar=1").append(colorFilters(c.color, false)).append(",fps=").append(fpsStr)
@@ -487,10 +497,11 @@ public final class Exporter {
                     graph.append(';').append(vIn).append(image ? "" : speedVideo(c)).append("scale=").append(w).append(':').append(h)
                          .append(":force_original_aspect_ratio=decrease,fps=").append(fpsStr)
                          .append(",format=").append(image ? "rgba" : "yuva420p").append(colorFilters(c.color, true))
+                         .append(transformFilters(c.transform))
                          .append(",trim=duration=").append(secs(d))
                          .append(",setpts=PTS-STARTPTS").append(imageFades(c, true)).append(",setpts=PTS+").append(secs(s)).append("/TB").append(layer);
                     graph.append(';').append(last).append(layer)
-                         .append("overlay=x=(W-w)/2:y=(H-h)/2:eof_action=pass:repeatlast=0")
+                         .append("overlay=").append(overlayXY(c.transform)).append(":eof_action=pass:repeatlast=0")
                          .append(":enable='gte(t,").append(secs(s)).append(")*lt(t,").append(secs(s + d)).append(")'").append(out2);
                     last = out2;
                 }
@@ -670,6 +681,30 @@ public final class Exporter {
     }
 
     /** Fade do som do trecho (v7): afade de entrada e de saída, contados do começo do trecho na timeline. Vazio sem fade. */
+    /**
+     * Tamanho, espelho e giro (v8) depois de a imagem caber no quadro; o fundo do giro fica transparente.
+     * A ordem é a da prévia (JavaFX): escala e espelho, depois giro em volta do meio. Vazio sem transformação.
+     */
+    public static String transformFilters(Project.Transform t) {
+        if (t == null || t.isIdentity()) return "";
+        StringBuilder sb = new StringBuilder(",format=rgba");
+        if (Math.abs(t.scale - 1) > 1e-6) sb.append(",scale=trunc(iw*").append(fmt(t.scale)).append("):trunc(ih*").append(fmt(t.scale)).append(")");
+        if (t.flipH) sb.append(",hflip");
+        if (t.flipV) sb.append(",vflip");
+        double r = Project.Transform.norm(t.rotation);
+        if (Math.abs(r) > 1e-6) {
+            String a = fmt(Math.toRadians(r));
+            sb.append(",rotate=a=").append(a).append(":ow=rotw(").append(a).append("):oh=roth(").append(a).append("):c=none");
+        }
+        return sb.toString();
+    }
+
+    /** Onde a imagem fica no overlay: o meio dela em x/y do quadro (sem transformação, no meio). */
+    public static String overlayXY(Project.Transform t) {
+        Project.Transform tf = t == null ? Project.Transform.NONE : t;
+        return "x=W*" + fmt(tf.x) + "-w/2:y=H*" + fmt(tf.y) + "-h/2";
+    }
+
     /** Fade da imagem do trecho (aba Fade): com alpha, some deixando ver o de baixo; sem, some até o preto. Tempo contado do começo do trecho. */
     public static String imageFades(Project.Clip c, boolean alpha) {
         StringBuilder sb = new StringBuilder();

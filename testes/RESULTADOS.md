@@ -1,5 +1,15 @@
 # Resultados dos testes
 
+## 09/12/2026 (25): posição e tamanho da imagem na tela (formato v8)
+
+- Pedido: mexer na imagem direto na tela: redimensionar, virar de lado, de cabeça para baixo, mudar de lugar.
+- Formato **v8**: `transform` no trecho de vídeo ou imagem (`x`, `y` = meio da imagem no quadro, `scale`, `rotation` em graus, `flipH`, `flipV`). Esquema `newzeditor-projeto.v8.schema.json`, `FORMATO.md`, `PROMPT-PARA-IA.md`, `CLAUDE.md`, `ProjectFile` e `ProjectValidator` atualizados (som com `transform` é erro; limites de tamanho, lugar e giro).
+- Prévia: **alças** em volta da imagem do trecho escolhido (arrastar por dentro move e gruda no meio; os cantos mudam o tamanho; a bolinha de cima gira, grudando em 0/90/180, Shift de 15 em 15°). Clicar numa imagem da prévia escolhe o trecho dela (a de cima primeiro) e abre o painel.
+- Painel **Posição**: réguas Tamanho, Horizontal, Vertical e Giro; botões Girar 90°, Espelhar, De cabeça para baixo, Centralizar e Restaurar. Tudo com desfazer (um passo por arrasto).
+- O vídeo por cima agora cabe no **quadro do vídeo** na prévia (antes cabia na área inteira da prévia; no MP4 já era o quadro), e o que sai do quadro é cortado, como no MP4.
+- MP4: na principal, a imagem vai sobre um fundo preto no lugar pedido; por cima, `scale`/`hflip`/`vflip`/`rotate` com fundo transparente e `overlay` no lugar. Mesma ordem da prévia (escala e espelho, depois giro).
+- Testes: `FormatV8Test` novo (ida e volta, esquema, erros, corte mantém a posição, filtros, MP4 de verdade com a imagem encolhida no canto e outra espelhada). `gradlew test`: PASSOU.
+
 ## 09/12/2026 (24): aba Fade para tudo e Música/Por cima como abas da biblioteca
 
 - Pedido (gravação de tela): fade de entrada e saída para tudo (áudio, música, texto...) numa aba só, como no Clipchamp, tirando o do painel Texto; e o botão Música parecia repetir a Mídia.

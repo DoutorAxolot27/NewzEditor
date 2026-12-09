@@ -128,6 +128,7 @@ public final class ProjectValidator {
                     else if (m != null && MediaPaths.isImage(m.path))
                         out.add(Problem.error(Kind.STRUCTURE, w, "imagem não tem velocidade: tire \"speed\""));
                 }
+                checkTransform(c, m, w, out);
                 checkFades(c, w, out);
                 if (t.main && c.timelineStartMs != null)
                     out.add(Problem.error(Kind.STRUCTURE, w, "na faixa principal a posição é calculada: tire \"timelineStartMs\""));
@@ -219,6 +220,20 @@ public final class ProjectValidator {
         }
         if (anims > c.durationMs() && c.durationMs() > 0)
             out.add(Problem.warning(Kind.RANGE, w, "entrada + saída (" + anims + " ms) passam do tempo do texto (" + c.durationMs() + " ms)"));
+    }
+
+    /** Posição e tamanho (v8): só vídeo e imagem, dentro dos limites. */
+    private static void checkTransform(Project.Clip c, Project.Media m, String w, List<Problem> out) {
+        Project.Transform t = c.transform;
+        if (t == null) return;
+        if (m != null && Project.isAudioPath(m.path))
+            out.add(Problem.error(Kind.STRUCTURE, w, "som não tem imagem: tire \"transform\""));
+        if (!(t.scale >= Project.Transform.MIN_SCALE && t.scale <= Project.Transform.MAX_SCALE))
+            out.add(Problem.error(Kind.RANGE, w, "transform.scale precisa ficar entre 0.05 e 10 (veio " + t.scale + ")"));
+        if (!(t.x >= Project.Transform.MIN_POS && t.x <= Project.Transform.MAX_POS && t.y >= Project.Transform.MIN_POS && t.y <= Project.Transform.MAX_POS))
+            out.add(Problem.error(Kind.RANGE, w, "transform.x e transform.y precisam ficar entre -0.5 e 1.5 (0.5 = meio do quadro)"));
+        if (!(t.rotation >= -360 && t.rotation <= 360))
+            out.add(Problem.error(Kind.RANGE, w, "transform.rotation precisa ficar entre -360 e 360 graus (veio " + t.rotation + ")"));
     }
 
     /** Fade de entrada e saída (v7): som e imagem de vídeo, imagem, som e texto. */

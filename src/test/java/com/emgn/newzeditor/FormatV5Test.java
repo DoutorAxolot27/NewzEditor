@@ -52,7 +52,7 @@ class FormatV5Test {
         assertEquals(out, ProjectFile.toJson(ProjectFile.parse(out, new ArrayList<>())));
         assertTrue(out.contains("\"formatVersion\": " + Project.FORMAT_VERSION), out);
         assertFalse(out.contains("\"done\": false"), "done só aparece quando é true");
-        assertTrue(FormatV2Test.schema("newzeditor-projeto.v7.schema.json").validate(new ObjectMapper().readTree(out)).isEmpty());
+        assertTrue(FormatV2Test.schema("newzeditor-projeto.v8.schema.json").validate(new ObjectMapper().readTree(out)).isEmpty());
         // sem marcadores, a lista nem aparece
         p.markers.clear();
         assertFalse(ProjectFile.toJson(p).contains("markers"));

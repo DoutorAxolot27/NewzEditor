@@ -131,6 +131,8 @@ public final class EditorApp extends Application {
 
     // prévia
     final MediaView mediaView = new MediaView();
+    /** O quadro do vídeo na prévia (posição e tamanho das imagens contam nele). */
+    PreviewFrame frame;
     final Label captionOverlay = new Label();
     final Label emptyHint = new Label(t("Arraste um vídeo para cá\nou clique em Importar na biblioteca"));
     PreviewPlayer player;
@@ -1002,6 +1004,9 @@ public final class EditorApp extends Application {
         fadeRailB = railButton(Icons.FADE, t("Fade"), t("Fade do item escolhido: aparecer e sumir aos poucos (imagem e som)"), () -> railTab(FADE_TAB));
         fadeRailB.setDisable(true);
         rightRail.add(fadeRailB); // índice 11 = aba 11
+        positionRailB = railButton(Icons.POSITION, t("Posição"), t("Posição e tamanho do vídeo ou imagem escolhido: mover, redimensionar, girar e espelhar"), () -> railTab(POSITION_TAB));
+        positionRailB.setDisable(true);
+        rightRail.add(positionRailB); // índice 12 = aba 12
         Region sep = new Region();
         sep.getStyleClass().add("trilho-separador");
         Region railSpace = new Region();
@@ -1017,7 +1022,7 @@ public final class EditorApp extends Application {
         rightRail.get(4).setTooltip(new Tooltip(t("Claude, JSON e Mudanças: clique de novo para esconder o painel")));
         // "Trechos" saiu da barra: cortar, mover, apagar e o volume já estão na timeline e no painel Áudio
         rail.getChildren().addAll(rightRail.get(1), markerRailB);
-        rail.getChildren().addAll(sep, audioRailB, fadeRailB, speedRailB, colorRailB, textRailB, railSpace, rightRail.get(4), settingsB);
+        rail.getChildren().addAll(sep, audioRailB, fadeRailB, positionRailB, speedRailB, colorRailB, textRailB, railSpace, rightRail.get(4), settingsB);
         rail.setPadding(new Insets(8, 4, 8, 4));
         rail.getStyleClass().add("trilho");
         updateRails();
@@ -1099,6 +1104,11 @@ public final class EditorApp extends Application {
     static final int FADE_TAB = 11;
     final FadePanel fadePanel = new FadePanel(this);
     Button fadeRailB;
+    /** Aba "Posição" (v8) do vídeo ou imagem escolhido; na prévia, as alças fazem o mesmo. */
+    static final int POSITION_TAB = 12;
+    final PositionPanel positionPanel = new PositionPanel(this);
+    Button positionRailB;
+    final TransformHandles handles = new TransformHandles(this);
     Button markerRailB;
     Button colorRailB;
     Button textRailB;
@@ -1107,7 +1117,7 @@ public final class EditorApp extends Application {
     /** Abre as configurações (também pelo menu e pelo início). */
     void showSettings() { showDetails(SETTINGS_TAB); }
 
-    private static final javafx.css.PseudoClass ATIVO = javafx.css.PseudoClass.getPseudoClass("ativo");
+    static final javafx.css.PseudoClass ATIVO = javafx.css.PseudoClass.getPseudoClass("ativo");
 
     /** Faixa "Claude" por cima da prévia (ver a edição ao vivo). */
     final Label liveBanner = new Label();
@@ -1128,7 +1138,15 @@ public final class EditorApp extends Application {
     private Node buildPreview() {
         emptyHint.getStyleClass().add("vazio");
         emptyHint.setVisible(false);
-        StackPane video = new StackPane(mediaView, captionOverlay, emptyHint);
+        // vídeo principal numa caixa cortada no quadro: com posição/tamanho (v8) o que sai do quadro não aparece
+        StackPane mainBox = new StackPane(mediaView);
+        mainBox.setMouseTransparent(true);
+        StackPane video = new StackPane(mainBox, captionOverlay, emptyHint);
+        frame = new PreviewFrame(video, mediaView);
+        mainBox.setClip(frame.newClip());
+        // o quadro mudou de tamanho: a posição (em fração do quadro) é recalculada
+        frame.widthProperty().addListener((o, a, b) -> { if (project != null) onPosition(player.positionMs()); });
+        frame.heightProperty().addListener((o, a, b) -> { if (project != null) onPosition(player.positionMs()); });
         // "ao vivo": o que o Claude está fazendo (e o que acabou de mudar), no canto de cima da prévia
         liveBanner.getStyleClass().add("claude-ao-vivo");
         liveBanner.setGraphic(Icons.icon(Icons.SPARK));
@@ -1144,10 +1162,21 @@ public final class EditorApp extends Application {
         liveBox.setPadding(new Insets(10));
         liveBanner.setMinWidth(0);
         video.getChildren().add(liveBox);
+        video.getChildren().add(handles.pane); // alças de posição/tamanho, por cima de tudo
+        // clicar numa imagem da prévia escolhe o trecho dela (a de cima primeiro) e abre o painel Posição
+        video.addEventHandler(javafx.scene.input.MouseEvent.MOUSE_PRESSED, e -> {
+            if (e.isConsumed() || e.getButton() != javafx.scene.input.MouseButton.PRIMARY) return;
+            String id = visualClipAt(e.getSceneX(), e.getSceneY());
+            if (id == null) return;
+            selectClip(id);
+            fillClipForm();
+            showDetails(POSITION_TAB);
+        });
         textLayer = new TextLayer(video, mediaView);
         video.getChildren().add(1, textLayer.canvas); // textos animados: por cima dos vídeos, abaixo da legenda
         layers = new LayerPlayer(video, 1); // camadas extras entre o vídeo principal e a legenda
         layers.setCopies(copies);
+        layers.setFrame(frame);
         video.getStyleClass().add("video");
         video.setMinSize(320, 180);
         mediaView.setPreserveRatio(true);
@@ -1196,7 +1225,8 @@ public final class EditorApp extends Application {
                 new Tab(t("Cores"), colorPanel.node()),
                 new Tab(t("Marcadores"), markerPanel.node()),
                 new Tab(t("Velocidade"), speedPanel.node()),
-                new Tab(t("Fade"), fadePanel.node()));
+                new Tab(t("Fade"), fadePanel.node()),
+                new Tab(t("Posição"), positionPanel.node()));
         int savedTab = Math.min(PREFS.getInt("aba", 1), tabs.getTabs().size() - 1);
         tabs.getSelectionModel().select(savedTab <= 0 ? 1 : savedTab); // Trechos não tem mais ícone: abre em Legendas
         tabs.getSelectionModel().selectedIndexProperty().addListener((o, a, b) -> PREFS.putInt("aba", b.intValue()));
@@ -1613,6 +1643,9 @@ public final class EditorApp extends Application {
         Timeline.Position pos = tl.locate(ms);
         // fade da imagem do trecho da principal (some até o preto)
         player.setImageFade(pos == null ? 1 : project.clips.get(pos.clipIndex()).fadeGain(ms - tl.clipStartMs(pos.clipIndex())));
+        // posição, tamanho, giro e espelho (v8) do trecho da principal
+        frame.apply(mediaView, pos == null ? null : project.clips.get(pos.clipIndex()).transform);
+        handles.refresh();
         sourceLabel.setText(pos == null ? "" : project.clips.get(pos.clipIndex()).id + " · " + t("original {0}", Main.fmt(pos.sourceMs())));
         String text = captionTextAt(ms);
         captionOverlay.setText(text == null ? "" : text);
@@ -1734,6 +1767,9 @@ public final class EditorApp extends Application {
         speedPanel.show(c);
         fadePanel.show(c);
         if (fadeRailB != null) fadeRailB.setDisable(c == null);
+        positionPanel.show(c);
+        if (positionRailB != null) positionRailB.setDisable(!PositionPanel.accepts(project, c));
+        handles.setClip(PositionPanel.accepts(project, c) ? c.id : null);
         if (speedRailB != null) speedRailB.setDisable(!SpeedPanel.accepts(project, c));
         if (colorRailB != null) colorRailB.setDisable(c == null || project.kindOf(c) != Project.TrackKind.VIDEO);
         if (textRailB != null) textRailB.setDisable(c == null || !c.isText());
@@ -1761,6 +1797,65 @@ public final class EditorApp extends Application {
         if (t != liveTrack) { liveTrack = t; liveTrackBefore = t.volume; }
         t.volume = Math.max(0, Math.min(200, pct)) / 100.0;
         layers.update(player.positionMs(), player.isPlaying());
+    }
+
+    // ---------------- Posição e tamanho (v8)
+
+    /** O vídeo ou a imagem do trecho na prévia agora (null se ele não está na tela neste instante). */
+    Node visualNodeFor(String clipId) {
+        if (project == null || clipId == null) return null;
+        long ms = player.positionMs();
+        Timeline tl = new Timeline(project);
+        Timeline.Position pos = tl.locate(ms);
+        if (pos != null && project.clips.get(pos.clipIndex()).id.equals(clipId)) return mediaView.isVisible() ? mediaView : null;
+        return layers == null ? null : layers.nodeFor(clipId);
+    }
+
+    /** O trecho de vídeo/imagem que aparece no ponto da tela (o de cima primeiro), ou null. */
+    String visualClipAt(double sceneX, double sceneY) {
+        if (project == null) return null;
+        long ms = player.positionMs();
+        List<Project.Track> extra = new ArrayList<>(project.extraTracks());
+        java.util.Collections.reverse(extra); // a faixa de depois fica por cima
+        for (Project.Track t : extra) {
+            if (t.hidden || project.isBelowMain(t)) continue;
+            for (Project.Clip c : t.clips) {
+                if (c.timelineStartMs == null || c.isText() || ms < c.timelineStartMs || ms >= c.timelineStartMs + c.durationMs()) continue;
+                Node n = layers.nodeFor(c.id);
+                if (n != null && n.contains(n.sceneToLocal(sceneX, sceneY))) return c.id;
+            }
+        }
+        Timeline.Position pos = new Timeline(project).locate(ms);
+        if (pos != null && mediaView.isVisible() && mediaView.contains(mediaView.sceneToLocal(sceneX, sceneY)))
+            return project.clips.get(pos.clipIndex()).id;
+        return null;
+    }
+
+    // enquanto arrasta (alças ou réguas), muda só a prévia; ao soltar, um passo do desfazer com a mudança inteira
+    private String liveTfId;
+    private Project.Transform liveTfBefore;
+
+    /** Posição/tamanho sendo arrastado: aplica já na prévia, sem gravar. */
+    void previewTransform(String clipId, Project.Transform tf) {
+        Project.Clip c = project == null ? null : project.clip(clipId);
+        if (c == null || locked(c)) return;
+        if (!clipId.equals(liveTfId)) { liveTfId = clipId; liveTfBefore = c.transform; }
+        c.transform = tf;
+        onPosition(player.positionMs());
+    }
+
+    /** Posição, tamanho, giro e espelho do trecho (v8); o normal (meio, inteira, sem giro) tira o campo. */
+    void setClipTransform(String clipId, Project.Transform tf) {
+        Project.Clip c = project == null ? null : project.clip(clipId);
+        if (c == null) return;
+        if (clipId.equals(liveTfId)) { c.transform = liveTfBefore; liveTfId = null; } // o passo do desfazer guarda a mudança inteira
+        Project.Transform nv = tf == null || tf.isIdentity() ? null : tf.copy();
+        if (Objects.equals(nv, c.transform)) { onPosition(player.positionMs()); positionPanel.show(c); return; }
+        if (locked(c)) { onPosition(player.positionMs()); fillClipForm(); return; }
+        edit(t("posição e tamanho do trecho {0}", c.id), () -> c.transform = nv);
+        onPosition(player.positionMs());
+        setStatus((nv == null ? t("{0} voltou ao normal (no meio, inteiro, sem giro)", c.id)
+                : t("{0}: tamanho {1}%, giro {2}°", c.id, Math.round(nv.scale * 100), Math.round(nv.rotation))) + undoHint());
     }
 
     /** Fade do item (v7), em ms da timeline: imagem e som; os dois somados cabem no item. 0 = sem fade. */

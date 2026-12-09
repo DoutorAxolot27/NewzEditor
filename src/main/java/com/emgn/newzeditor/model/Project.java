@@ -12,7 +12,7 @@ import java.util.List;
  */
 public final class Project {
     public static final String FORMAT = "newzeditor-project";
-    public static final int FORMAT_VERSION = 7;
+    public static final int FORMAT_VERSION = 8;
     public static final String TIME_UNIT = "ms";
 
     public String title;
@@ -200,6 +200,11 @@ public final class Project {
 
         /** Fade do som (v7), em ms da timeline: o som sobe do zero no começo / desce até o zero no fim. null = sem fade. */
         public Long fadeInMs, fadeOutMs;
+        /** Posição, tamanho, giro e espelho da imagem (v8, vídeo e imagem); null = no meio, inteira, sem giro. */
+        public Transform transform;
+
+        /** A transformação (nunca null). */
+        public Transform tf() { return transform == null ? Transform.NONE : transform; }
 
         public long fadeIn() { return fadeInMs == null ? 0 : Math.max(0, fadeInMs); }
         public long fadeOut() { return fadeOutMs == null ? 0 : Math.max(0, fadeOutMs); }
@@ -283,6 +288,45 @@ public final class Project {
             ColorAdjust c = new ColorAdjust();
             c.exposure = exposure; c.contrast = contrast; c.saturation = saturation; c.temperature = temperature; c.transparency = transparency;
             return c;
+        }
+    }
+
+    /**
+     * Posição e tamanho da imagem no quadro (v8): centro em x/y (fração do quadro, 0,5 = meio), escala sobre o
+     * tamanho que cabe no quadro, giro em graus (horário) e espelho. A mesma conta na prévia e no MP4.
+     */
+    public static final class Transform {
+        public static final Transform NONE = new Transform();
+        public static final double MIN_SCALE = 0.05, MAX_SCALE = 10, MIN_POS = -0.5, MAX_POS = 1.5;
+        public double x = 0.5, y = 0.5, scale = 1, rotation = 0;
+        public boolean flipH, flipV;
+
+        public boolean isIdentity() {
+            return Math.abs(x - 0.5) < 1e-6 && Math.abs(y - 0.5) < 1e-6 && Math.abs(scale - 1) < 1e-6 && Math.abs(norm(rotation)) < 1e-6 && !flipH && !flipV;
+        }
+
+        /** Giro entre -180 e 180. */
+        public static double norm(double deg) {
+            double r = deg % 360;
+            if (r > 180) r -= 360;
+            if (r <= -180) r += 360;
+            return r;
+        }
+
+        public Transform copy() {
+            Transform t = new Transform();
+            t.x = x; t.y = y; t.scale = scale; t.rotation = rotation; t.flipH = flipH; t.flipV = flipV;
+            return t;
+        }
+
+        @Override public boolean equals(Object o) {
+            return o instanceof Transform t && t.x == x && t.y == y && t.scale == scale && t.rotation == rotation && t.flipH == flipH && t.flipV == flipV;
+        }
+
+        @Override public int hashCode() { return java.util.Objects.hash(x, y, scale, rotation, flipH, flipV); }
+
+        @Override public String toString() {
+            return String.format(java.util.Locale.ROOT, "x %.3f, y %.3f, %.0f%%, %.0f°%s%s", x, y, scale * 100, rotation, flipH ? ", ↔" : "", flipV ? ", ↕" : "");
         }
     }
 

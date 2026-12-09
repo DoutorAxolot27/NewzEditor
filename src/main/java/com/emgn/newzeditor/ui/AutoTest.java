@@ -563,6 +563,59 @@ final class AutoTest {
                         app.libraryMode(null);
                         check(onlySound && onlyVisual && app.mediaList.getItems().size() == app.project.media.size() && app.libKind == null,
                                 "Música mostra só sons, Por cima só vídeos e imagens, e Mídia volta a mostrar tudo");
+                        after(300, this::phasePosition);
+                    });
+                });
+            });
+        });
+    }
+
+    // ---------------- Posição e tamanho (v8)
+
+    private void phasePosition() {
+        line("");
+        line("POSIÇÃO E TAMANHO (v8)");
+        String start = ProjectFile.toJson(app.project);
+        String c1 = app.project.clips.get(0).id;
+        app.player.pause();
+        app.player.seek(new Timeline(app.project).clipStartMs(c1) + 500);
+        app.selectClip(c1);
+        app.showDetails(EditorApp.POSITION_TAB);
+        after(600, () -> {
+            check(app.handles.shownForTest(), "as alças aparecem em volta do vídeo escolhido");
+            app.positionPanel.size.setValue(50); // régua Tamanho: 50 %
+            Project.Clip c = app.project.clip(c1);
+            check(c.transform != null && Math.abs(c.transform.scale - 0.5) < 1e-6, "a régua Tamanho põe 50% no " + c1);
+            String json = ProjectFile.toJson(app.project);
+            check(json.contains("\"transform\"") && json.contains("\"formatVersion\": " + Project.FORMAT_VERSION), "o JSON guarda a posição (v" + Project.FORMAT_VERSION + ")");
+            check(Math.abs(app.mediaView.getScaleX() - 0.5) < 1e-6, "a prévia mostra o vídeo com metade do tamanho");
+            // alça: arrastar por dentro 10 % do quadro para a direita
+            javafx.geometry.Point2D ctr = app.handles.centerForTest();
+            Project.Transform moved = app.handles.dragForTest("MOVE", ctr, ctr.add(app.frame.width() * 0.1, 0));
+            check(Math.abs(moved.x - 0.6) < 0.01 && Math.abs(moved.y - 0.5) < 0.01, "arrastar a imagem 10% para a direita põe x em 0,6 (veio " + moved.x + ")");
+            app.setClipTransform(c1, moved);
+            after(300, () -> {
+                double shift = app.mediaView.getTranslateX() / app.frame.width();
+                check(Math.abs(shift - 0.1) < 0.01, "a prévia andou junto (10% do quadro)");
+                javafx.geometry.Point2D mid = app.handles.centerForTest(), corner = app.handles.cornerForTest(2);
+                Project.Transform big = app.handles.dragForTest("SCALE", corner, mid.add(corner.subtract(mid).multiply(2)));
+                check(Math.abs(big.scale - 1.0) < 0.02, "puxar o canto para o dobro da distância dobra o tamanho (" + big.scale + ")");
+                javafx.geometry.Point2D knob = app.handles.rotatorForTest();
+                Project.Transform turned = app.handles.dragForTest("ROTATE", knob, mid.add(knob.distance(mid), 0));
+                check(Math.abs(turned.rotation - 90) < 0.5, "levar a bolinha de cima para a direita gira 90° (" + turned.rotation + ")");
+                app.positionPanel.flipV.fire();
+                check(app.project.clip(c1).tf().flipV && app.mediaView.getScaleY() < 0, "De cabeça para baixo vira a imagem na prévia");
+                String clicked = app.visualClipAt(app.mediaView.localToScene(app.mediaView.getLayoutBounds().getCenterX(), app.mediaView.getLayoutBounds().getCenterY()).getX(),
+                        app.mediaView.localToScene(app.mediaView.getLayoutBounds().getCenterX(), app.mediaView.getLayoutBounds().getCenterY()).getY());
+                check(c1.equals(clicked), "clicar na imagem da prévia acha o trecho dela");
+                after(300, () -> {
+                    shot("prova-posicao.png");
+                    after(400, () -> {
+                        app.timelineView.requestFocus();
+                        press(KeyCode.Z, "ctrl");
+                        press(KeyCode.Z, "ctrl");
+                        press(KeyCode.Z, "ctrl");
+                        check(ProjectFile.toJson(app.project).equals(start), "3 × Ctrl+Z voltam a imagem ao normal");
                         after(300, this::phaseSpeed);
                     });
                 });

@@ -1,4 +1,4 @@
-# Formato de projeto NewzEditor, versão 7
+# Formato de projeto NewzEditor, versão 8
 
 Um projeto é **um arquivo `.newz.json`** dentro de uma pasta, com as mídias ao lado (normalmente em `midia/`).
 
@@ -9,7 +9,7 @@ meu-video/
     └── clipe.mp4
 ```
 
-Esquema: `formato/newzeditor-projeto.v7.schema.json`. A v7 é a v6 com o **fade** do trecho (`fadeInMs`, `fadeOutMs`: som e imagem, em vídeo, imagem, som e texto; veja [Fade](#fade-v7)). A v6 trouxe a **velocidade do trecho** (`speed`; veja [Velocidade](#velocidade-v6)). A v5 trouxe os **marcadores** (pedidos deixados na timeline para a IA; veja [Marcadores](#marcadores-v5)). A v4 trouxe as **faixas livres** (qualquer item em qualquer faixa extra) e **Ajustar cores** nos trechos (veja [Faixas livres e cores](#faixas-livres-e-cores-v4)). As versões 1 a 6 (`newzeditor-projeto.v1.schema.json` … `v6`) continuam abrindo; ao salvar, o editor grava na v7 e guarda o original como `.v6.bak` (ou `.v1.bak` … `.v5.bak`).
+Esquema: `formato/newzeditor-projeto.v8.schema.json`. A v8 é a v7 com a **posição e o tamanho** da imagem (`transform`: mover, redimensionar, girar e espelhar; veja [Posição e tamanho](#posição-e-tamanho-v8)). A v7 trouxe o **fade** do trecho (`fadeInMs`, `fadeOutMs`: som e imagem, em vídeo, imagem, som e texto; veja [Fade](#fade-v7)). A v6 trouxe a **velocidade do trecho** (`speed`; veja [Velocidade](#velocidade-v6)). A v5 trouxe os **marcadores** (pedidos deixados na timeline para a IA; veja [Marcadores](#marcadores-v5)). A v4 trouxe as **faixas livres** (qualquer item em qualquer faixa extra) e **Ajustar cores** nos trechos (veja [Faixas livres e cores](#faixas-livres-e-cores-v4)). As versões 1 a 7 (`newzeditor-projeto.v1.schema.json` … `v7`) continuam abrindo; ao salvar, o editor grava na v8 e guarda o original como `.v7.bak` (ou `.v1.bak` … `.v6.bak`).
 
 ## Regras principais
 
@@ -32,6 +32,24 @@ Esquema: `formato/newzeditor-projeto.v7.schema.json`. A v7 é a v6 com o **fade*
 - Texto nunca vai na faixa principal; som (arquivo só de áudio) também não.
 
 **Ajustar cores** (`color`, opcional, em trecho de vídeo ou imagem de qualquer faixa): `{ "exposure": 40, "contrast": 20, "saturation": -30, "temperature": 50, "transparency": 10 }`. Os quatro primeiros vão de −100 a 100 (0 = normal); `transparency` vai de 0 a 100 (100 = invisível; na faixa principal escurece até o preto). Campo que falta vale 0. Vale na prévia e no MP4 (as mesmas contas).
+
+## Posição e tamanho (v8)
+
+Trecho de vídeo ou imagem (principal ou por cima) pode mudar de lugar, de tamanho, girar e espelhar com `"transform"`:
+
+```json
+{ "id": "o1", "mediaId": "m3", "timelineStartMs": 2000, "sourceInMs": 0, "sourceOutMs": 5000,
+  "transform": { "x": 0.8, "y": 0.2, "scale": 0.35, "rotation": -10, "flipH": true } }
+```
+
+- `x` e `y`: onde fica o **meio** da imagem, em fração do quadro (0 = esquerda/topo, 1 = direita/baixo; 0,5 = meio). Pode sair um pouco da borda (−0,5 a 1,5); o que sai do quadro é cortado.
+- `scale`: tamanho sobre o que cabe inteiro no quadro (1 = cabe inteira, 0,5 = metade, 2 = o dobro; 0,05 a 10).
+- `rotation`: giro em graus no sentido do relógio (90 = deitada para a direita; −360 a 360).
+- `flipH`: espelhar (esquerda vira direita). `flipV`: de cabeça para baixo.
+- Campos que faltam valem o normal (`x` e `y` 0,5, `scale` 1, sem giro, sem espelho). Sem `transform` = normal.
+- Na faixa principal, o que sobra em volta fica **preto**; por cima, aparece o que está embaixo. Primeiro a escala e o espelho, depois o giro em volta do meio (igual na prévia e no MP4).
+- Só vídeo e imagem (som com `transform` é erro). Texto usa os próprios `text.x`, `text.y` e `text.sizePct`.
+- No editor: painel **Posição** ou as alças na prévia (arrastar move, cantos mudam o tamanho, a bolinha de cima gira).
 
 ## Fade (v7)
 
@@ -105,7 +123,7 @@ Marcadores são **pedidos que o usuário deixa em pontos do vídeo** para a IA f
 
 ## Modelos (blocos prontos)
 
-Um modelo fica em `modelos/<nome>/modelo.newz.json`, na pasta do editor (vale para todos os projetos), com as cópias das mídias em `modelos/<nome>/midia/`. O arquivo é um **projeto comum (v7)** com a faixa principal vazia (`"clips": []`) e `title` com o nome do modelo. Os itens ficam nas faixas extras, com `timelineStartMs` contado do **começo do modelo** (o 1º item começa em 0); com 2 ou mais itens, todos ficam num bloco (`groups` com um item, `label` = nome do modelo).
+Um modelo fica em `modelos/<nome>/modelo.newz.json`, na pasta do editor (vale para todos os projetos), com as cópias das mídias em `modelos/<nome>/midia/`. O arquivo é um **projeto comum (v8)** com a faixa principal vazia (`"clips": []`) e `title` com o nome do modelo. Os itens ficam nas faixas extras, com `timelineStartMs` contado do **começo do modelo** (o 1º item começa em 0); com 2 ou mais itens, todos ficam num bloco (`groups` com um item, `label` = nome do modelo).
 
 Para pôr um modelo num projeto a partir do instante `T` (ms):
 
@@ -169,6 +187,7 @@ O trecho de 4000 a 7000 do arquivo foi removido. Uma legenda com `clipId: "c2"` 
 | `clips[].color` | não (v4) | Ajustar cores: `exposure`, `contrast`, `saturation`, `temperature` (−100 a 100) e `transparency` (0 a 100) |
 | `clips[].speed` | não (v6) | Velocidade do trecho de vídeo ou som, de 0.25 a 4 (1 = normal). Na timeline o trecho dura `(sourceOutMs - sourceInMs) / speed` |
 | `clips[].fadeInMs`, `fadeOutMs` | não (v7) | Fade de entrada e de saída (som e imagem), em ms da timeline (somados, no máximo a duração do trecho). Vídeo, imagem, som e texto |
+| `clips[].transform` | não (v8) | Posição e tamanho da imagem: `x`, `y` (meio da imagem, fração do quadro), `scale`, `rotation` (graus), `flipH`, `flipV`. Só vídeo e imagem |
 | trecho de texto: `id`, `timelineStartMs`, `durationMs`, `text.content` | sim (v3) | Texto na tela; `animIn`, `animOut` e o resto de `text` são opcionais |
 | `groups[].id`, `label` | não (v3) | Blocos |
 | `captions[].id`, `clipId`, `startMs`, `endMs`, `text` | sim | Legenda presa ao trecho |
@@ -176,7 +195,7 @@ O trecho de 4000 a 7000 do arquivo foi removido. Uma legenda com `clipId: "c2"` 
 
 ## O que o editor confere ao abrir e ao salvar
 
-- Estrutura igual ao esquema v7 (ou v1 a v6, para arquivos antigos). Ao abrir um arquivo v1 a v3, as faixas de áudio vão para antes da principal e as de vídeo e texto para depois, todas viram `"any"` e os nomes automáticos ("Música", "Texto"…) saem.
+- Estrutura igual ao esquema v8 (ou v1 a v7, para arquivos antigos). Ao abrir um arquivo v1 a v3, as faixas de áudio vão para antes da principal e as de vídeo e texto para depois, todas viram `"any"` e os nomes automáticos ("Música", "Texto"…) saem.
 - Texto: conteúdo, tamanho, posição, cores e tipos de animação válidos; `groupId` que existe em `groups` (bloco vazio gera aviso).
 - IDs repetidos; `mediaId` e `clipId` que não existem.
 - Uma, e só uma, faixa principal de vídeo.

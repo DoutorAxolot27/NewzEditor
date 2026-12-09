@@ -40,15 +40,19 @@ final class LayerPlayer {
         final MediaView view = new MediaView();
         final ImageView image = new ImageView();
         final StackPane box = new StackPane(view, image);
+        /** Trecho à mostra nesta camada agora. */
+        String activeId;
         Layer() {
             view.setPreserveRatio(true);
             image.setPreserveRatio(true);
             box.setMouseTransparent(true);
             box.setPickOnBounds(false);
-            view.fitWidthProperty().bind(host.widthProperty());
-            view.fitHeightProperty().bind(host.heightProperty());
-            image.fitWidthProperty().bind(host.widthProperty());
-            image.fitHeightProperty().bind(host.heightProperty());
+            // cabe inteiro no quadro do vídeo (como no MP4); sem quadro, na prévia inteira
+            view.fitWidthProperty().bind(frame != null ? frame.widthProperty() : host.widthProperty());
+            view.fitHeightProperty().bind(frame != null ? frame.heightProperty() : host.heightProperty());
+            image.fitWidthProperty().bind(frame != null ? frame.widthProperty() : host.widthProperty());
+            image.fitHeightProperty().bind(frame != null ? frame.heightProperty() : host.heightProperty());
+            if (frame != null) box.setClip(frame.newClip()); // o que sai do quadro não aparece
             box.setVisible(false);
         }
     }
@@ -82,6 +86,22 @@ final class LayerPlayer {
     private Set<String> solo = Set.of();
     private int resyncs;
     private String lastError;
+
+    private PreviewFrame frame;
+
+    /** O quadro do vídeo (antes de abrir um projeto): as camadas cabem nele e a posição conta nele. */
+    void setFrame(PreviewFrame f) { frame = f; }
+
+    /** O vídeo ou a imagem na tela agora para o trecho (null se ele não está à mostra). */
+    javafx.scene.Node nodeFor(String clipId) {
+        if (project == null) return null;
+        for (Project.Track t : project.extraTracks()) {
+            Layer layer = layers.get(t.id);
+            if (layer == null || !layer.box.isVisible() || !clipId.equals(layer.activeId)) continue;
+            return layer.image.isVisible() ? layer.image : layer.view;
+        }
+        return null;
+    }
 
     LayerPlayer(StackPane host, int insertIndex) {
         this.host = host;
@@ -174,6 +194,10 @@ final class LayerPlayer {
             if (layer != null) showLayer(t, layer, active);
             // fade da imagem: o vídeo/imagem por cima some e deixa ver o que está embaixo
             if (layer != null && active != null) layer.box.setOpacity(active.fadeGain(ms - active.timelineStartMs));
+            if (layer != null) {
+                layer.activeId = active == null ? null : active.id;
+                if (active != null && frame != null) frame.apply(layer.image.isVisible() ? layer.image : layer.view, active.transform);
+            }
         }
     }
 

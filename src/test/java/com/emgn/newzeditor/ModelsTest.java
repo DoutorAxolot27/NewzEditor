@@ -31,7 +31,7 @@ class ModelsTest {
 
     private static void valid(Project p) throws Exception {
         String json = ProjectFile.toJson(p);
-        assertTrue(FormatV2Test.schema("newzeditor-projeto.v7.schema.json").validate(new ObjectMapper().readTree(json)).isEmpty(), json);
+        assertTrue(FormatV2Test.schema("newzeditor-projeto.v8.schema.json").validate(new ObjectMapper().readTree(json)).isEmpty(), json);
         List<Problem> pr = new ArrayList<>();
         ProjectFile.parse(json, pr);
         assertTrue(pr.stream().noneMatch(Problem::isError), pr.toString());

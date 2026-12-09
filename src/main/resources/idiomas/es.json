@@ -727,5 +727,19 @@
   "Parar": "Detener",
   "Por cima: vídeos e imagens": "Encima: videos e imágenes",
   "Vídeos e imagens para pôr por cima (do projeto e das pastas vinculadas)": "Videos e imágenes para poner encima (del proyecto y de las carpetas vinculadas)",
-  "fade do item {0}: entrada {1} s, saída {2} s": "fundido del elemento {0}: entrada {1} s, salida {2} s"
+  "fade do item {0}: entrada {1} s, saída {2} s": "fundido del elemento {0}: entrada {1} s, salida {2} s",
+  "Centralizar": "Centrar",
+  "De cabeça para baixo": "Al revés",
+  "Escolha um vídeo ou uma imagem na timeline para mexer na posição e no tamanho. Na prévia, arraste a imagem, os cantos (tamanho) e a bolinha de cima (girar).": "Elige un video o una imagen en la línea de tiempo para cambiar su posición y tamaño. En la vista previa, arrastra la imagen, las esquinas (tamaño) y el punto de arriba (girar).",
+  "Espelhar": "Reflejar",
+  "Girar 90°": "Girar 90°",
+  "Giro": "Giro",
+  "Horizontal e vertical: 50% = no meio do quadro. Na prévia: arraste a imagem para mover, um canto para o tamanho e a bolinha de cima para girar (Shift: de 15 em 15°).": "Horizontal y vertical: 50% = en el centro del cuadro. En la vista previa: arrastra la imagen para moverla, una esquina para el tamaño y el punto de arriba para girar (Shift: de 15 en 15°).",
+  "POSIÇÃO": "POSICIÓN",
+  "Posição e tamanho do vídeo ou imagem escolhido: mover, redimensionar, girar e espelhar": "Posición y tamaño del video o imagen elegido: mover, redimensionar, girar y reflejar",
+  "Restaurar": "Restablecer",
+  "posição e tamanho": "posición y tamaño",
+  "posição e tamanho do trecho {0}": "posición y tamaño del clip {0}",
+  "{0} voltou ao normal (no meio, inteiro, sem giro)": "{0} volvió a la normalidad (centrado, tamaño completo, sin giro)",
+  "{0}: tamanho {1}%, giro {2}°": "{0}: tamaño {1}%, giro {2}°"
 }

@@ -99,6 +99,7 @@ public final class ClipEdit {
                 b.label = c.label;
                 b.groupId = c.groupId; // as duas metades continuam no bloco
                 b.color = c.color == null ? null : c.color.copy(); // a 2ª metade continua com as cores ajustadas
+                b.transform = c.transform == null ? null : c.transform.copy(); // e na mesma posição e tamanho
                 // fade do som (v7): a entrada fica na 1ª metade e a saída vai para a 2ª
                 b.fadeOutMs = c.fadeOutMs;
                 c.fadeOutMs = null;

@@ -727,5 +727,19 @@
   "Parar": "Stop",
   "Por cima: vídeos e imagens": "Overlay: videos and images",
   "Vídeos e imagens para pôr por cima (do projeto e das pastas vinculadas)": "Videos and images to put on top (from the project and linked folders)",
-  "fade do item {0}: entrada {1} s, saída {2} s": "fade of item {0}: in {1} s, out {2} s"
+  "fade do item {0}: entrada {1} s, saída {2} s": "fade of item {0}: in {1} s, out {2} s",
+  "Centralizar": "Center",
+  "De cabeça para baixo": "Upside down",
+  "Escolha um vídeo ou uma imagem na timeline para mexer na posição e no tamanho. Na prévia, arraste a imagem, os cantos (tamanho) e a bolinha de cima (girar).": "Choose a video or an image on the timeline to change its position and size. In the preview, drag the image, the corners (size) and the top dot (rotate).",
+  "Espelhar": "Mirror",
+  "Girar 90°": "Rotate 90°",
+  "Giro": "Rotation",
+  "Horizontal e vertical: 50% = no meio do quadro. Na prévia: arraste a imagem para mover, um canto para o tamanho e a bolinha de cima para girar (Shift: de 15 em 15°).": "Horizontal and vertical: 50% = middle of the frame. In the preview: drag the image to move it, a corner for the size and the top dot to rotate (Shift: 15° steps).",
+  "POSIÇÃO": "POSITION",
+  "Posição e tamanho do vídeo ou imagem escolhido: mover, redimensionar, girar e espelhar": "Position and size of the selected video or image: move, resize, rotate and mirror",
+  "Restaurar": "Reset",
+  "posição e tamanho": "position and size",
+  "posição e tamanho do trecho {0}": "position and size of clip {0}",
+  "{0} voltou ao normal (no meio, inteiro, sem giro)": "{0} is back to normal (centered, full size, no rotation)",
+  "{0}: tamanho {1}%, giro {2}°": "{0}: size {1}%, rotation {2}°"
 }

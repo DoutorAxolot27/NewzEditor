@@ -175,6 +175,7 @@ Salvar itens escolhidos (imagem, texto animado, vídeo, música) como **modelo**
 | **M10** ✅ | Exportação rápida (pronto em 08/12/2026) | Placa de vídeo NVIDIA com reserva no x264, blocos para projetos com muitos cortes, teste rápido 720p30, vigia do ffmpeg e conferência de espaço | — |
 | **M11** ✅ | Fade do som (pronto em 08/12/2026) | Formato v7 com fadeInMs/fadeOutMs; réguas no painel Áudio, rampa na timeline, prévia e MP4 iguais | — |
 | **M12** ✅ | Aba Fade e biblioteca por tipo (pronto em 09/12/2026) | Fade de entrada e saída em qualquer item (imagem e som, prévia e MP4); Música e Por cima filtram a biblioteca, com ouvir antes de pôr | — |
+| **M13** ✅ | Posição e tamanho na tela (pronto em 09/12/2026) | Formato v8 com transform; alças na prévia (mover, tamanho, girar), painel Posição (girar 90°, espelhar, de cabeça para baixo), MP4 igual | — |
 
 Ordem: M1 → M2 → M3 → M4 → M5. Os blocos só valem nas faixas extras (a faixa principal continua magnética).
 
