@@ -84,6 +84,7 @@ final class AutoTest {
         if ("arrastar".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(3000, () -> dragWhilePlayingTest(() -> finish(null))); return; }
         if ("cores".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(3000, () -> colorPlayTest(() -> finish(null))); return; }
         if ("velocidade".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(3000, () -> speedPlayTest(() -> finish(null))); return; }
+        if ("desempenho".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(Long.parseLong(System.getenv().getOrDefault("NEWZ_AUTOTESTE_ESPERA", "8000")), () -> perfTest(() -> finish(null))); return; }
         if ("congela".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(4000, () -> freezeTest(() -> finish(null))); return; }
         if ("tocar".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(Long.parseLong(System.getenv().getOrDefault("NEWZ_AUTOTESTE_ESPERA", "3000")), () -> playStallTest(() -> finish(null))); return; }
         after(1500, com.emgn.newzeditor.Idioma.code().equals("pt") ? this::phaseA : this::phaseIdioma);
@@ -690,6 +691,74 @@ final class AutoTest {
         boolean ok = w.playingForTest() && w.positionForTest() > 300;
         if (!ok && System.nanoTime() - r0 < 10_000_000_000L) { after(200, () -> waitReplay(w, r0, done)); return; }
         done.run();
+    }
+
+    // ---------------- Desempenho (medida, não falha): $env:NEWZ_AUTOTESTE_FASE="desempenho"
+
+    private static double cpuLoad() {
+        java.lang.management.OperatingSystemMXBean b = java.lang.management.ManagementFactory.getOperatingSystemMXBean();
+        return b instanceof com.sun.management.OperatingSystemMXBean s ? s.getProcessCpuTime() / 1e6 : -1; // ms de CPU do processo
+    }
+
+    private String drawStats(int n) {
+        TimelineView tv = app.timelineView;
+        long[] t = new long[n];
+        for (int i = 0; i < n; i++) { long a = System.nanoTime(); tv.redraw(); t[i] = System.nanoTime() - a; }
+        java.util.Arrays.sort(t);
+        double sum = 0; for (long x : t) sum += x;
+        return String.format(java.util.Locale.ROOT, "média %.2f ms, pior %.2f ms", sum / n / 1e6, t[n - 1] / 1e6);
+    }
+
+    private void perfTest(Runnable then) {
+        line("");
+        Project p = app.project;
+        int clips = p.tracks.stream().mapToInt(tr -> tr.clips.size()).sum();
+        line("D) DESEMPENHO (" + clips + " itens, " + Main.fmt(new Timeline(p).totalMs()) + ", " + Runtime.getRuntime().availableProcessors() + " núcleos, " + com.emgn.newzeditor.io.PerfProfile.current().name() + ")");
+        app.timelineView.fit();
+        line("   timeline inteira: " + drawStats(40));
+        app.timelineView.zoom(12);
+        line("   timeline com zoom: " + drawStats(40));
+        app.timelineView.fit();
+        long from = Long.parseLong(System.getenv().getOrDefault("NEWZ_AUTOTESTE_DE", "60000"));
+        app.player.seek(from);
+        after(1500, () -> {
+            long[] gaps = new long[1]; int[] frames = new int[1], slow = new int[1];
+            long[] last = {0};
+            javafx.animation.AnimationTimer fps = new javafx.animation.AnimationTimer() {
+                @Override public void handle(long now) {
+                    if (last[0] != 0) { long g = now - last[0]; gaps[0] = Math.max(gaps[0], g); if (g > 50_000_000L) slow[0]++; }
+                    last[0] = now; frames[0]++;
+                }
+            };
+            TimelineView tv = app.timelineView;
+            long drawNs0 = tv.drawNsForTest, draws0 = tv.drawsForTest;
+            double cpu0 = cpuLoad(); long w0 = System.nanoTime();
+            java.lang.management.ThreadMXBean tmx = java.lang.management.ManagementFactory.getThreadMXBean();
+            java.util.Map<Long, Long> t0 = new java.util.HashMap<>();
+            for (long id : tmx.getAllThreadIds()) t0.put(id, tmx.getThreadCpuTime(id));
+            fps.start();
+            app.player.play();
+            after(10_000, () -> {
+                fps.stop();
+                app.player.pause();
+                double secs = (System.nanoTime() - w0) / 1e9, cpu = (cpuLoad() - cpu0) / 1000 / secs;
+                long dn = tv.drawNsForTest - drawNs0, dc = tv.drawsForTest - draws0;
+                line(String.format(java.util.Locale.ROOT, "   tocando 10 s: %.0f quadros/s, %d quadros lentos (>50 ms), pior %.0f ms", frames[0] / secs, slow[0], gaps[0] / 1e6));
+                line(String.format(java.util.Locale.ROOT, "   CPU do editor: %.0f%% de 1 núcleo; timeline: %d desenhos, %.1f ms/s", cpu * 100, dc, dn / 1e6 / secs));
+                java.util.List<String> top = new java.util.ArrayList<>();
+                for (long id : tmx.getAllThreadIds()) {
+                    java.lang.management.ThreadInfo ti = tmx.getThreadInfo(id);
+                    long c = tmx.getThreadCpuTime(id) - t0.getOrDefault(id, 0L);
+                    if (ti != null && c > 200_000_000L) top.add(String.format(java.util.Locale.ROOT, "%06d %s %.0f%%", c / 1_000_000, ti.getThreadName(), c / 1e7 / secs));
+                }
+                top.sort(java.util.Comparator.reverseOrder());
+                for (int i = 0; i < Math.min(6, top.size()); i++) line("     " + top.get(i).substring(7));
+                System.gc();
+                Runtime r = Runtime.getRuntime();
+                line("   memória: " + (r.totalMemory() - r.freeMemory()) / (1 << 20) + " MB usados de " + r.maxMemory() / (1 << 20) + " MB");
+                then.run();
+            });
+        });
     }
 
     // ---------------- Velocidade do trecho (v6)

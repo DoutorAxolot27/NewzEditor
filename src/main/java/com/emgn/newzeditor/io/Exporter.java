@@ -764,7 +764,16 @@ public final class Exporter {
         }
     }
 
+    /** Máximo de threads do ffmpeg (0 = todas): a prévia feita em segundo plano deixa processador para a janela. */
+    public int threads;
+
     void run(List<String> cmd, Path work, long totalMs, DoubleConsumer progress) throws IOException {
+        if (threads > 0 && cmd.size() > 2) {
+            cmd = new ArrayList<>(cmd);
+            String n = String.valueOf(threads);
+            cmd.addAll(1, List.of("-filter_threads", n, "-filter_complex_threads", n));
+            cmd.addAll(cmd.size() - 1, List.of("-threads", n)); // o último é o arquivo de saída
+        }
         ProcessBuilder pb = new ProcessBuilder(cmd).directory(work.toFile());
         Process p = pb.start();
         process = p;

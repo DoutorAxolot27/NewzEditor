@@ -1,4 +1,13 @@
 {
+  "Desempenho": "Performance",
+  "Leve": "Light",
+  "Normal": "Normal",
+  "Máximo": "Maximum",
+  "Automático ({0})": "Automatic ({0})",
+  "Leve (PC fraco)": "Light (weak PC)",
+  "Máximo (PC forte)": "Maximum (strong PC)",
+  "Este computador: {0} núcleos e {1} GB de memória. Usando: {2} (prévia do vídeo inteiro em {3}p).": "This computer: {0} cores and {1} GB of memory. Using: {2} (whole-video preview at {3}p).",
+  "Leve: menos trabalho ao mesmo tempo e prévia menor, para não travar. Máximo: usa mais o processador e a memória. As miniaturas mudam ao abrir o editor de novo.": "Light: less work at the same time and a smaller preview, so nothing stutters. Maximum: uses more of the processor and memory. Thumbnails change the next time the editor opens.",
   "Texto {0}": "Text {0}",
   "Texto {0} adicionado: \"{1}\", {2} ms": "Text {0} added: \"{1}\", {2} ms",
   "animação de entrada": "entrance animation",

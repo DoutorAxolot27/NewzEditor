@@ -34,7 +34,7 @@ public final class FullPreview {
     /** Acima disso o pedaço termina no próximo corte livre. */
     static final long MAX_MS = 30_000;
     /** Muda quando o jeito de fazer os pedaços muda (os antigos deixam de valer). */
-    static final String RECIPE = "previa-2";
+    static final String RECIPE = "previa-3";
 
     /** Um pedaço: de startMs a endMs da timeline, os trechos first..last da principal e o projeto pequeno dele. */
     public record Chunk(int index, long startMs, long endMs, int first, int last, Project sub, boolean fadeIn, boolean fadeOut, String key) {
@@ -149,7 +149,7 @@ public final class FullPreview {
     static String key(Project sub, Path projectDir, boolean fadeIn, boolean fadeOut) {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-1");
-            md.update((RECIPE + fadeIn + fadeOut + "\n").getBytes(StandardCharsets.UTF_8));
+            md.update((RECIPE + settings() + fadeIn + fadeOut + "\n").getBytes(StandardCharsets.UTF_8));
             Project k = ProjectFile.copy(sub);
             k.title = null;
             k.createdBy = null;
@@ -173,7 +173,8 @@ public final class FullPreview {
 
     /** Como a prévia é feita: 540p, 30 fps, o mais rápido possível (placa de vídeo quando tem). */
     public static Exporter.Settings settings() {
-        return new Exporter.Settings(0, 0, 30, 28, "ultrafast", 540, false, "auto", false);
+        // altura pelo computador (360 a 1080); qualidade boa (crf 20; na placa NVIDIA vira cq 23): a prévia é para conferir o vídeo
+        return new Exporter.Settings(0, 0, 30, 20, "ultrafast", PerfProfile.current().previewHeight(), false, "auto", false);
     }
 
     /** O pedaço já feito (sem o ganho), ou onde ele vai ficar. */
@@ -187,7 +188,44 @@ public final class FullPreview {
         return folder(projectDir).resolve(c.key() + ".g" + gainTenths + ".mp4");
     }
 
-    public static boolean ready(Path projectDir, Chunk c) { return Files.isRegularFile(rawFile(projectDir, c)); }
+    /** Pedaços já vistos prontos (o arquivo não some sozinho) e os ainda não, com a hora da última olhada: a janela pergunta muitas vezes por segundo, sem ler o disco a cada vez. */
+    private static final java.util.Map<Path, Long> READY_SEEN = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Map<Path, Double> LOUD_SEEN = new java.util.concurrent.ConcurrentHashMap<>();
+
+    public static boolean ready(Path projectDir, Chunk c) {
+        Path f = rawFile(projectDir, c);
+        Long seen = READY_SEEN.get(f);
+        if (seen != null && seen == Long.MAX_VALUE) return true;
+        long now = System.nanoTime();
+        if (seen != null && now - seen < 1_000_000_000L) return false;
+        boolean ok = Files.isRegularFile(f);
+        READY_SEEN.put(f, ok ? Long.MAX_VALUE : now);
+        return ok;
+    }
+
+    /** Esquece o que sabe do pedaço (depois de apagar os arquivos dele). */
+    static void forget(Path projectDir, Chunk c) {
+        READY_SEEN.remove(rawFile(projectDir, c));
+        LOUD_SEEN.remove(loudFile(projectDir, c));
+    }
+
+    /** Apaga o pedaço (com os nivelados): um arquivo que o player não abre é feito de novo. */
+    public static void discard(Path projectDir, Chunk c) {
+        try (Stream<Path> s = Files.list(folder(projectDir))) {
+            s.filter(f -> f.getFileName().toString().startsWith(c.key() + ".")).forEach(f -> { try { Files.deleteIfExists(f); } catch (IOException ignored) { } });
+        } catch (IOException ignored) { }
+        forget(projectDir, c);
+    }
+
+    /** Apaga os nivelados do pedaço com outro ganho (menos keep, que pode estar aberto). */
+    public static void dropOtherGains(Path projectDir, Chunk c, int gainTenths, java.util.Set<Path> keep) {
+        Path want = leveledFile(projectDir, c, gainTenths);
+        try (Stream<Path> s = Files.list(folder(projectDir))) {
+            s.filter(f -> { String n = f.getFileName().toString(); return n.startsWith(c.key() + ".g") && n.endsWith(".mp4") && !n.contains(".fazendo."); })
+                    .filter(f -> !f.equals(want) && !keep.contains(f))
+                    .forEach(f -> { try { Files.deleteIfExists(f); } catch (IOException ignored) { } });
+        } catch (IOException ignored) { }
+    }
 
     /**
      * Faz o pedaço (bloqueia; chame fora da tela). Depois mede o volume dele. Devolve o tempo gasto em ms.
@@ -200,12 +238,14 @@ public final class FullPreview {
         Exporter ex = new Exporter(c.sub(), projectDir, settings()).withTextFrames(text);
         ex.fadeInFirst = c.fadeIn();
         ex.fadeOutLast = c.fadeOut();
+        ex.threads = PerfProfile.current().backgroundThreads();
         if (exporter != null) exporter.accept(ex);
         try {
             ex.export(tmp, MediaProbe.ffprobe(), x -> { });
             Exporter.Loudness l = Exporter.loudnessOf(tmp);
             Files.writeString(loudFile(projectDir, c), l == null ? "-inf" : String.format(Locale.ROOT, "%.2f", l.inputI()), StandardCharsets.UTF_8);
             Files.move(tmp, rawFile(projectDir, c), StandardCopyOption.REPLACE_EXISTING);
+            forget(projectDir, c);
         } finally {
             Files.deleteIfExists(tmp);
         }
@@ -214,12 +254,19 @@ public final class FullPreview {
 
     /** Volume medido do pedaço, ou null (silêncio ou ainda não feito). */
     public static Double loudness(Path projectDir, Chunk c) {
+        Path lf = loudFile(projectDir, c);
+        Double known = LOUD_SEEN.get(lf);
+        if (known != null) return known.isNaN() ? null : known;
         try {
-            String s = Files.readString(loudFile(projectDir, c), StandardCharsets.UTF_8).trim();
+            String s = Files.readString(lf, StandardCharsets.UTF_8).trim();
             double v = Double.parseDouble(s);
+            LOUD_SEEN.put(lf, v > -70 ? v : Double.NaN);
             return v > -70 ? v : null;
-        } catch (IOException | NumberFormatException e) {
+        } catch (NumberFormatException e) {
+            LOUD_SEEN.put(lf, Double.NaN); // "-inf": silêncio
             return null;
+        } catch (IOException e) {
+            return null; // ainda não medido
         }
     }
 

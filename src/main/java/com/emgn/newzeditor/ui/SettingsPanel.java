@@ -139,6 +139,30 @@ final class SettingsPanel {
         exportHint.getStyleClass().add("dica");
         root.getChildren().add(group(t("Pasta dos vídeos exportados"), exportPath, new HBox(6, pick, byProject), exportHint));
 
+        // ---- desempenho (PC fraco ou forte)
+        String[] perfCodes = {"auto", "leve", "normal", "maximo"};
+        java.util.function.Function<com.emgn.newzeditor.io.PerfProfile, String> perfName = p -> switch (p) {
+            case LEVE -> t("Leve");
+            case NORMAL -> t("Normal");
+            case MAXIMO -> t("Máximo");
+        };
+        int perfNow = java.util.Arrays.asList(perfCodes).indexOf(com.emgn.newzeditor.io.PerfProfile.choice());
+        Label perfInfo = new Label();
+        perfInfo.setWrapText(true);
+        perfInfo.getStyleClass().add("dica");
+        Runnable showPerf = () -> {
+            com.emgn.newzeditor.io.PerfProfile p = com.emgn.newzeditor.io.PerfProfile.current();
+            perfInfo.setText(t("Este computador: {0} núcleos e {1} GB de memória. Usando: {2} (prévia do vídeo inteiro em {3}p).",
+                    com.emgn.newzeditor.io.PerfProfile.cores(), Math.round(com.emgn.newzeditor.io.PerfProfile.ramGb()), perfName.apply(p), p.previewHeight()));
+        };
+        showPerf.run();
+        ComboBox<String> perf = choice(List.of(t("Automático ({0})", perfName.apply(com.emgn.newzeditor.io.PerfProfile.detect())), t("Leve (PC fraco)"), t("Normal"), t("Máximo (PC forte)")),
+                Math.max(0, perfNow), i -> { com.emgn.newzeditor.io.PerfProfile.setChoice(perfCodes[i]); showPerf.run(); });
+        Label perfHint = new Label(t("Leve: menos trabalho ao mesmo tempo e prévia menor, para não travar. Máximo: usa mais o processador e a memória. As miniaturas mudam ao abrir o editor de novo."));
+        perfHint.setWrapText(true);
+        perfHint.getStyleClass().add("dica");
+        root.getChildren().add(group(t("Desempenho"), perf, perfInfo, perfHint));
+
         // ---- ver o Claude editando ao vivo
         javafx.scene.control.CheckBox live = new javafx.scene.control.CheckBox(t("Ver o Claude editando ao vivo"));
         live.setSelected(EditorApp.PREFS.getBoolean("aoVivo", true));

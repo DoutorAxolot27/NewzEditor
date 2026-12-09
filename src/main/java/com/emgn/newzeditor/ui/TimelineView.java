@@ -59,6 +59,9 @@ public final class TimelineView extends Pane {
 
     private Theme theme;
     private final Canvas canvas = new Canvas();
+    /** Camada só da agulha, por cima: tocando, só ela é redesenhada (a timeline inteira custa até 30 ms num projeto longo). */
+    private final Canvas cursorLayer = new Canvas();
+    private double cursorDrawnX = Double.NaN;
     private final ScrollBar hbar = new ScrollBar();
     private Project project;
     private Timeline timeline;
@@ -111,11 +114,12 @@ public final class TimelineView extends Pane {
 
     /** Miniaturas já carregadas, por arquivo e altura (as mais usadas ficam). */
     private final Map<String, Image> images = new LinkedHashMap<>(64, 0.75f, true) {
-        @Override protected boolean removeEldestEntry(Map.Entry<String, Image> e) { return size() > 300; }
+        @Override protected boolean removeEldestEntry(Map.Entry<String, Image> e) { return size() > com.emgn.newzeditor.io.PerfProfile.current().thumbCache(); }
     };
 
     public TimelineView() {
-        getChildren().addAll(canvas, hbar);
+        cursorLayer.setMouseTransparent(true);
+        getChildren().addAll(canvas, cursorLayer, hbar);
         setMinHeight(RULER_H + CAP_H + VIDEO_H + BAR_H + 12);
         setPrefHeight(260);
         hbar.setOrientation(Orientation.HORIZONTAL);
@@ -190,9 +194,9 @@ public final class TimelineView extends Pane {
         // tocando com zoom: a timeline acompanha o cursor
         if (!fit && !scrubbing && timeline != null) {
             double vis = visibleMs();
-            if (ms < scrollMs || ms > scrollMs + vis) setScroll(ms - vis * 0.1);
+            if (ms < scrollMs || ms > scrollMs + vis) { setScroll(ms - vis * 0.1); return; }
         }
-        draw();
+        drawCursor(); // só a agulha: o resto não mudou
     }
     public void setSelectedClip(String id) { selectedClip = id; draw(); }
     public void setSelectedCaption(String id) { selectedCaption = id; draw(); }
@@ -332,8 +336,10 @@ public final class TimelineView extends Pane {
 
     private void setScroll(double ms) {
         scrollMs = clamp(ms, 0, Math.max(0, viewTotal() - visibleMs()));
+        double old = hbar.getValue();
         hbar.setValue(scrollMs);
-        draw();
+        if (fit || old == scrollMs) draw(); // senão a barra já desenhou
+
     }
 
     // ---------------------------------------------------------------- linhas
@@ -347,6 +353,8 @@ public final class TimelineView extends Pane {
         double barH = showBar ? BAR_H : 0;
         canvas.setWidth(w);
         canvas.setHeight(Math.max(0, h - barH));
+        cursorLayer.setWidth(w);
+        cursorLayer.setHeight(Math.max(0, h - barH));
         hbar.resizeRelocate(HEAD_W, h - barH, Math.max(0, w - HEAD_W - RIGHT), barH);
         if (showBar && timeline != null) {
             hbar.setMin(0);
@@ -1299,7 +1307,15 @@ public final class TimelineView extends Pane {
 
     // ---------------------------------------------------------------- desenho
 
+    /** Tempo gasto desenhando a timeline (para o teste de desempenho). */
+    long drawNsForTest, drawsForTest;
+
     private void draw() {
+        long t0 = System.nanoTime();
+        try { drawAll(); } finally { drawNsForTest += System.nanoTime() - t0; drawsForTest++; }
+    }
+
+    private void drawAll() {
         GraphicsContext g = canvas.getGraphicsContext2D();
         double w = canvas.getWidth(), h = canvas.getHeight();
         if (w <= 0 || h <= 0) return;
@@ -1330,16 +1346,8 @@ public final class TimelineView extends Pane {
             g.fillRoundRect(w - 6, barY, 4, barH, 4, 4);
         }
 
-        // cursor
-        double px = msToX(positionMs);
-        if (px >= HEAD_W - 1 && px <= w) {
-            g.setStroke(theme.playhead());
-            g.setLineWidth(2);
-            g.strokeLine(px, 2, px, h);
-            g.setFill(theme.playhead());
-            g.fillPolygon(new double[]{px - 6, px + 6, px}, new double[]{2, 2, 10}, 3);
-            g.setLineWidth(1);
-        }
+        cursorDrawnX = Double.NaN; // a camada da agulha é limpa inteira
+        drawCursor();
         if (boxing) {
             Color a = theme.accentColor();
             double bx = Math.min(boxX0, boxX1), by = Math.min(boxY0, boxY1);
@@ -1350,6 +1358,25 @@ public final class TimelineView extends Pane {
         }
         drawDropHint(g, w, h);
         drawDragBadge(g, w, h);
+    }
+
+    /** Só a agulha, na camada de cima: apaga a faixinha onde ela estava e desenha no lugar novo. */
+    private void drawCursor() {
+        GraphicsContext g = cursorLayer.getGraphicsContext2D();
+        double w = cursorLayer.getWidth(), h = cursorLayer.getHeight();
+        if (Double.isNaN(cursorDrawnX)) g.clearRect(0, 0, w, h);
+        else g.clearRect(cursorDrawnX - 8, 0, 16, h);
+        cursorDrawnX = Double.NaN;
+        if (theme == null || timeline == null) return;
+        double px = msToX(positionMs);
+        if (px < HEAD_W - 1 || px > w) return;
+        g.setStroke(theme.playhead());
+        g.setLineWidth(2);
+        g.strokeLine(px, 2, px, h);
+        g.setFill(theme.playhead());
+        g.fillPolygon(new double[]{px - 6, px + 6, px}, new double[]{2, 2, 10}, 3);
+        g.setLineWidth(1);
+        cursorDrawnX = px;
     }
 
     // ---------------------------------------------------------------- marcadores (pedidos para a IA)
@@ -1750,11 +1777,20 @@ public final class TimelineView extends Pane {
         g.fill();
     }
 
+    /** Arquivo existe? Guardado por uns segundos: a timeline pergunta para cada trecho a cada desenho (500 trechos = 500 idas ao disco). */
+    private record Seen(boolean ok, long until) {}
+    private final Map<Path, Seen> fileSeen = new java.util.HashMap<>();
+
     private Path mediaFile(Project.Clip c) {
         Project.Media m = project.media(c.mediaId);
         if (m == null || projectDir == null || MediaPaths.portabilityIssue(m.path) != null) return null;
         Path f = MediaPaths.resolve(projectDir, m.path);
-        return Files.isRegularFile(f) ? f : null;
+        long now = System.nanoTime();
+        Seen seen = fileSeen.get(f);
+        if (seen != null && now - seen.until() < 0) return seen.ok() ? f : null;
+        boolean ok = Files.isRegularFile(f);
+        fileSeen.put(f, new Seen(ok, now + (ok ? 10_000_000_000L : 2_000_000_000L)));
+        return ok ? f : null;
     }
 
     private void drawThumbs(GraphicsContext g, Project.Clip c, Path file, boolean image, double x0, double x1, double top, double h) {
@@ -1835,7 +1871,7 @@ public final class TimelineView extends Pane {
 
     /** Última miniatura pronta de cada arquivo (em qualquer tamanho). */
     private final Map<Path, Image> readyImages = new LinkedHashMap<>(64, 0.75f, true) {
-        @Override protected boolean removeEldestEntry(Map.Entry<Path, Image> e) { return size() > 300; }
+        @Override protected boolean removeEldestEntry(Map.Entry<Path, Image> e) { return size() > com.emgn.newzeditor.io.PerfProfile.current().thumbCache(); }
     };
 
     private void drawWave(GraphicsContext g, Project.Clip c, byte[] wave, double x0, double x1, double top, double h) {

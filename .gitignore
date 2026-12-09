@@ -20,6 +20,7 @@ exportado/
 testes/autoteste-trabalho/
 testes/autoteste-pasta-vinculada/
 testes/autoteste-modelos/
+testes/grande/
 testes/*.png
 testes/*-resultado.txt
 

@@ -1,5 +1,17 @@
 # Resultados dos testes
 
+## 09/12/2026 (27): desempenho para PC fraco e forte, Prévia melhor e lista de mídia sem piscar
+
+- Medida nova: autoteste `$env:NEWZ_AUTOTESTE_FASE="desempenho"` numa cópia do axolote (514 itens, 15:44; 12 núcleos, 16 GB, RTX 2060 SUPER, perfil Máximo). Antes → depois:
+  - desenho da timeline inteira: 31 ms → 9 ms (checar se cada arquivo existe ficava 500 idas ao disco por desenho; agora guardado por 10 s);
+  - tocando 10 s: 37 → 67 quadros/s; pior travada 892 ms → 432 ms; a timeline gastava 509 ms por segundo redesenhando tudo a cada quadro, agora 5 ms (a agulha fica numa camada própria);
+  - CPU do editor tocando: 553% → 372% de um núcleo (o resto é o player de vídeo do JavaFX; a tela e o desenho somam 30%).
+- Travadas do `travadas.log` do uso real (1 a 2,5 s): miniatura da biblioteca lida na hora (agora em segundo plano), JSON inteiro reescrito a cada edição (agora só com a aba JSON aberta), checagem de arquivos no desenho da timeline (guardada).
+- Lista de mídia piscando: cada miniatura/onda pronta refazia a lista inteira e cada edição também. Agora só refaz quando uma mídia ganha miniatura ou a lista muda.
+- `io/PerfProfile`: Automático (até 4 núcleos ou menos de 7 GB = Leve; 8+ núcleos e 12+ GB = Máximo), Leve, Normal ou Máximo nas Configurações (grupo Desempenho). Muda a altura da Prévia (540/720/1080p), pedaços ao mesmo tempo (1/1/2), threads do ffmpeg de fundo, miniaturas exatas ao mesmo tempo (1/2/3) e miniaturas guardadas na memória.
+- Prévia do vídeo inteiro: qualidade crf 20 (era 28) e 1080p no perfil Máximo (2,8× o tempo real por pedaço na placa de vídeo, 11 Mbps). O ganho do som só muda com 2 dB de diferença (antes refazia o som do mesmo pedaço até 6 vezes, trocando o arquivo enquanto tocava); erro do player (ERROR_MEDIA_INVALID) tenta de novo, depois refaz o pedaço, e só mostra o erro na 4ª vez. Leituras do disco na tela guardadas na memória.
+- `gradlew test`: tudo OK (teste novo `PerfProfileTest`). Autoteste completo: PASSOU 2 de 2.
+
 ## 09/12/2026 (26): prévia do vídeo inteiro, som nivelado, pasta dos exportados e perspectiva (formato v9)
 
 - **Prévia do vídeo inteiro** (botão Prévia em cima, ao lado de Exportar; Ctrl+P): player com tocar/pausar, barra com arrasto que mostra em cinza o que já carregou, tela cheia (F ou duplo clique) e ← → de 5 s. Os pedaços são feitos em segundo plano pelo próprio exportador (540p, 30 fps, placa de vídeo quando tem) a partir da agulha, e guardados em `.newz-cache/previa/montagem/` com o nome tirado do conteúdo: o que não mudou é reaproveitado e, com a janela aberta, editar um trecho só refaz o pedaço dele. Os pedaços acabam só em cortes da principal, nunca no meio de texto, imagem/vídeo por cima, legenda ou fade (som comprido é cortado na emenda).

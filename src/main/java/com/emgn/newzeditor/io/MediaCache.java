@@ -92,7 +92,7 @@ public final class MediaCache {
     private final Map<String, Path> exact = new ConcurrentHashMap<>();
     private final java.util.concurrent.ConcurrentLinkedDeque<ExactReq> exactQueue = new java.util.concurrent.ConcurrentLinkedDeque<>();
     private record ExactReq(String key, Runnable job) {}
-    private final ExecutorService exactWorker = Executors.newFixedThreadPool(2, r -> { // duas de cada vez: cada uma leva uns 0,5 s num vídeo longo
+    private final ExecutorService exactWorker = Executors.newFixedThreadPool(PerfProfile.current().thumbWorkers(), r -> { // 1 a 3 de cada vez (pelo computador): cada uma leva uns 0,5 s num vídeo longo
         Thread t = new Thread(r, "newz-miniaturas-exatas");
         t.setDaemon(true);
         t.setPriority(Thread.MIN_PRIORITY);

@@ -1,4 +1,13 @@
 {
+  "Desempenho": "Rendimiento",
+  "Leve": "Ligero",
+  "Normal": "Normal",
+  "Máximo": "Máximo",
+  "Automático ({0})": "Automático ({0})",
+  "Leve (PC fraco)": "Ligero (PC débil)",
+  "Máximo (PC forte)": "Máximo (PC potente)",
+  "Este computador: {0} núcleos e {1} GB de memória. Usando: {2} (prévia do vídeo inteiro em {3}p).": "Este equipo: {0} núcleos y {1} GB de memoria. Usando: {2} (vista previa del video completo en {3}p).",
+  "Leve: menos trabalho ao mesmo tempo e prévia menor, para não travar. Máximo: usa mais o processador e a memória. As miniaturas mudam ao abrir o editor de novo.": "Ligero: menos trabajo a la vez y vista previa más pequeña, para que nada se trabe. Máximo: usa más el procesador y la memoria. Las miniaturas cambian al abrir el editor de nuevo.",
   "Texto {0}": "Texto {0}",
   "Texto {0} adicionado: \"{1}\", {2} ms": "Texto {0} añadido: \"{1}\", {2} ms",
   "animação de entrada": "animación de entrada",

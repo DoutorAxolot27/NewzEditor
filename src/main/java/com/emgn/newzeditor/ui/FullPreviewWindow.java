@@ -65,7 +65,14 @@ final class FullPreviewWindow {
     /** Pedaço que a agulha precisa (o trabalho começa por ele). */
     private volatile int wanted;
     private volatile boolean closed;
-    private volatile Exporter running;
+    /** Exportações rodando agora (uma por ajudante), para cancelar ao fechar. */
+    private final Set<Exporter> running = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** Pedaços sendo feitos agora (cada ajudante pega um diferente). */
+    private final Set<String> busy = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** Erros do player por pedaço: tenta de novo e, na 2ª vez, refaz o pedaço. */
+    private final java.util.Map<String, Integer> playErrors = new java.util.HashMap<>();
+    /** Ganho em uso (décimos de dB): só muda com 2 dB de diferença ou com tudo medido, para não refazer o som a cada pedaço novo. */
+    private volatile int gainUsed = Integer.MIN_VALUE;
     private final Object lock = new Object();
     private final Set<String> failed = java.util.Collections.synchronizedSet(new HashSet<>());
     private volatile String lastError;
@@ -78,7 +85,7 @@ final class FullPreviewWindow {
     /** O próximo pedaço já aberto (troca sem pausa no fim do atual). */
     private MediaPlayer next;
     private int nextIdx = -1;
-    private Path curFile;
+    private volatile Path curFile;
     /** Relógio de parede do pedaço tocando (0 = parado): o player do JavaFX às vezes pula sozinho para o fim do arquivo. */
     private long wallStartNs, wallOffsetMs, lastFixNs;
     /** Quando o player atual foi aberto (o JavaFX às vezes nunca fica pronto: recria). */
@@ -184,9 +191,13 @@ final class FullPreviewWindow {
         stage.show();
 
         clock.start();
-        Thread worker = new Thread(this::work, "newz-previa-inteira");
-        worker.setDaemon(true);
-        worker.start();
+        // um ajudante (PC fraco ou normal) ou dois (PC forte) fazendo pedaços ao mesmo tempo
+        for (int n = 0; n < com.emgn.newzeditor.io.PerfProfile.current().previewWorkers(); n++) {
+            Thread worker = new Thread(this::work, "newz-previa-inteira-" + n);
+            worker.setDaemon(true);
+            worker.setPriority(Thread.NORM_PRIORITY - 1);
+            worker.start();
+        }
         Thread watch = new Thread(this::watchProject, "newz-previa-projeto");
         watch.setDaemon(true);
         watch.start();
@@ -311,11 +322,42 @@ final class FullPreviewWindow {
             if (curIdx + 1 >= l.size()) { atEnd(); return; }
             load(l.get(curIdx + 1).startMs());
         });
-        p.setOnError(() -> { lastError = String.valueOf(p.getError()); waiting.setText(t("Erro ao tocar a prévia: {0}", lastError)); waiting.setVisible(true); });
+        p.setOnError(() -> playError(p, c, f, ms));
         updateButton();
     }
 
-    private Path nextFile;
+    private volatile Path nextFile;
+
+    /**
+     * O player não abriu o pedaço (ex.: ERROR_MEDIA_INVALID). 1ª vez: abre de novo (às vezes é só o arquivo novo demais);
+     * 2ª: joga o arquivo fora e faz o pedaço de novo; só na 4ª mostra o erro.
+     */
+    private void playError(MediaPlayer p, FullPreview.Chunk c, Path f, long ms) {
+        if (p != cur && p != next) { p.dispose(); return; }
+        if (p == next) { next.dispose(); next = null; nextIdx = -1; nextFile = null; return; } // abre de novo na hora de usar
+        int n = playErrors.merge(c.key(), 1, Integer::sum);
+        lastError = String.valueOf(p.getError());
+        disposeCurrent();
+        curIdx = -1;
+        if (n >= 4) {
+            failed.add(c.key());
+            waiting.setText(t("Erro ao tocar a prévia: {0}", lastError));
+            waiting.setVisible(true);
+            draw();
+            return;
+        }
+        if (n >= 2) {
+            curFile = null;
+            Thread th = new Thread(() -> { FullPreview.discard(dir, c); synchronized (lock) { lock.notifyAll(); } }, "newz-previa-refaz");
+            th.setDaemon(true);
+            th.start();
+        }
+        long at = Math.max(c.startMs(), Math.min(ms, c.endMs() - 300));
+        posMs = at;
+        javafx.animation.PauseTransition wait = new javafx.animation.PauseTransition(Duration.millis(400));
+        wait.setOnFinished(e -> { if (!closed && cur == null) load(at); });
+        wait.play();
+    }
 
     private void fix(long expectedInChunk) {
         long now = System.nanoTime();
@@ -334,7 +376,7 @@ final class FullPreviewWindow {
     private Path playable(FullPreview.Chunk c) {
         if (!FullPreview.ready(dir, c)) return null;
         if (!level) return FullPreview.rawFile(dir, c);
-        Path exact = FullPreview.leveledFile(dir, c, FullPreview.gainTenths(dir, chunks));
+        Path exact = FullPreview.leveledFile(dir, c, gain());
         if (Files.isRegularFile(exact)) return exact;
         // com um ganho um pouco antigo serve (o novo vem logo)
         try (Stream<Path> s = Files.list(FullPreview.folder(dir))) {
@@ -430,21 +472,34 @@ final class FullPreviewWindow {
         TextFramesFx text = new TextFramesFx();
         while (!closed) {
             List<FullPreview.Chunk> l = chunks;
-            FullPreview.Chunk todo = pick(l);
-            try {
-                if (todo != null) {
-                    if (!FullPreview.ready(dir, todo)) FullPreview.render(dir, todo, text, ex -> running = ex);
-                    else FullPreview.leveled(dir, todo, FullPreview.gainTenths(dir, l), true);
-                    running = null;
+            FullPreview.Chunk todo;
+            synchronized (busy) { // dois ajudantes nunca pegam o mesmo pedaço
+                todo = pick(l);
+                if (todo != null) busy.add(todo.key());
+            }
+            if (todo != null) {
+                Exporter[] mine = new Exporter[1];
+                try {
+                    if (!FullPreview.ready(dir, todo)) FullPreview.render(dir, todo, text, ex -> { mine[0] = ex; running.add(ex); });
+                    else {
+                        int g = gain();
+                        FullPreview.leveled(dir, todo, g, true);
+                        // os nivelados com ganho velho não servem mais (menos o que está aberto)
+                        Set<Path> keep = new HashSet<>();
+                        if (curFile != null) keep.add(curFile);
+                        if (nextFile != null) keep.add(nextFile);
+                        FullPreview.dropOtherGains(dir, todo, g, keep);
+                    }
                     Platform.runLater(this::draw);
-                    continue;
+                } catch (IOException | RuntimeException e) {
+                    if (closed) return;
+                    failed.add(todo.key());
+                    lastError = e.getMessage();
+                    Platform.runLater(() -> { status.setText(t("Erro na prévia: {0}", lastError)); draw(); });
+                } finally {
+                    if (mine[0] != null) running.remove(mine[0]);
+                    busy.remove(todo.key());
                 }
-            } catch (IOException | RuntimeException e) {
-                running = null;
-                if (closed) return;
-                failed.add(todo.key());
-                lastError = e.getMessage();
-                Platform.runLater(() -> { status.setText(t("Erro na prévia: {0}", lastError)); draw(); });
                 continue;
             }
             synchronized (lock) {
@@ -453,21 +508,30 @@ final class FullPreviewWindow {
         }
     }
 
+    /** Ganho do som da prévia agora (ver gainUsed). */
+    private int gain() {
+        List<FullPreview.Chunk> l = chunks;
+        int est = FullPreview.gainTenths(dir, l), g = gainUsed;
+        if (g == Integer.MIN_VALUE || Math.abs(est - g) >= 20) gainUsed = g = est;
+        else if (est != g && l.stream().allMatch(c -> FullPreview.ready(dir, c))) gainUsed = g = est; // tudo medido: o valor final
+        return g;
+    }
+
     /** O próximo trabalho: pedaço por fazer, ou pedaço perto da agulha sem o som nivelado com o ganho de agora. */
     private FullPreview.Chunk pick(List<FullPreview.Chunk> l) {
         if (l.isEmpty()) return null;
         int w = Math.max(0, Math.min(wanted, l.size() - 1));
-        int gain = level ? FullPreview.gainTenths(dir, l) : 0;
+        int gain = level ? gain() : 0;
         for (int k = 0; k < l.size(); k++) {
             FullPreview.Chunk c = l.get((w + k) % l.size());
-            if (failed.contains(c.key())) continue;
+            if (failed.contains(c.key()) || busy.contains(c.key())) continue;
             if (!FullPreview.ready(dir, c)) return c;
             if (level && k <= 2 && !Files.isRegularFile(FullPreview.leveledFile(dir, c, gain))) return c;
         }
         // tudo pronto: nivela o resto (rápido: só o som)
         for (int k = 0; level && k < l.size(); k++) {
             FullPreview.Chunk c = l.get((w + k) % l.size());
-            if (!failed.contains(c.key()) && !Files.isRegularFile(FullPreview.leveledFile(dir, c, gain))) return c;
+            if (!failed.contains(c.key()) && !busy.contains(c.key()) && !Files.isRegularFile(FullPreview.leveledFile(dir, c, gain))) return c;
         }
         return null;
     }
@@ -505,8 +569,7 @@ final class FullPreviewWindow {
     private void close() {
         closed = true;
         clock.stop();
-        Exporter ex = running;
-        if (ex != null) ex.cancel();
+        for (Exporter ex : running) ex.cancel();
         dispose();
         synchronized (lock) { lock.notifyAll(); }
         if (app.fullPreview == this) app.fullPreview = null;

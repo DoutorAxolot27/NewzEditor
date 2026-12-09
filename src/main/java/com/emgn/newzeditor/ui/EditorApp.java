@@ -787,13 +787,18 @@ public final class EditorApp extends Application {
     }
 
     /** A lista de mídias (com a pesquisa da biblioteca, se estiver na aba Mídias). Os itens são os IDs das mídias. */
+    private String mediaSig;
+
     private void fillMediaList() {
-        if (project == null) { mediaList.getItems().clear(); return; }
+        if (project == null) { mediaList.getItems().clear(); mediaSig = null; return; }
         String q = libraryTab == LIB_MEDIA ? librarySearch.getText() : "";
         String sel = mediaList.getSelectionModel().getSelectedItem();
         List<String> ids = project.media.stream().filter(m -> libKind == null || isAudioOnly(m.path) == (libKind == Project.TrackKind.AUDIO))
                 .filter(m -> matches(m.path.replaceFirst("^.*/", ""), q)).map(m -> m.id).toList();
-        mediaList.setItems(FXCollections.observableArrayList(ids));
+        // a mesma lista (mesmas mídias, caminhos e durações): não refaz (piscava a cada edição)
+        StringBuilder sig = new StringBuilder();
+        for (String id : ids) { Project.Media m = project.media(id); sig.append(id).append('|').append(m.path).append('|').append(m.durationMs).append(';'); }
+        if (!sig.toString().equals(mediaSig)) { mediaSig = sig.toString(); mediaList.setItems(FXCollections.observableArrayList(ids)); }
         if (sel != null && ids.contains(sel)) mediaList.getSelectionModel().select(sel);
         else if (!ids.isEmpty()) mediaList.getSelectionModel().select(0);
     }
@@ -1237,6 +1242,7 @@ public final class EditorApp extends Application {
         int savedTab = Math.min(PREFS.getInt("aba", 1), tabs.getTabs().size() - 1);
         tabs.getSelectionModel().select(savedTab <= 0 ? 1 : savedTab); // Trechos não tem mais ícone: abre em Legendas
         tabs.getSelectionModel().selectedIndexProperty().addListener((o, a, b) -> PREFS.putInt("aba", b.intValue()));
+        tabs.getSelectionModel().selectedIndexProperty().addListener((o, a, b) -> { if (b.intValue() == 2 && jsonStale) refreshJson(); });
         tabs.setMinWidth(300);
         tabs.getStyleClass().addAll("lateral", "sem-abas"); // as abas são escolhidas pelos ícones da direita
         return tabs;
@@ -1624,8 +1630,13 @@ public final class EditorApp extends Application {
         onPosition(player.positionMs());
     }
 
+    /** O JSON muda a cada edição: num projeto longo, escrever o texto todo custa caro. Só escreve com a aba JSON aberta. */
+    private boolean jsonStale;
+
     void refreshJson() {
         if (jsonTouched) return;
+        if (tabs.getSelectionModel().getSelectedIndex() != 2) { jsonStale = true; return; }
+        jsonStale = false;
         jsonArea.setText(project == null ? "" : ProjectFile.toJson(project));
         jsonHint.setText("");
     }
@@ -2963,7 +2974,20 @@ public final class EditorApp extends Application {
 
     // ---------------------------------------------------------------- faixas
 
-    void redrawTimeline() { timelineView.redraw(); mediaList.refresh(); }
+    /** Vídeos da biblioteca ainda sem miniatura: quando a de um deles fica pronta, a lista é refeita (uma vez). */
+    private final Set<Path> libraryWaiting = new HashSet<>();
+
+    /**
+     * Uma miniatura ou forma de onda ficou pronta. A timeline desenha de novo no próximo quadro (várias juntas = um desenho);
+     * a lista de mídia só é refeita se ganhou uma miniatura: refazer sempre a deixava piscando.
+     */
+    void redrawTimeline() {
+        timelineView.redrawSoon();
+        if (libraryWaiting.isEmpty() || project == null || file == null) return;
+        Path cache = file.getParent().resolve(".newz-cache");
+        boolean got = libraryWaiting.removeIf(f -> mediaCache.thumbs(cache, f, 0) != null);
+        if (got) mediaList.refresh();
+    }
 
     /** Volume de um trecho da faixa principal na prévia (mudo e solo zeram; a prévia não passa de 100 %). */
     double mainVolume(Project.Clip c) {
@@ -3668,9 +3692,9 @@ public final class EditorApp extends Application {
         else {
             long dur = m.durationMs != null ? m.durationMs : 0;
             com.emgn.newzeditor.io.MediaCache.Thumbs t = mediaCache.thumbs(file.getParent().resolve(".newz-cache"), f, dur);
-            if (t == null || t.frames().isEmpty()) return null; // fica pronto daqui a pouco (a lista se atualiza)
+            if (t == null || t.frames().isEmpty()) { if (t == null) libraryWaiting.add(f); return null; } // fica pronto daqui a pouco (a lista se atualiza)
             src = t.frames().get(Math.min(t.frames().size() - 1, t.frames().size() / 10));
         }
-        return mediaThumbs.computeIfAbsent(src, p -> new javafx.scene.image.Image(p.toUri().toString(), 0, 108, true, true, false));
+        return mediaThumbs.computeIfAbsent(src, p -> new javafx.scene.image.Image(p.toUri().toString(), 0, 108, true, true, true) /* em segundo plano: uma foto grande travava a lista */);
     }
 }
