@@ -176,6 +176,7 @@ Salvar itens escolhidos (imagem, texto animado, vídeo, música) como **modelo**
 | **M11** ✅ | Fade do som (pronto em 08/12/2026) | Formato v7 com fadeInMs/fadeOutMs; réguas no painel Áudio, rampa na timeline, prévia e MP4 iguais | — |
 | **M12** ✅ | Aba Fade e biblioteca por tipo (pronto em 09/12/2026) | Fade de entrada e saída em qualquer item (imagem e som, prévia e MP4); Música e Por cima filtram a biblioteca, com ouvir antes de pôr | — |
 | **M13** ✅ | Posição e tamanho na tela (pronto em 09/12/2026) | Formato v8 com transform; alças na prévia (mover, tamanho, girar), painel Posição (girar 90°, espelhar, de cabeça para baixo), MP4 igual | — |
+| **M14** ✅ | Prévia inteira, som nivelado, pasta dos exportados e perspectiva (pronto em 09/12/2026) | Botão Prévia com pedaços em segundo plano e cache; nivelar −16 LUFS; pasta configurável com aviso de espaço; formato v9 com transform.corners | — |
 
 Ordem: M1 → M2 → M3 → M4 → M5. Os blocos só valem nas faixas extras (a faixa principal continua magnética).
 

@@ -234,6 +234,15 @@ public final class ProjectValidator {
             out.add(Problem.error(Kind.RANGE, w, "transform.x e transform.y precisam ficar entre -0.5 e 1.5 (0.5 = meio do quadro)"));
         if (!(t.rotation >= -360 && t.rotation <= 360))
             out.add(Problem.error(Kind.RANGE, w, "transform.rotation precisa ficar entre -360 e 360 graus (veio " + t.rotation + ")"));
+        if (t.corners != null) {
+            boolean in = true;
+            for (double v : t.corners) in &= v >= Project.Transform.MIN_CORNER && v <= Project.Transform.MAX_CORNER;
+            if (!in) out.add(Problem.error(Kind.RANGE, w, "transform.corners: cada canto precisa ficar entre -1 e 2 (em fração da imagem: 0 = esquerda/em cima, 1 = direita/embaixo)"));
+            else if (!Project.Transform.convex(t.corners))
+                out.add(Problem.error(Kind.RANGE, w, "transform.corners: os cantos se cruzam ou dobram para dentro (ordem: em cima à esquerda, em cima à direita, embaixo à direita, embaixo à esquerda)"));
+            else if (!Project.Transform.cornersOk(t.corners))
+                out.add(Problem.error(Kind.RANGE, w, "transform.corners: perspectiva forte demais (aproxime os cantos)"));
+        }
     }
 
     /** Fade de entrada e saída (v7): som e imagem de vídeo, imagem, som e texto. */

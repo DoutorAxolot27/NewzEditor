@@ -36,15 +36,42 @@ public final class Main {
             System.exit(validate(args.length > 1 ? Path.of(args[1]) : null));
         }
         if (args.length >= 2 && (args[0].equals("exportar") || args[0].equals("export"))) {
-            // opções: --cpu (sem placa de vídeo), --teste (720p30 rápido); o 3º argumento, se houver, é o MP4 de saída
+            // opções: --cpu (sem placa de vídeo), --teste (720p30 rápido), --sem-nivelar (som como está); o 3º argumento, se houver, é o MP4 de saída
             java.util.List<String> exportArgs = java.util.Arrays.asList(args).subList(2, args.length);
             Path outArg = exportArgs.stream().filter(a -> !a.startsWith("--")).findFirst().map(Path::of).orElse(null);
-            System.exit(export(Path.of(args[1]), outArg, exportArgs.contains("--cpu"), exportArgs.contains("--teste")));
+            System.exit(export(Path.of(args[1]), outArg, exportArgs.contains("--cpu"), exportArgs.contains("--teste"), !exportArgs.contains("--sem-nivelar")));
+        }
+        if (args.length >= 2 && args[0].equals("previa")) {
+            // faz os pedaços da "Prévia" do vídeo inteiro (para conferir o tempo; o editor reaproveita os prontos)
+            System.exit(preview(Path.of(args[1]), args.length > 2 ? Integer.parseInt(args[2]) : Integer.MAX_VALUE));
         }
         if (args.length >= 2 && args[0].equals("autoteste")) {
             args = new String[] { "--autoteste", args[1], args.length > 2 ? args[2] : "testes" };
         }
         Application.launch(EditorApp.class, args);
+    }
+
+    static int preview(Path file, int max) throws Exception {
+        PrintStream con = new PrintStream(System.out, true, StandardCharsets.UTF_8);
+        ProjectFile.Loaded loaded = ProjectFile.read(file, MediaProbe.ffprobe());
+        if (loaded.project() == null || loaded.hasErrors()) { loaded.problems().forEach(con::println); return 1; }
+        java.util.List<com.emgn.newzeditor.io.FullPreview.Chunk> l = com.emgn.newzeditor.io.FullPreview.plan(loaded.project(), loaded.dir());
+        long total = l.isEmpty() ? 0 : l.get(l.size() - 1).endMs();
+        con.println("Prévia: " + l.size() + " pedaços, " + fmt(total) + " (" + (com.emgn.newzeditor.io.Exporter.gpuAvailable() ? "placa de vídeo" : "processador") + ")");
+        long t0 = System.nanoTime();
+        com.emgn.newzeditor.ui.TextFramesFx text = new com.emgn.newzeditor.ui.TextFramesFx();
+        int done = 0;
+        for (com.emgn.newzeditor.io.FullPreview.Chunk c : l) {
+            if (done >= max) break;
+            if (com.emgn.newzeditor.io.FullPreview.ready(loaded.dir(), c)) { con.println("  " + (c.index() + 1) + ": " + fmt(c.startMs()) + " a " + fmt(c.endMs()) + " já pronto"); continue; }
+            long ms = com.emgn.newzeditor.io.FullPreview.render(loaded.dir(), c, text, null);
+            done++;
+            con.printf(java.util.Locale.ROOT, "  %d: %s a %s (%d trechos) em %.1f s = %.1fx o tempo real%n", c.index() + 1, fmt(c.startMs()), fmt(c.endMs()),
+                    c.last() - c.first() + 1, ms / 1000.0, c.durationMs() / (double) Math.max(1, ms));
+        }
+        con.printf(java.util.Locale.ROOT, "Pronto em %.1f s. Ganho do som: %.1f dB%n", (System.nanoTime() - t0) / 1e9,
+                com.emgn.newzeditor.io.FullPreview.gainTenths(loaded.dir(), l) / 10.0);
+        return 0;
     }
 
     static int validate(Path file) throws Exception {
@@ -62,26 +89,29 @@ public final class Main {
         return loaded.hasErrors() ? 1 : 0;
     }
 
-    static int export(Path file, Path out) throws Exception { return export(file, out, false, false); }
+    static int export(Path file, Path out) throws Exception { return export(file, out, false, false, false); }
 
-    static int export(Path file, Path out, boolean cpu, boolean draft) throws Exception {
+    static int export(Path file, Path out, boolean cpu, boolean draft, boolean level) throws Exception {
         PrintStream con = new PrintStream(System.out, true, StandardCharsets.UTF_8);
         ProjectFile.Loaded loaded = ProjectFile.read(file, MediaProbe.ffprobe());
         if (loaded.project() == null || loaded.hasErrors()) {
             loaded.problems().forEach(con::println);
             return 1;
         }
-        Path target = out != null ? out : com.emgn.newzeditor.io.Exporter.suggestedOutput(file);
+        Path target = out != null ? out : com.emgn.newzeditor.io.Exporter.suggestedOutput(file, com.emgn.newzeditor.io.Exporter.exportFolderPref());
         con.println("Exportando para " + target.toAbsolutePath());
         com.emgn.newzeditor.io.Exporter.Settings settings = com.emgn.newzeditor.io.Exporter.Settings.auto().withEncoder(cpu ? "cpu" : "auto");
         if (draft) settings = settings.draft();
+        String low = com.emgn.newzeditor.io.Exporter.lowSpaceWarning(target, com.emgn.newzeditor.io.Exporter.estimatedBytes(loaded.project(), settings));
+        if (low != null) con.println("AVISO  " + low);
         con.println("Codificador: " + (!cpu && com.emgn.newzeditor.io.Exporter.gpuAvailable() ? "placa de vídeo (h264_nvenc)" : "processador (x264)")
-                + (draft ? " · teste rápido 720p30" : ""));
+                + (draft ? " · teste rápido 720p30" : "") + (level ? " · som nivelado (-16 LUFS)" : ""));
         long t0 = System.nanoTime();
         int[] last = {-1};
         try {
             new com.emgn.newzeditor.io.Exporter(loaded.project(), loaded.dir(), settings)
                     .withTextFrames(new com.emgn.newzeditor.ui.TextFramesFx())
+                    .withLevelSound(level)
                     .export(target, MediaProbe.ffprobe(), f -> {
                         int pct = (int) (f * 100);
                         if (pct / 10 != last[0] / 10) { con.println("  " + pct + "%"); last[0] = pct; }

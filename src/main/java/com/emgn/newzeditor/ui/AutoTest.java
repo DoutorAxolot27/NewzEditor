@@ -608,6 +608,17 @@ final class AutoTest {
                 String clicked = app.visualClipAt(app.mediaView.localToScene(app.mediaView.getLayoutBounds().getCenterX(), app.mediaView.getLayoutBounds().getCenterY()).getX(),
                         app.mediaView.localToScene(app.mediaView.getLayoutBounds().getCenterX(), app.mediaView.getLayoutBounds().getCenterY()).getY());
                 check(c1.equals(clicked), "clicar na imagem da prévia acha o trecho dela");
+                // perspectiva (v9): puxar o canto de cima à direita para baixo = "de lado"
+                app.positionPanel.cornerPerspective.fire();
+                after(300, () -> {
+                    javafx.geometry.Point2D tr = app.handles.cornerForTest(1), br = app.handles.cornerForTest(2);
+                    Project.Transform side = app.handles.dragForTest("CORNER1", tr, tr.add(br.subtract(tr).multiply(0.15)));
+                    check(side.hasCorners() && Math.abs(side.cy(1) - 0.15) < 0.02 && Math.abs(side.cy(2) - 0.85) < 0.02 && side.cy(0) == 0,
+                            "Perspectiva: puxar o canto de cima à direita para baixo deixa a imagem de lado (" + side + ")");
+                    app.setClipTransform(c1, side);
+                    check(app.mediaView.getEffect() instanceof javafx.scene.effect.PerspectiveTransform, "a prévia mostra a perspectiva");
+                    check(ProjectFile.toJson(app.project).contains("\"corners\""), "o JSON guarda os cantos (v" + Project.FORMAT_VERSION + ")");
+                    app.positionPanel.cornerSize.fire();
                 after(300, () -> {
                     shot("prova-posicao.png");
                     after(400, () -> {
@@ -615,12 +626,70 @@ final class AutoTest {
                         press(KeyCode.Z, "ctrl");
                         press(KeyCode.Z, "ctrl");
                         press(KeyCode.Z, "ctrl");
-                        check(ProjectFile.toJson(app.project).equals(start), "3 × Ctrl+Z voltam a imagem ao normal");
-                        after(300, this::phaseSpeed);
+                        press(KeyCode.Z, "ctrl");
+                        check(ProjectFile.toJson(app.project).equals(start), "4 × Ctrl+Z voltam a imagem ao normal");
+                        check(app.mediaView.getEffect() == null, "sem distorção, a prévia fica sem efeito");
+                        after(300, this::phaseFullPreview);
                     });
+                });
                 });
             });
         });
+    }
+
+    // ---------------- Prévia do vídeo inteiro
+
+    private void phaseFullPreview() {
+        line("");
+        line("PRÉVIA DO VÍDEO INTEIRO");
+        app.player.pause();
+        app.player.seek(0);
+        FullPreviewWindow.open(app, 0);
+        FullPreviewWindow w = app.fullPreview;
+        check(w != null && w.stage.isShowing(), "o botão Prévia abre a janela do player");
+        if (w == null) { after(300, this::phaseSpeed); return; }
+        check(!w.chunksForTest().isEmpty(), "o vídeo foi dividido em " + w.chunksForTest().size() + " pedaço(s)");
+        long t0 = System.nanoTime();
+        waitPlaying(w, t0);
+    }
+
+    private void waitPlaying(FullPreviewWindow w, long t0) {
+        double s = (System.nanoTime() - t0) / 1e9;
+        if (!w.playingForTest() && s < 60) { after(250, () -> waitPlaying(w, t0)); return; }
+        check(w.playingForTest(), String.format(java.util.Locale.ROOT, "a prévia começa a tocar sozinha quando o 1º pedaço fica pronto (%.1f s)", s));
+        StringBuilder trace = new StringBuilder();
+        for (int k = 1; k <= 5; k++) after(k * 250L, () -> trace.append(w.positionForTest()).append(" "));
+        after(1500, () -> {
+            long p = w.positionForTest();
+            line("   posições a cada 0,25 s: " + trace);
+            check(p > 900 && p < 2500, "o tempo anda tocando, sem pular (" + p + " ms depois de 1,5 s)");
+            w.seekForTest(5000);
+            after(1000, () -> {
+                check(w.positionForTest() >= 5000 && w.positionForTest() < 7000, "pular para 0:05 continua dali (" + w.positionForTest() + " ms)");
+                shotOf(w.stage, "prova-previa-inteira.png");
+                w.seekForTest(w.chunksForTest().get(w.chunksForTest().size() - 1).endMs() - 300);
+                after(1500, () -> {
+                    check(!w.playingForTest() && w.positionForTest() >= w.chunksForTest().get(w.chunksForTest().size() - 1).endMs() - 100, "no fim do vídeo para sozinho (" + w.positionForTest() + " ms)");
+                    w.toggleForTest();
+                    long r0 = System.nanoTime();
+                waitReplay(w, r0, () -> {
+                    double rs = (System.nanoTime() - r0) / 1e9;
+                    check(w.playingForTest() && w.positionForTest() > 300, String.format(java.util.Locale.ROOT, "tocar de novo no fim volta do começo (tocando em %.1f s, em %d ms do vídeo)", rs, w.positionForTest()));
+                    w.stage.close();
+                    line("   o vigia reabriu o player " + w.fixesForTest + " vez(es)");
+                    check(app.fullPreview == null, "fechar a janela para tudo");
+                    after(300, this::phaseSpeed);
+                });
+                });
+            });
+        });
+    }
+
+    /** Espera a prévia voltar a tocar (até 10 s) e chama done. */
+    private void waitReplay(FullPreviewWindow w, long r0, Runnable done) {
+        boolean ok = w.playingForTest() && w.positionForTest() > 300;
+        if (!ok && System.nanoTime() - r0 < 10_000_000_000L) { after(200, () -> waitReplay(w, r0, done)); return; }
+        done.run();
     }
 
     // ---------------- Velocidade do trecho (v6)

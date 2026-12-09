@@ -112,6 +112,33 @@ final class SettingsPanel {
         root.getChildren().add(group(t("Ao importar"),
                 row(t("Vídeo com vários áudios"), audios), row(t("Arquivo de outra pasta"), importing), importHint, app.audioFollowsBox()));
 
+        // ---- pasta dos vídeos exportados (vazia = exportado/ dentro de cada projeto)
+        Label exportPath = new Label();
+        exportPath.setId("config-pasta-exportados");
+        exportPath.setWrapText(true);
+        Runnable showExport = () -> {
+            java.nio.file.Path f = com.emgn.newzeditor.io.Exporter.exportFolderPref();
+            exportPath.setText(f == null ? t("Padrão: a pasta exportado dentro de cada projeto") : f.toString());
+        };
+        showExport.run();
+        Button pick = new Button(t("Escolher pasta…"));
+        pick.setOnAction(e -> {
+            javafx.stage.DirectoryChooser dc = new javafx.stage.DirectoryChooser();
+            dc.setTitle(t("Pasta dos vídeos exportados"));
+            java.nio.file.Path cur = com.emgn.newzeditor.io.Exporter.exportFolderPref();
+            if (cur != null && java.nio.file.Files.isDirectory(cur)) dc.setInitialDirectory(cur.toFile());
+            java.io.File f = dc.showDialog(app.stage);
+            if (f == null) return;
+            EditorApp.PREFS.put(com.emgn.newzeditor.io.Exporter.PREF_FOLDER, f.getAbsolutePath());
+            showExport.run();
+        });
+        Button byProject = new Button(t("Padrão"));
+        byProject.setOnAction(e -> { EditorApp.PREFS.remove(com.emgn.newzeditor.io.Exporter.PREF_FOLDER); showExport.run(); });
+        Label exportHint = new Label(t("Os arquivos de trabalho ficam no mesmo disco do vídeo e são apagados no fim, mesmo se der erro ou for cancelado."));
+        exportHint.setWrapText(true);
+        exportHint.getStyleClass().add("dica");
+        root.getChildren().add(group(t("Pasta dos vídeos exportados"), exportPath, new HBox(6, pick, byProject), exportHint));
+
         // ---- ver o Claude editando ao vivo
         javafx.scene.control.CheckBox live = new javafx.scene.control.CheckBox(t("Ver o Claude editando ao vivo"));
         live.setSelected(EditorApp.PREFS.getBoolean("aoVivo", true));

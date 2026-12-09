@@ -1,4 +1,4 @@
-# Formato de projeto NewzEditor, versão 8
+, `corners` (v9: os 4 cantos, perspectiva)# Formato de projeto NewzEditor, versão 9
 
 Um projeto é **um arquivo `.newz.json`** dentro de uma pasta, com as mídias ao lado (normalmente em `midia/`).
 
@@ -9,7 +9,7 @@ meu-video/
     └── clipe.mp4
 ```
 
-Esquema: `formato/newzeditor-projeto.v8.schema.json`. A v8 é a v7 com a **posição e o tamanho** da imagem (`transform`: mover, redimensionar, girar e espelhar; veja [Posição e tamanho](#posição-e-tamanho-v8)). A v7 trouxe o **fade** do trecho (`fadeInMs`, `fadeOutMs`: som e imagem, em vídeo, imagem, som e texto; veja [Fade](#fade-v7)). A v6 trouxe a **velocidade do trecho** (`speed`; veja [Velocidade](#velocidade-v6)). A v5 trouxe os **marcadores** (pedidos deixados na timeline para a IA; veja [Marcadores](#marcadores-v5)). A v4 trouxe as **faixas livres** (qualquer item em qualquer faixa extra) e **Ajustar cores** nos trechos (veja [Faixas livres e cores](#faixas-livres-e-cores-v4)). As versões 1 a 7 (`newzeditor-projeto.v1.schema.json` … `v7`) continuam abrindo; ao salvar, o editor grava na v8 e guarda o original como `.v7.bak` (ou `.v1.bak` … `.v6.bak`).
+Esquema: `formato/newzeditor-projeto.v9.schema.json`. A v9 é a v8 com a **perspectiva e os 4 cantos** da imagem (`transform.corners`: "deixar de lado" e distorcer livre; veja [Perspectiva e 4 cantos](#perspectiva-e-4-cantos-v9)). A v8 trouxe a **posição e o tamanho** da imagem (`transform`: mover, redimensionar, girar e espelhar; veja [Posição e tamanho](#posição-e-tamanho-v8)). A v7 trouxe o **fade** do trecho (`fadeInMs`, `fadeOutMs`: som e imagem, em vídeo, imagem, som e texto; veja [Fade](#fade-v7)). A v6 trouxe a **velocidade do trecho** (`speed`; veja [Velocidade](#velocidade-v6)). A v5 trouxe os **marcadores** (pedidos deixados na timeline para a IA; veja [Marcadores](#marcadores-v5)). A v4 trouxe as **faixas livres** (qualquer item em qualquer faixa extra) e **Ajustar cores** nos trechos (veja [Faixas livres e cores](#faixas-livres-e-cores-v4)). As versões 1 a 8 (`newzeditor-projeto.v1.schema.json` … `v8`) continuam abrindo; ao salvar, o editor grava na v9 e guarda o original como `.v8.bak` (ou `.v1.bak` … `.v7.bak`).
 
 ## Regras principais
 
@@ -49,6 +49,20 @@ Trecho de vídeo ou imagem (principal ou por cima) pode mudar de lugar, de taman
 - Campos que faltam valem o normal (`x` e `y` 0,5, `scale` 1, sem giro, sem espelho). Sem `transform` = normal.
 - Na faixa principal, o que sobra em volta fica **preto**; por cima, aparece o que está embaixo. Primeiro a escala e o espelho, depois o giro em volta do meio (igual na prévia e no MP4).
 - Só vídeo e imagem (som com `transform` é erro). Texto usa os próprios `text.x`, `text.y` e `text.sizePct`.
+
+## Perspectiva e 4 cantos (v9)
+
+Dentro do `transform`, `"corners"` diz onde fica cada canto da imagem, em **fração do tamanho dela** (antes do giro e do espelho), na ordem: em cima à esquerda, em cima à direita, embaixo à direita, embaixo à esquerda.
+
+```json
+"transform": { "scale": 0.8, "corners": [[0, 0], [1, 0.15], [1, 0.85], [0, 1]] }
+```
+
+- Sem distorção = `[[0,0],[1,0],[1,1],[0,1]]` (o editor não grava). Cada número de −1 a 2.
+- **De lado** (a direita mais longe): diminua a altura de um lado, como no exemplo. A esquerda mais longe: `[[0,0.15],[1,0],[1,1],[0,0.85]]`. **Deitada para trás** (o topo mais longe): `[[0.15,0],[0.85,0],[1,1],[0,1]]`.
+- **Livre**: cada canto em qualquer lugar (ex.: encaixar numa tela ou placa do vídeo), sem os cantos se cruzarem e sem perspectiva forte demais (o validador avisa).
+- A distorção vem depois do tamanho e antes do espelho e do giro; o meio da imagem continua sendo o ponto `x`, `y`. O que fica fora da imagem é transparente (na principal, preto). Prévia e MP4 fazem a mesma conta.
+- No editor: painel **Posição**, "Cantos da imagem na prévia": Tamanho, **Perspectiva** ou **Livre** (ou segure Ctrl ao puxar um canto); "Tirar distorção" volta ao normal.
 - No editor: painel **Posição** ou as alças na prévia (arrastar move, cantos mudam o tamanho, a bolinha de cima gira).
 
 ## Fade (v7)
@@ -123,7 +137,7 @@ Marcadores são **pedidos que o usuário deixa em pontos do vídeo** para a IA f
 
 ## Modelos (blocos prontos)
 
-Um modelo fica em `modelos/<nome>/modelo.newz.json`, na pasta do editor (vale para todos os projetos), com as cópias das mídias em `modelos/<nome>/midia/`. O arquivo é um **projeto comum (v8)** com a faixa principal vazia (`"clips": []`) e `title` com o nome do modelo. Os itens ficam nas faixas extras, com `timelineStartMs` contado do **começo do modelo** (o 1º item começa em 0); com 2 ou mais itens, todos ficam num bloco (`groups` com um item, `label` = nome do modelo).
+Um modelo fica em `modelos/<nome>/modelo.newz.json`, na pasta do editor (vale para todos os projetos), com as cópias das mídias em `modelos/<nome>/midia/`. O arquivo é um **projeto comum (v9)** com a faixa principal vazia (`"clips": []`) e `title` com o nome do modelo. Os itens ficam nas faixas extras, com `timelineStartMs` contado do **começo do modelo** (o 1º item começa em 0); com 2 ou mais itens, todos ficam num bloco (`groups` com um item, `label` = nome do modelo).
 
 Para pôr um modelo num projeto a partir do instante `T` (ms):
 
@@ -195,7 +209,7 @@ O trecho de 4000 a 7000 do arquivo foi removido. Uma legenda com `clipId: "c2"` 
 
 ## O que o editor confere ao abrir e ao salvar
 
-- Estrutura igual ao esquema v8 (ou v1 a v7, para arquivos antigos). Ao abrir um arquivo v1 a v3, as faixas de áudio vão para antes da principal e as de vídeo e texto para depois, todas viram `"any"` e os nomes automáticos ("Música", "Texto"…) saem.
+- Estrutura igual ao esquema v9 (ou v1 a v8, para arquivos antigos). Ao abrir um arquivo v1 a v3, as faixas de áudio vão para antes da principal e as de vídeo e texto para depois, todas viram `"any"` e os nomes automáticos ("Música", "Texto"…) saem.
 - Texto: conteúdo, tamanho, posição, cores e tipos de animação válidos; `groupId` que existe em `groups` (bloco vazio gera aviso).
 - IDs repetidos; `mediaId` e `clipId` que não existem.
 - Uma, e só uma, faixa principal de vídeo.
@@ -205,6 +219,7 @@ O trecho de 4000 a 7000 do arquivo foi removido. Uma legenda com `clipId: "c2"` 
 - Volume de 0 a 2; `output` com tamanho par e fps de 1 a 120.
 - Velocidade de 0.25 a 4, e só em vídeo ou som (imagem com `speed` é erro).
 - Fade não negativo e, somado, no máximo a duração do trecho.
+- Posição: tamanho de 0,05 a 10, `x`/`y` de −0,5 a 1,5, giro de −360 a 360, só em vídeo e imagem; cantos de −1 a 2, sem se cruzar e sem perspectiva forte demais.
 - Cores dentro dos limites; texto ou som na faixa principal é erro.
 - Caminho com `\` (erro) ou absoluto (aviso).
 - Marcadores: pedido não vazio, `atMs` não negativo, `durationMs` maior que 0, IDs sem repetir; marcador depois do fim do vídeo gera aviso.

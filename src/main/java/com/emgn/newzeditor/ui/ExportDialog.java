@@ -52,6 +52,7 @@ final class ExportDialog {
     static final String PREF_QUALITY = "exportQualidade";
     /** Codificar na placa de vídeo NVIDIA quando existir (padrão: sim). */
     static final String PREF_GPU = "exportPlaca";
+    static final String PREF_LEVEL = "exportNivelar";
 
     /** Escolhe a qualidade, pergunta onde salvar e exporta o que está na prévia agora (mesmo sem salvar o projeto). */
     static void chooseAndExport(EditorApp app) {
@@ -85,6 +86,13 @@ final class ExportDialog {
         Label gpuHint = new Label(t("Bem mais rápido. Sem placa NVIDIA, exporta do jeito normal."));
         gpuHint.getStyleClass().add("dica");
         gpuHint.setPadding(new Insets(0, 0, 0, 26));
+        javafx.scene.control.CheckBox levelBox = new javafx.scene.control.CheckBox(t("Nivelar o som"));
+        levelBox.setId("exportar-nivelar");
+        levelBox.setSelected(EditorApp.PREFS.getBoolean(PREF_LEVEL, true));
+        Label levelHint = new Label(t("Deixa o volume no padrão do YouTube (-16 LUFS) sem estourar nos picos."));
+        levelHint.getStyleClass().add("dica");
+        levelHint.setWrapText(true);
+        levelHint.setPadding(new Insets(0, 0, 0, 26));
         Button go = new Button(t("Exportar"), Icons.icon(Icons.EXPORT));
         go.getStyleClass().add("primario");
         go.setDefaultButton(true);
@@ -96,13 +104,14 @@ final class ExportDialog {
             Quality chosen = (Quality) group.getSelectedToggle().getUserData();
             EditorApp.PREFS.put(PREF_QUALITY, chosen.key());
             EditorApp.PREFS.putBoolean(PREF_GPU, gpuBox.isSelected());
+            EditorApp.PREFS.putBoolean(PREF_LEVEL, levelBox.isSelected());
             st.close();
             askFileAndExport(app, chosen);
         });
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
         HBox buttons = new HBox(8, spacer, cancel, go);
-        VBox root = new VBox(12, title, q, options, new VBox(1, gpuBox, gpuHint), buttons);
+        VBox root = new VBox(12, title, q, options, new VBox(1, gpuBox, gpuHint), new VBox(1, levelBox, levelHint), buttons);
         root.setPadding(new Insets(18));
         root.setPrefWidth(380);
         Scene scene = new Scene(root);
@@ -117,13 +126,14 @@ final class ExportDialog {
     /** Pergunta onde salvar (.mp4, ou .m4a para só áudio) e exporta. */
     static void askFileAndExport(EditorApp app, Quality quality) {
         String ext = quality.audioOnly() ? ".m4a" : ".mp4";
-        Path suggested = Exporter.suggestedOutput(app.file);
+        Path suggested = Exporter.suggestedOutput(app.file, Exporter.exportFolderPref());
         String name = suggested.getFileName().toString().replaceFirst("\\.mp4$", "") + ext;
         FileChooser fc = new FileChooser();
         fc.setTitle(quality.audioOnly() ? t("Exportar áudio") : t("Exportar MP4"));
         fc.getExtensionFilters().add(quality.audioOnly()
                 ? new FileChooser.ExtensionFilter(t("Áudio M4A"), "*.m4a")
                 : new FileChooser.ExtensionFilter(t("Vídeo MP4"), "*.mp4"));
+        try { Files.createDirectories(suggested.getParent()); } catch (java.io.IOException | RuntimeException ignored) { } // ex.: disco Z: desligado
         Path initialDir = Files.isDirectory(suggested.getParent()) ? suggested.getParent() : app.file.getParent();
         fc.setInitialDirectory(initialDir.toFile());
         fc.setInitialFileName(name);
@@ -131,7 +141,17 @@ final class ExportDialog {
         if (f == null) return;
         Path out = f.toPath();
         if (!out.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(ext)) out = out.resolveSibling(out.getFileName() + ext);
-        export(app, out, null, settingsFor(quality));
+        Exporter.Settings settings = settingsFor(quality);
+        String low = Exporter.lowSpaceWarning(out, Exporter.estimatedBytes(app.project, settings));
+        if (low != null) {
+            javafx.scene.control.Alert a = new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.CONFIRMATION, low + "\n\n" + t("Exportar mesmo assim?"),
+                    javafx.scene.control.ButtonType.YES, javafx.scene.control.ButtonType.NO);
+            a.initOwner(app.stage);
+            a.setTitle(t("Pouco espaço no disco"));
+            a.setHeaderText(null);
+            if (a.showAndWait().orElse(javafx.scene.control.ButtonType.NO) != javafx.scene.control.ButtonType.YES) return;
+        }
+        export(app, out, null, settings);
     }
 
     static Exporter.Settings settingsFor(Quality q) {
@@ -147,7 +167,8 @@ final class ExportDialog {
 
     static void export(EditorApp app, Path out, Consumer<String> onFinished, Exporter.Settings settings) {
         Project snapshot = ProjectFile.copy(app.project);
-        Exporter exporter = new Exporter(snapshot, app.file.getParent(), settings).withTextFrames(new TextFramesFx());
+        Exporter exporter = new Exporter(snapshot, app.file.getParent(), settings).withTextFrames(new TextFramesFx())
+                .withLevelSound(EditorApp.PREFS.getBoolean(PREF_LEVEL, true));
         long totalMs = new Timeline(snapshot).mainTotalMs();
 
         Stage st = new Stage();

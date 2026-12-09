@@ -12,7 +12,7 @@ import java.util.List;
  */
 public final class Project {
     public static final String FORMAT = "newzeditor-project";
-    public static final int FORMAT_VERSION = 8;
+    public static final int FORMAT_VERSION = 9;
     public static final String TIME_UNIT = "ms";
 
     public String title;
@@ -300,9 +300,93 @@ public final class Project {
         public static final double MIN_SCALE = 0.05, MAX_SCALE = 10, MIN_POS = -0.5, MAX_POS = 1.5;
         public double x = 0.5, y = 0.5, scale = 1, rotation = 0;
         public boolean flipH, flipV;
+        /**
+         * Cantos (v9, opcional): onde fica cada canto da imagem, em fração do tamanho dela (antes do giro e do espelho),
+         * na ordem em cima à esquerda, em cima à direita, embaixo à direita, embaixo à esquerda: {x0, y0, x1, y1, x2, y2, x3, y3}.
+         * Sem distorção = {0, 0, 1, 0, 1, 1, 0, 1}. Serve para a perspectiva ("deixar de lado") e para distorcer livre.
+         */
+        public double[] corners;
+        public static final double[] SQUARE = {0, 0, 1, 0, 1, 1, 0, 1};
+        public static final double MIN_CORNER = -1, MAX_CORNER = 2;
+
+        /** Tem cantos fora do lugar? */
+        public boolean hasCorners() {
+            if (corners == null || corners.length != 8) return false;
+            for (int i = 0; i < 8; i++) if (Math.abs(corners[i] - SQUARE[i]) > 1e-6) return true;
+            return false;
+        }
+
+        /** Canto i (0 a 3) em fração da imagem. */
+        public double cx(int i) { return corners == null || corners.length != 8 ? SQUARE[2 * i] : corners[2 * i]; }
+        public double cy(int i) { return corners == null || corners.length != 8 ? SQUARE[2 * i + 1] : corners[2 * i + 1]; }
+
+        /**
+         * A conta da distorção (homografia): leva o quadrado da imagem (0,0) (1,0) (1,1) (0,1) para os 4 cantos.
+         * Devolve {a, b, c, d, e, f, g, h}: x = (a·u + b·v + c) / (g·u + h·v + 1), y = (d·u + e·v + f) / (g·u + h·v + 1).
+         */
+        public static double[] homography(double[] q) {
+            double x0 = q[0], y0 = q[1], x1 = q[2], y1 = q[3], x2 = q[4], y2 = q[5], x3 = q[6], y3 = q[7];
+            double dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
+            if (Math.abs(dx3) < 1e-12 && Math.abs(dy3) < 1e-12)
+                return new double[]{x1 - x0, x2 - x1, x0, y1 - y0, y2 - y1, y0, 0, 0};
+            double del = dx1 * dy2 - dx2 * dy1;
+            double g = (dx3 * dy2 - dx2 * dy3) / del, h = (dx1 * dy3 - dx3 * dy1) / del;
+            return new double[]{x1 - x0 + g * x1, x3 - x0 + h * x3, x0, y1 - y0 + g * y1, y3 - y0 + h * y3, y0, g, h};
+        }
+
+        /** Leva o ponto (u, v) da imagem (em fração) para onde ele fica com a distorção; null se cai no "horizonte". */
+        public static double[] map(double[] hm, double u, double v) {
+            double w = hm[6] * u + hm[7] * v + 1;
+            if (w < 1e-3) return null;
+            return new double[]{(hm[0] * u + hm[1] * v + hm[2]) / w, (hm[3] * u + hm[4] * v + hm[5]) / w};
+        }
+
+        /**
+         * Meia largura e meia altura (em fração da imagem) de uma caixa em volta do meio da imagem que cabe a
+         * imagem e os cantos distorcidos: o MP4 aumenta a imagem com borda transparente até ela antes de distorcer,
+         * e o meio continua no meio (o giro e o espelho são em volta dele, como na prévia).
+         */
+        public static double[] halfBox(double[] c) {
+            double hx = 0.5, hy = 0.5;
+            for (int i = 0; i < 4; i++) {
+                hx = Math.max(hx, Math.abs(c[2 * i] - 0.5));
+                hy = Math.max(hy, Math.abs(c[2 * i + 1] - 0.5));
+            }
+            return new double[]{hx, hy};
+        }
+
+        /**
+         * Os cantos dão uma distorção que o MP4 consegue fazer igual à prévia: sem se cruzar (convexo) e sem a caixa
+         * transparente em volta chegar no "horizonte" da perspectiva (perspectiva forte demais).
+         */
+        public static boolean cornersOk(double[] c) {
+            if (c == null) return true;
+            if (!convex(c)) return false;
+            double[] hm = homography(c), hb = halfBox(c);
+            for (int sx = -1; sx <= 1; sx += 2)
+                for (int sy = -1; sy <= 1; sy += 2)
+                    if (map(hm, 0.5 + sx * hb[0], 0.5 + sy * hb[1]) == null) return false;
+            return true;
+        }
+
+        /** Os 4 cantos formam um quadrilátero sem se cruzar e sem dobrar para dentro (convexo)? */
+        public static boolean convex(double[] c) {
+            if (c == null) return true;
+            if (c.length != 8) return false;
+            int sign = 0;
+            for (int i = 0; i < 4; i++) {
+                double ax = c[2 * ((i + 1) % 4)] - c[2 * i], ay = c[2 * ((i + 1) % 4) + 1] - c[2 * i + 1];
+                double bx = c[2 * ((i + 2) % 4)] - c[2 * ((i + 1) % 4)], by = c[2 * ((i + 2) % 4) + 1] - c[2 * ((i + 1) % 4) + 1];
+                double z = ax * by - ay * bx;
+                if (Math.abs(z) < 1e-9) return false;
+                int s = z > 0 ? 1 : -1;
+                if (sign == 0) sign = s; else if (s != sign) return false;
+            }
+            return true;
+        }
 
         public boolean isIdentity() {
-            return Math.abs(x - 0.5) < 1e-6 && Math.abs(y - 0.5) < 1e-6 && Math.abs(scale - 1) < 1e-6 && Math.abs(norm(rotation)) < 1e-6 && !flipH && !flipV;
+            return Math.abs(x - 0.5) < 1e-6 && Math.abs(y - 0.5) < 1e-6 && Math.abs(scale - 1) < 1e-6 && Math.abs(norm(rotation)) < 1e-6 && !flipH && !flipV && !hasCorners();
         }
 
         /** Giro entre -180 e 180. */
@@ -316,17 +400,19 @@ public final class Project {
         public Transform copy() {
             Transform t = new Transform();
             t.x = x; t.y = y; t.scale = scale; t.rotation = rotation; t.flipH = flipH; t.flipV = flipV;
+            t.corners = hasCorners() ? corners.clone() : null;
             return t;
         }
 
         @Override public boolean equals(Object o) {
-            return o instanceof Transform t && t.x == x && t.y == y && t.scale == scale && t.rotation == rotation && t.flipH == flipH && t.flipV == flipV;
+            return o instanceof Transform t && t.x == x && t.y == y && t.scale == scale && t.rotation == rotation && t.flipH == flipH && t.flipV == flipV
+                    && java.util.Arrays.equals(hasCorners() ? corners : null, t.hasCorners() ? t.corners : null);
         }
 
-        @Override public int hashCode() { return java.util.Objects.hash(x, y, scale, rotation, flipH, flipV); }
+        @Override public int hashCode() { return java.util.Objects.hash(x, y, scale, rotation, flipH, flipV, java.util.Arrays.hashCode(hasCorners() ? corners : null)); }
 
         @Override public String toString() {
-            return String.format(java.util.Locale.ROOT, "x %.3f, y %.3f, %.0f%%, %.0f°%s%s", x, y, scale * 100, rotation, flipH ? ", ↔" : "", flipV ? ", ↕" : "");
+            return String.format(java.util.Locale.ROOT, "x %.3f, y %.3f, %.0f%%, %.0f°%s%s%s", x, y, scale * 100, rotation, flipH ? ", ↔" : "", flipV ? ", ↕" : "", hasCorners() ? ", ◇" : "");
         }
     }
 

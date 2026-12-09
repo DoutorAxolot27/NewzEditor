@@ -22,6 +22,8 @@ final class ColorEffect {
 
     private static final String KEY = "newz-cores";
     private static final String FADE = "newz-fade";
+    private static final String CORNERS = "newz-cantos";
+    private static final String LISTEN = "newz-ouvindo";
 
     /** Fade da imagem (0 a 1): multiplica a opacidade, junto com a transparência das cores. */
     static void setFade(Node node, double g) {
@@ -39,8 +41,8 @@ final class ColorEffect {
     static void apply(Node node, Project.ColorAdjust c) {
         Project.ColorAdjust adj = c == null || c.isNeutral() ? null : c.copy();
         Object old = node.getProperties().get(KEY);
-        if (old == null && adj == null) { node.setOpacity(fade(node)); node.setEffect(null); track(node, false); return; }
-        if (old == null) node.layoutBoundsProperty().addListener((o, a, b) -> rebuild(node));
+        if (old == null && adj == null && !node.getProperties().containsKey(CORNERS)) { node.setOpacity(fade(node)); node.setEffect(null); track(node, false); return; }
+        listen(node);
         node.getProperties().put(KEY, adj == null ? Boolean.FALSE : adj);
         rebuild(node);
     }
@@ -61,6 +63,7 @@ final class ColorEffect {
                 Effect e = n.getEffect();
                 if (e instanceof Blend b) b.setOpacity(flip ? 1 : 0.99999);
                 else if (e instanceof javafx.scene.effect.ColorAdjust ca) ca.setHue(flip ? 0 : 1e-6);
+                else if (e instanceof javafx.scene.effect.PerspectiveTransform pt) pt.setUlx(pt.getUlx() + (flip ? 1e-4 : -1e-4));
                 pokes++;
             }
         }
@@ -79,8 +82,36 @@ final class ColorEffect {
         Object v = node.getProperties().get(KEY);
         Project.ColorAdjust c = v instanceof Project.ColorAdjust a ? a : null;
         node.setOpacity((c == null ? 1 : ColorMath.opacity(c)) * fade(node));
-        node.setEffect(c == null ? null : effect(c, node.getLayoutBounds()));
+        Effect e = c == null ? null : effect(c, node.getLayoutBounds());
+        if (node.getProperties().get(CORNERS) instanceof double[] q) e = perspective(e, q, node.getLayoutBounds());
+        node.setEffect(e);
         track(node, node.getEffect() != null);
+    }
+
+    private static void listen(Node node) {
+        if (node.getProperties().put(LISTEN, Boolean.TRUE) == null) node.layoutBoundsProperty().addListener((o, a, b) -> rebuild(node));
+    }
+
+    /**
+     * Perspectiva / 4 cantos (v9; null tira): cada canto da imagem vai para o ponto pedido (em fração dela). Fica no
+     * mesmo efeito das cores (as cores primeiro, depois a distorção), antes do tamanho, do giro e do espelho do nó.
+     */
+    static void setCorners(Node node, double[] corners) {
+        Object old = node.getProperties().get(CORNERS);
+        if (corners == null && old == null) return;
+        if (corners != null && old instanceof double[] o && java.util.Arrays.equals(o, corners)) return;
+        if (corners == null) node.getProperties().remove(CORNERS); else node.getProperties().put(CORNERS, corners.clone());
+        listen(node);
+        rebuild(node);
+    }
+
+    static Effect perspective(Effect input, double[] q, Bounds b) {
+        if (b.getWidth() <= 0 || b.getHeight() <= 0) return input;
+        double x = b.getMinX(), y = b.getMinY(), w = b.getWidth(), h = b.getHeight();
+        javafx.scene.effect.PerspectiveTransform p = new javafx.scene.effect.PerspectiveTransform(
+                x + q[0] * w, y + q[1] * h, x + q[2] * w, y + q[3] * h, x + q[4] * w, y + q[5] * h, x + q[6] * w, y + q[7] * h);
+        p.setInput(input);
+        return p;
     }
 
     /** O efeito para um retângulo do tamanho do vídeo (as cores de apoio cobrem só ele). */

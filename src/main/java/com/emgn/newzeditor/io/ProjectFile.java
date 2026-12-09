@@ -51,6 +51,9 @@ public final class ProjectFile {
     private static final Set<String> CLIP_KEYS_V8 = Set.of("id", "mediaId", "sourceInMs", "sourceOutMs", "timelineStartMs", "volume", "label", "groupId", "color", "speed",
             "fadeInMs", "fadeOutMs", "transform");
     private static final Set<String> TRANSFORM_KEYS = Set.of("x", "y", "scale", "rotation", "flipH", "flipV");
+    private static final Set<String> TRANSFORM_KEYS_V9 = Set.of("x", "y", "scale", "rotation", "flipH", "flipV", "corners");
+    /** v9: mesmas chaves do trecho, mas o transform aceita "corners" (comparado pela identidade do conjunto). */
+    private static final Set<String> CLIP_KEYS_V9 = new java.util.HashSet<>(CLIP_KEYS_V8);
     private static final Set<String> COLOR_KEYS = Set.of("exposure", "contrast", "saturation", "temperature", "transparency");
     /** Nomes que o editor punha sozinho nas faixas (até a v3); na v4 as faixas não têm tipo nem nome automático. */
     private static final Set<String> AUTO_TRACK_LABELS = Set.of("Vídeo por cima", "Texto", "Áudio", "Música",
@@ -116,6 +119,7 @@ public final class ProjectFile {
         boolean v6 = version != null && version >= 6;
         boolean v7 = version != null && version >= 7;
         boolean v8 = version != null && version >= 8;
+        boolean v9 = version != null && version >= 9;
         f.unknown(root, v1 ? ROOT_KEYS_V1 : v5 ? ROOT_KEYS_V5 : v3 ? ROOT_KEYS_V3 : ROOT_KEYS_V2, "raiz");
         if (unit != null && !Project.TIME_UNIT.equals(unit))
             problems.add(Problem.error(Kind.STRUCTURE, "raiz", "timeUnit deve ser \"ms\" (milissegundos inteiros)"));
@@ -199,7 +203,7 @@ public final class ProjectFile {
                 t.hidden = Boolean.TRUE.equals(f.bool(o, "hidden", w));
                 t.locked = Boolean.TRUE.equals(f.bool(o, "locked", w));
                 t.volume = f.number(o, "volume", w, false);
-                if (v4) readClips(f, f.array(o, "clips", w), w + ".clips", v8 ? CLIP_KEYS_V8 : v7 ? CLIP_KEYS_V7 : v6 ? CLIP_KEYS_V6 : CLIP_KEYS_V4, t.clips, main ? ClipMode.MEDIA : ClipMode.MIXED);
+                if (v4) readClips(f, f.array(o, "clips", w), w + ".clips", v9 ? CLIP_KEYS_V9 : v8 ? CLIP_KEYS_V8 : v7 ? CLIP_KEYS_V7 : v6 ? CLIP_KEYS_V6 : CLIP_KEYS_V4, t.clips, main ? ClipMode.MEDIA : ClipMode.MIXED);
                 else {
                     boolean textTrack = t.kind == Project.TrackKind.TEXT;
                     readClips(f, f.array(o, "clips", w), w + ".clips", textTrack ? TEXT_CLIP_KEYS : v3 ? CLIP_KEYS_V3 : CLIP_KEYS_V2, t.clips,
@@ -335,7 +339,7 @@ public final class ProjectFile {
                 c.volume = f.number(o, "volume", w, false);
             }
             if (keys.contains("color")) c.color = readColor(f, o, w);
-            if (keys.contains("transform")) c.transform = readTransform(f, o, w);
+            if (keys.contains("transform")) c.transform = readTransform(f, o, w, keys == CLIP_KEYS_V9);
             if (keys.contains("speed")) c.speed = f.number(o, "speed", w, false);
             if (keys.contains("fadeInMs")) { c.fadeInMs = f.integer(o, "fadeInMs", w, false); c.fadeOutMs = f.integer(o, "fadeOutMs", w, false); }
             c.label = f.str(o, "label", w, false);
@@ -365,13 +369,13 @@ public final class ProjectFile {
     }
 
     /** Posição e tamanho (v8); campos que faltam valem o padrão (meio, inteira, sem giro). */
-    private static Project.Transform readTransform(Fields f, JsonObject clip, String w) {
+    private static Project.Transform readTransform(Fields f, JsonObject clip, String w, boolean v9) {
         JsonElement e = clip.get("transform");
         if (e == null || e.isJsonNull()) return null;
         String tw = w + ".transform";
         JsonObject o = f.object(e, tw);
         if (o == null) return null;
-        f.unknown(o, TRANSFORM_KEYS, tw);
+        f.unknown(o, v9 ? TRANSFORM_KEYS_V9 : TRANSFORM_KEYS, tw);
         Project.Transform t = new Project.Transform();
         Double v;
         if ((v = f.number(o, "x", tw, false)) != null) t.x = v;
@@ -381,7 +385,26 @@ public final class ProjectFile {
         Boolean b;
         if ((b = f.bool(o, "flipH", tw)) != null) t.flipH = b;
         if ((b = f.bool(o, "flipV", tw)) != null) t.flipV = b;
+        if (v9 && o.has("corners")) t.corners = readCorners(f, o.get("corners"), tw + ".corners");
         return t;
+    }
+
+    /** [[x, y], [x, y], [x, y], [x, y]]: os 4 cantos (v9). */
+    private static double[] readCorners(Fields f, JsonElement e, String w) {
+        if (e == null || e.isJsonNull()) return null;
+        String err = "precisa ser uma lista de 4 cantos [x, y] (em cima à esquerda, em cima à direita, embaixo à direita, embaixo à esquerda)";
+        if (!e.isJsonArray() || e.getAsJsonArray().size() != 4) { f.error(w, err); return null; }
+        double[] c = new double[8];
+        for (int i = 0; i < 4; i++) {
+            JsonElement p = e.getAsJsonArray().get(i);
+            if (!p.isJsonArray() || p.getAsJsonArray().size() != 2) { f.error(w, err); return null; }
+            for (int k = 0; k < 2; k++) {
+                JsonElement n = p.getAsJsonArray().get(k);
+                if (!n.isJsonPrimitive() || !n.getAsJsonPrimitive().isNumber()) { f.error(w, err); return null; }
+                c[2 * i + k] = n.getAsDouble();
+            }
+        }
+        return c;
     }
 
     private static JsonObject writeTransform(Project.Transform t) {
@@ -392,6 +415,16 @@ public final class ProjectFile {
         if (Math.abs(t.rotation) > 1e-9) o.addProperty("rotation", round(t.rotation, 2));
         if (t.flipH) o.addProperty("flipH", true);
         if (t.flipV) o.addProperty("flipV", true);
+        if (t.hasCorners()) {
+            JsonArray a = new JsonArray();
+            for (int i = 0; i < 4; i++) {
+                JsonArray p = new JsonArray();
+                p.add(round(t.cx(i), 4));
+                p.add(round(t.cy(i), 4));
+                a.add(p);
+            }
+            o.add("corners", a);
+        }
         return o;
     }
 
@@ -643,6 +676,8 @@ public final class ProjectFile {
     // ---------- leitura de campos com mensagens claras ----------
 
     private record Fields(List<Problem> problems) {
+
+        void error(String where, String msg) { problems.add(Problem.error(Kind.STRUCTURE, where, msg)); }
 
         void unknown(JsonObject o, Set<String> allowed, String where) {
             for (String k : o.keySet())

@@ -72,6 +72,13 @@ public final class Exporter {
 
     /** Argumentos do codificador de vídeo: placa de vídeo (NVENC) ou x264. */
     static List<String> videoCodec(Settings s, boolean useGpu) {
+        List<String> a = new ArrayList<>(videoCodecBase(s, useGpu));
+        // rápido (teste e Prévia): um quadro-chave por segundo, para o player pular para qualquer ponto na hora
+        if ("ultrafast".equals(s.preset()) && !s.intermediate()) a.addAll(List.of("-g", "30"));
+        return a;
+    }
+
+    private static List<String> videoCodecBase(Settings s, boolean useGpu) {
         if (useGpu) {
             return s.intermediate()
                     // bloco de trabalho: quase sem perda e o mais rápido possível (ainda vai ser recodificado)
@@ -99,6 +106,14 @@ public final class Exporter {
         Path render(Project.Clip clip, int width, int height, double fps, Path dir) throws IOException;
     }
 
+    /** Nivelar o som no fim (loudnorm de 2 passadas, -16 LUFS, pico -1,5 dBTP). A janela e o terminal ligam; os testes não. */
+    private boolean levelSound;
+
+    public Exporter withLevelSound(boolean on) { this.levelSound = on; return this; }
+
+    /** Alvo do nivelamento (o canal de referência fica perto de -17 LUFS). */
+    public static final double LEVEL_LUFS = -16, LEVEL_TP = -1.5;
+
     private TextFrames textFrames;
 
     /** Quem desenha os textos animados (sem isso, um projeto com texto não exporta). */
@@ -125,9 +140,66 @@ public final class Exporter {
     }
 
     /** Caminho sugerido: pasta do projeto / exportado / nome-do-projeto.mp4 */
-    public static Path suggestedOutput(Path projectFile) {
+    public static Path suggestedOutput(Path projectFile) { return suggestedOutput(projectFile, null); }
+
+    /** Preferência com a pasta dos vídeos exportados (vazia = exportado/ dentro de cada projeto). */
+    public static final String PREF_FOLDER = "pastaExportados";
+
+    /** A pasta escolhida nas Configurações (null = a de cada projeto). Vale para a janela e para o terminal. */
+    public static Path exportFolderPref() {
+        String s = java.util.prefs.Preferences.userRoot().node("com/emgn/newzeditor/ui").get(PREF_FOLDER, "").trim();
+        return s.isEmpty() ? null : Path.of(s);
+    }
+
+    /**
+     * Caminho sugerido. Sem pasta escolhida: pasta do projeto / exportado / nome.mp4. Com pasta (ex.: Z:/Exportados):
+     * pasta / nome-da-pasta-do-projeto.mp4 (os projetos se chamam todos projeto.newz.json e iam ter o mesmo nome).
+     */
+    public static Path suggestedOutput(Path projectFile, Path folder) {
         String name = projectFile.getFileName().toString().replaceAll("(?i)\\.newz\\.json$|\\.json$", "");
-        return projectFile.toAbsolutePath().getParent().resolve("exportado").resolve(name + ".mp4");
+        Path dir = projectFile.toAbsolutePath().getParent();
+        if (folder == null) return dir.resolve("exportado").resolve(name + ".mp4");
+        if (name.equalsIgnoreCase("projeto") && dir.getFileName() != null) name = dir.getFileName().toString();
+        return folder.resolve(name + ".mp4");
+    }
+
+    /**
+     * Tamanho aproximado do MP4 (para conferir o espaço livre antes): uns 0,1 bit por pixel por quadro no vídeo e
+     * 192 kbit/s no som; na exportação em blocos, soma o que os blocos ocupam no meio do caminho.
+     */
+    /**
+     * Aviso de pouco espaço: null se o disco da pasta de saída tem pelo menos 3 vezes o tamanho estimado livre
+     * (o MP4, os arquivos de trabalho e uma folga). A pasta pode ainda não existir: vale o disco dela.
+     */
+    public static String lowSpaceWarning(Path output, long estimated) {
+        Path dir = output.toAbsolutePath().getParent();
+        while (dir != null && !Files.exists(dir)) dir = dir.getParent();
+        if (dir == null) return null;
+        try {
+            long free = Files.getFileStore(dir).getUsableSpace();
+            if (free >= 3 * estimated) return null;
+            return com.emgn.newzeditor.Idioma.t("Pouco espaço em {0}: livres {1}, e o vídeo deve ocupar uns {2} (o ideal é ter o triplo livre).",
+                    dir.getRoot() == null ? dir.toString() : dir.getRoot().toString(), gb(free), gb(estimated));
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    static String gb(long bytes) {
+        return bytes >= 1e9 ? String.format(Locale.ROOT, "%.1f GB", bytes / 1e9) : String.format(Locale.ROOT, "%d MB", Math.max(1, bytes / 1_000_000));
+    }
+
+    public static long estimatedBytes(Project p, Settings s) {
+        int w = p.output != null ? p.output.width : 1920, h = p.output != null ? p.output.height : 1080;
+        double fps = p.output != null && p.output.fps > 0 ? p.output.fps : 30;
+        if (s.fps() > 0) fps = s.fps();
+        int maxH = s.audioOnly() ? 0 : s.maxHeight();
+        if (maxH > 0 && h > maxH) { w = (int) Math.round((double) w * maxH / h); h = maxH; }
+        long ms = new Timeline(p).mainTotalMs();
+        double bytes = ms / 1000.0 * 192_000 / 8;
+        if (!s.audioOnly()) bytes += ms / 1000.0 * w * (double) h * fps * 0.1 / 8;
+        if (!s.audioOnly() && p.clips.size() > CHUNK_THRESHOLD) bytes += chunkSpaceBytes(w, h, fps, ms);
+        return (long) bytes;
     }
 
     /**
@@ -171,9 +243,10 @@ public final class Exporter {
         if (fps <= 0 || fps > 120) fps = 30;
 
         Files.createDirectories(output.getParent());
+        deleteLeftoverWork(output.getParent());
         // os arquivos de trabalho ficam ao lado do MP4 (não no C:, que costuma ter pouco espaço): na exportação em
         // blocos eles chegam a alguns GB
-        Path work = Files.createTempDirectory(output.getParent(), ".newz-trabalho-");
+        Path work = Files.createTempDirectory(output.getParent(), WORK_PREFIX);
         if (project.clips.size() > CHUNK_THRESHOLD) {
             long need = chunkSpaceBytes(w, h, fps, new Timeline(project).mainTotalMs());
             long free = Files.getFileStore(work).getUsableSpace();
@@ -186,10 +259,14 @@ public final class Exporter {
         }
         Path partial = output.resolveSibling(output.getFileName() + (settings.audioOnly() ? ".parcial.m4a" : ".parcial.mp4"));
         useGpu = !settings.audioOnly() && settings.gpu();
+        // com o nivelamento, a montagem vai até 92 % da barra e o som, o resto
+        DoubleConsumer mainPart = levelSound ? p -> progress.accept(LEVEL_FROM * p) : progress;
         try {
             if (project.clips.size() > CHUNK_THRESHOLD) {
                 // muitos cortes: abrir centenas de entradas de uma vez esgota a memória do ffmpeg
-                exportInChunks(infos, w, h, fps, work, partial, progress);
+                exportInChunks(infos, w, h, fps, work, partial, mainPart);
+                if (cancelled.get()) throw new ExportException("Exportação cancelada.");
+                if (levelSound) levelAudio(partial, work, new Timeline(project).mainTotalMs(), p -> progress.accept(LEVEL_FROM + (1 - LEVEL_FROM) * p));
                 if (cancelled.get()) throw new ExportException("Exportação cancelada.");
                 Files.move(partial, output, StandardCopyOption.REPLACE_EXISTING);
                 progress.accept(1.0);
@@ -199,13 +276,74 @@ public final class Exporter {
             // aí as mídias entram pelo próprio grafo (filtro movie) e o grafo vai num arquivo (ver fitCommand)
             final int fw = w, fh = h;
             final double ffps = fps;
-            runRetrying(this, () -> fitCommand(this, infos, fw, fh, ffps, work, partial), work, new Timeline(project).mainTotalMs(), progress);
+            runRetrying(this, () -> fitCommand(this, infos, fw, fh, ffps, work, partial), work, new Timeline(project).mainTotalMs(), mainPart);
+            if (cancelled.get()) throw new ExportException("Exportação cancelada.");
+            if (levelSound) levelAudio(partial, work, new Timeline(project).mainTotalMs(), p -> progress.accept(LEVEL_FROM + (1 - LEVEL_FROM) * p));
             if (cancelled.get()) throw new ExportException("Exportação cancelada.");
             Files.move(partial, output, StandardCopyOption.REPLACE_EXISTING);
             progress.accept(1.0);
         } finally {
             Files.deleteIfExists(partial);
             deleteTree(work);
+        }
+    }
+
+    private static final double LEVEL_FROM = 0.92;
+
+    /** Volume medido pelo loudnorm (1ª passada). */
+    public record Loudness(double inputI, double inputTp, double inputLra, double inputThresh, double targetOffset) {}
+
+    /** Volume (LUFS integrado e pico) de um arquivo pronto: para os testes e para conferir. */
+    public static Loudness loudnessOf(Path file) throws IOException {
+        return new Exporter(new Project(), file.toAbsolutePath().getParent(), Settings.auto()).measureLoudness(file);
+    }
+
+    /** 1ª passada: mede o volume do som do arquivo (null se não deu para medir). */
+    Loudness measureLoudness(Path file) throws IOException {
+        Process p = new ProcessBuilder(ffmpeg(), "-hide_banner", "-nostdin", "-i", file.toAbsolutePath().toString(), "-vn",
+                "-af", String.format(Locale.ROOT, "loudnorm=I=%s:TP=%s:LRA=11:print_format=json", fmt(LEVEL_LUFS), fmt(LEVEL_TP)), "-f", "null", "-")
+                .redirectErrorStream(true).start();
+        process = p;
+        String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        try { p.waitFor(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return null; }
+        int at = out.lastIndexOf("\"input_i\"");
+        int open = at < 0 ? -1 : out.lastIndexOf('{', at), close = at < 0 ? -1 : out.indexOf('}', at);
+        if (open < 0 || close < 0) return null;
+        try {
+            com.google.gson.JsonObject o = com.google.gson.JsonParser.parseString(out.substring(open, close + 1)).getAsJsonObject();
+            return new Loudness(num(o, "input_i"), num(o, "input_tp"), num(o, "input_lra"), num(o, "input_thresh"), num(o, "target_offset"));
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static double num(com.google.gson.JsonObject o, String k) {
+        String s = o.get(k).getAsString().trim();
+        return s.contains("inf") ? Double.NEGATIVE_INFINITY : Double.parseDouble(s);
+    }
+
+    /**
+     * Nivelar o som (2ª passada): o vídeo é copiado sem mexer e só o som é refeito, com o loudnorm usando o que a
+     * 1ª passada mediu (fica linear quando dá; senão o próprio loudnorm segura os picos). Silêncio: não mexe.
+     */
+    void levelAudio(Path file, Path work, long totalMs, DoubleConsumer progress) throws IOException {
+        Loudness m = measureLoudness(file);
+        if (cancelled.get() || m == null || !(m.inputI() > -70)) return;
+        String af = String.format(Locale.ROOT,
+                "loudnorm=I=%s:TP=%s:LRA=11:measured_I=%.2f:measured_TP=%.2f:measured_LRA=%.2f:measured_thresh=%.2f:offset=%.2f:linear=true,aresample=48000",
+                fmt(LEVEL_LUFS), fmt(LEVEL_TP), m.inputI(), m.inputTp(), m.inputLra(), m.inputThresh(), m.targetOffset());
+        Path tmp = file.resolveSibling("nivelado-" + file.getFileName());
+        List<String> cmd = new ArrayList<>(List.of(ffmpeg(), "-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-progress", "pipe:1", "-nostats",
+                "-i", file.toAbsolutePath().toString(), "-map", "0:v?", "-map", "0:a:0", "-c:v", "copy", "-af", af,
+                "-c:a", "aac", "-b:a", "192k", "-ar", "48000"));
+        if (file.getFileName().toString().endsWith(".mp4")) cmd.addAll(List.of("-movflags", "+faststart"));
+        cmd.add(tmp.toAbsolutePath().toString());
+        try {
+            run(cmd, work, totalMs, progress);
+            if (cancelled.get()) return;
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(tmp);
         }
     }
 
@@ -689,6 +827,7 @@ public final class Exporter {
         if (t == null || t.isIdentity()) return "";
         StringBuilder sb = new StringBuilder(",format=rgba");
         if (Math.abs(t.scale - 1) > 1e-6) sb.append(",scale=trunc(iw*").append(fmt(t.scale)).append("):trunc(ih*").append(fmt(t.scale)).append(")");
+        if (t.hasCorners()) sb.append(cornerFilters(t.corners));
         if (t.flipH) sb.append(",hflip");
         if (t.flipV) sb.append(",vflip");
         double r = Project.Transform.norm(t.rotation);
@@ -697,6 +836,28 @@ public final class Exporter {
             sb.append(",rotate=a=").append(a).append(":ow=rotw(").append(a).append("):oh=roth(").append(a).append("):c=none");
         }
         return sb.toString();
+    }
+
+    /**
+     * Perspectiva / 4 cantos (v9): aumenta a imagem com borda transparente em volta do meio (cabe o que sai dela) e
+     * leva os cantos dessa caixa para onde a distorção manda (perspective do ffmpeg, ordem: em cima à esquerda, em
+     * cima à direita, embaixo à esquerda, embaixo à direita). É a mesma conta do PerspectiveTransform da prévia.
+     */
+    static String cornerFilters(double[] c) {
+        double[] hm = Project.Transform.homography(c), hb = Project.Transform.halfBox(c);
+        double left = 0.5 - hb[0], top = 0.5 - hb[1];
+        // o perspective repete a borda da imagem no que fica fora dela: 1 px transparente na borda faz o resto ficar transparente
+        StringBuilder sb = new StringBuilder(",crop=iw-2:ih-2,pad=iw+2:ih+2:1:1:color=black@0,pad=w=ceil(iw*").append(fmt(2 * hb[0])).append("):h=ceil(ih*").append(fmt(2 * hb[1]))
+                .append("):x=(ow-iw)/2:y=(oh-ih)/2:color=black@0,perspective=");
+        int[][] order = {{-1, -1}, {1, -1}, {-1, 1}, {1, 1}};
+        for (int i = 0; i < 4; i++) {
+            double[] p = Project.Transform.map(hm, 0.5 + order[i][0] * hb[0], 0.5 + order[i][1] * hb[1]);
+            if (p == null) p = new double[]{0.5 + order[i][0] * hb[0], 0.5 + order[i][1] * hb[1]}; // o validador não deixa chegar aqui
+            if (i > 0) sb.append(':');
+            sb.append("x").append(i).append("=W*").append(fmt((p[0] - left) / (2 * hb[0])))
+              .append(":y").append(i).append("=H*").append(fmt((p[1] - top) / (2 * hb[1])));
+        }
+        return sb.append(":sense=destination:interpolation=linear").toString();
     }
 
     /** Onde a imagem fica no overlay: o meio dela em x/y do quadro (sem transformação, no meio). */
@@ -785,9 +946,24 @@ public final class Exporter {
         return String.format(Locale.ROOT, "%.5f", d);
     }
 
-    private static void deleteTree(Path dir) {
-        try (Stream<Path> s = Files.walk(dir)) {
-            s.sorted(Comparator.reverseOrder()).forEach(p -> { try { Files.delete(p); } catch (IOException ignored) { } });
+    /** Apaga a pasta e o que tem dentro. No Windows o ffmpeg recém-fechado ainda segura arquivos por um instante: tenta de novo. */
+    static void deleteTree(Path dir) {
+        for (int attempt = 0; attempt < 15 && Files.exists(dir); attempt++) {
+            if (attempt > 0) try { Thread.sleep(200); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
+            try (Stream<Path> s = Files.walk(dir)) {
+                s.sorted(Comparator.reverseOrder()).forEach(p -> { try { Files.delete(p); } catch (IOException ignored) { } });
+            } catch (IOException ignored) { }
+        }
+    }
+
+    /** Pastas de trabalho que sobraram de uma exportação interrompida (editor fechado no meio, queda de energia). */
+    public static void deleteLeftoverWork(Path folder) {
+        try (Stream<Path> s = Files.list(folder)) {
+            s.filter(p -> p.getFileName().toString().startsWith(WORK_PREFIX) && Files.isDirectory(p))
+             .filter(p -> { try { return Files.getLastModifiedTime(p).toMillis() < System.currentTimeMillis() - 6 * 3600_000L; } catch (IOException e) { return false; } })
+             .forEach(Exporter::deleteTree);
         } catch (IOException ignored) { }
     }
+
+    static final String WORK_PREFIX = ".newz-trabalho-";
 }

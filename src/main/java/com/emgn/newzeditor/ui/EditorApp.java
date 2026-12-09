@@ -104,6 +104,8 @@ public final class EditorApp extends Application {
     Stage stage;
     WindowChrome chrome;
     Stage exportStage;
+    /** Janela "Prévia" do vídeo inteiro (null = fechada). */
+    FullPreviewWindow fullPreview;
     private Parent rootNode;
 
     // estado do projeto
@@ -524,6 +526,11 @@ public final class EditorApp extends Application {
         export.getStyleClass().add("primario");
         export.setTooltip(keys.tip(t("Gera um MP4 igual à prévia"), "Exportar MP4"));
         export.setOnAction(e -> ExportDialog.chooseAndExport(this));
+        Button previewAll = new Button(t("Prévia"), Icons.icon(Icons.MOVIE));
+        previewAll.setId("previa-inteira");
+        previewAll.getStyleClass().add("secundario");
+        previewAll.setTooltip(keys.tip(t("Ver o vídeo inteiro como vai sair no MP4, sem exportar (vai carregando em segundo plano)"), "Prévia do vídeo inteiro"));
+        previewAll.setOnAction(e -> FullPreviewWindow.open(this));
 
         Button ai = iconButton(Icons.COPY, t("Copiar pedido para IA: regras, mídias e JSON atual, para colar no Claude ou no GPT"), this::copyAiPrompt);
         savedLabel.getStyleClass().add("salvo");
@@ -534,7 +541,7 @@ public final class EditorApp extends Application {
         HBox.setHgrow(right, Priority.ALWAYS);
         HBox bar = new HBox(4, homeB, logoView(24), brand, gap(6), buildMenuBar(), gap(4), save, undoB, redoB, left, titleBox, right, ai);
         bar.getChildren().addAll(themeControls());
-        bar.getChildren().addAll(helpButton(), gap(8), export, gap(10), windowControls());
+        bar.getChildren().addAll(helpButton(), gap(8), previewAll, gap(4), export, gap(10), windowControls());
         bar.setPadding(new Insets(0, 0, 0, 14));
         bar.setMinHeight(48);
         bar.setAlignment(Pos.CENTER_LEFT);
@@ -2939,6 +2946,7 @@ public final class EditorApp extends Application {
         keys.add(proj, k("Abrir projeto"), true, always, this::chooseAndOpen, "Shortcut+O");
         keys.add(proj, k("Salvar"), true, ed, this::save, "Shortcut+S");
         keys.add(proj, k("Exportar MP4"), true, ed, () -> ExportDialog.chooseAndExport(this), "Shortcut+E");
+        keys.add(proj, k("Prévia do vídeo inteiro"), true, ed, () -> FullPreviewWindow.open(this), "Shortcut+P");
         keys.add(proj, k("Recarregar do disco"), true, ed, () -> { if (confirmDiscard(t("Recarregar do disco?"))) open(file); }, "F5");
         keys.add(proj, k("Fechar projeto (voltar ao início)"), true, ed, this::showHome, "Shortcut+W");
 

@@ -30,6 +30,10 @@ final class PositionPanel {
     private final VBox group = new VBox(10);
     final Slider size = new Slider(5, 400, 100), posX = new Slider(-50, 150, 50), posY = new Slider(-50, 150, 50), rotation = new Slider(-180, 180, 0);
     final Button rotate90 = new Button(), flipH = new Button(), flipV = new Button(), center = new Button(), reset = new Button();
+    /** O que os cantos da prévia fazem: tamanho, perspectiva ("deixar de lado") ou livre (cada canto para onde quiser). */
+    final javafx.scene.control.ToggleButton cornerSize = new javafx.scene.control.ToggleButton(), cornerPerspective = new javafx.scene.control.ToggleButton(),
+            cornerFree = new javafx.scene.control.ToggleButton();
+    final Button straighten = new Button();
     private String clipId;
     private boolean filling;
 
@@ -52,12 +56,35 @@ final class PositionPanel {
         setup(reset, Icons.REPLAY, t("Restaurar"), tf -> new Project.Transform());
         FlowPane buttons = new FlowPane(6, 6, rotate90, flipH, flipV, center, reset);
 
+        javafx.scene.control.ToggleGroup cg = new javafx.scene.control.ToggleGroup();
+        Object[][] modes = {{cornerSize, t("Tamanho"), TransformHandles.CornerMode.SIZE}, {cornerPerspective, t("Perspectiva"), TransformHandles.CornerMode.PERSPECTIVE},
+                {cornerFree, t("Livre"), TransformHandles.CornerMode.FREE}};
+        for (Object[] m : modes) {
+            javafx.scene.control.ToggleButton b = (javafx.scene.control.ToggleButton) m[0];
+            b.setText((String) m[1]);
+            b.setToggleGroup(cg);
+            b.setUserData(m[2]);
+            b.setFocusTraversable(false);
+            b.getStyleClass().add("secundario");
+        }
+        cornerSize.setSelected(true);
+        cg.selectedToggleProperty().addListener((o, a, b) -> {
+            if (b == null) { a.setSelected(true); return; } // sempre um escolhido
+            app.handles.setCornerMode((TransformHandles.CornerMode) b.getUserData());
+        });
+        setup(straighten, Icons.REPLAY, t("Tirar distorção"), tf -> { tf.corners = null; return tf; });
+        Label cornersTitle = new Label(t("Cantos da imagem na prévia"));
+        cornersTitle.getStyleClass().add("titulo-grupo");
+        HBox cornerModes = new HBox(4, cornerSize, cornerPerspective, cornerFree);
+        VBox cornersBox = new VBox(6, cornersTitle, cornerModes, straighten,
+                hint(t("Perspectiva: puxe um canto para cima ou para baixo e a imagem fica de lado; para os lados, fica deitada. Livre: cada canto vai para onde você soltar (ou segure Ctrl).")));
+
         group.getChildren().addAll(
                 row(t("Tamanho"), size, v -> Math.round(v) + "%", (tf, v) -> tf.scale = v / 100),
                 row(t("Horizontal"), posX, v -> Math.round(v) + "%", (tf, v) -> tf.x = v / 100),
                 row(t("Vertical"), posY, v -> Math.round(v) + "%", (tf, v) -> tf.y = v / 100),
                 row(t("Giro"), rotation, v -> Math.round(v) + "°", (tf, v) -> tf.rotation = v),
-                buttons, hint(t("Horizontal e vertical: 50% = no meio do quadro. Na prévia: arraste a imagem para mover, um canto para o tamanho e a bolinha de cima para girar (Shift: de 15 em 15°).")));
+                buttons, cornersBox, hint(t("Horizontal e vertical: 50% = no meio do quadro. Na prévia: arraste a imagem para mover, um canto para o tamanho e a bolinha de cima para girar (Shift: de 15 em 15°).")));
         group.getStyleClass().add("grupo-config");
         root.getChildren().addAll(head, empty, group);
         root.setPadding(new Insets(12));
@@ -144,6 +171,7 @@ final class PositionPanel {
         rotation.setValue(tf.rotation);
         flipH.pseudoClassStateChanged(EditorApp.ATIVO, tf.flipH);
         flipV.pseudoClassStateChanged(EditorApp.ATIVO, tf.flipV);
+        straighten.setDisable(!tf.hasCorners());
         filling = false;
     }
 }

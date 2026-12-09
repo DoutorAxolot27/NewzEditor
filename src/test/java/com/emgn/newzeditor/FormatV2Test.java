@@ -71,7 +71,7 @@ class FormatV2Test {
         Path bak = ProjectFile.backupPath(file, 1);
         assertEquals(original, Files.readString(bak), "o v1 original fica guardado");
         assertEquals(Project.FORMAT_VERSION, ProjectFile.versionOf(Files.readString(file)));
-        assertTrue(schema("newzeditor-projeto.v8.schema.json").validate(new ObjectMapper().readTree(file.toFile())).isEmpty());
+        assertTrue(schema("newzeditor-projeto.v9.schema.json").validate(new ObjectMapper().readTree(file.toFile())).isEmpty());
 
         // salvar de novo não troca o .bak
         p.title = "outro";
@@ -154,8 +154,8 @@ class FormatV2Test {
         assertTrue(clipsNoV2.contains("campo desconhecido \"clips\""), clipsNoV2);
         assertTrue(clipsNoV2.contains("falta a lista \"tracks\""), clipsNoV2);
 
-        String future = problems(v2("", "").replace("\"formatVersion\":2", "\"formatVersion\":9")).toString();
-        assertTrue(future.contains("entende as versões 1 a 8"), future);
+        String future = problems(v2("", "").replace("\"formatVersion\":2", "\"formatVersion\":10")).toString();
+        assertTrue(future.contains("entende as versões 1 a 9"), future);
     }
 
     @Test

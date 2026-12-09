@@ -66,5 +66,6 @@ final class PreviewFrame {
         n.setScaleX(t.scale * (t.flipH ? -1 : 1));
         n.setScaleY(t.scale * (t.flipV ? -1 : 1));
         n.setRotate(t.rotation);
+        ColorEffect.setCorners(n, t.hasCorners() ? t.corners : null);
     }
 }
