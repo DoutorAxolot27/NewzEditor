@@ -21,12 +21,25 @@ final class ColorEffect {
     private ColorEffect() {}
 
     private static final String KEY = "newz-cores";
+    private static final String FADE = "newz-fade";
+
+    /** Fade da imagem (0 a 1): multiplica a opacidade, junto com a transparência das cores. */
+    static void setFade(Node node, double g) {
+        g = Math.max(0, Math.min(1, g));
+        Object old = node.getProperties().get(FADE);
+        if (old instanceof Double d && Math.abs(d - g) < 1e-4) return;
+        node.getProperties().put(FADE, g);
+        Object v = node.getProperties().get(KEY);
+        node.setOpacity((v instanceof Project.ColorAdjust a ? ColorMath.opacity(a) : 1) * g);
+    }
+
+    private static double fade(Node node) { return node.getProperties().get(FADE) instanceof Double d ? d : 1; }
 
     /** Aplica (ou tira, com null) o ajuste no vídeo ou na imagem da prévia; acompanha o tamanho dele. */
     static void apply(Node node, Project.ColorAdjust c) {
         Project.ColorAdjust adj = c == null || c.isNeutral() ? null : c.copy();
         Object old = node.getProperties().get(KEY);
-        if (old == null && adj == null) { node.setOpacity(1); node.setEffect(null); track(node, false); return; }
+        if (old == null && adj == null) { node.setOpacity(fade(node)); node.setEffect(null); track(node, false); return; }
         if (old == null) node.layoutBoundsProperty().addListener((o, a, b) -> rebuild(node));
         node.getProperties().put(KEY, adj == null ? Boolean.FALSE : adj);
         rebuild(node);
@@ -65,7 +78,7 @@ final class ColorEffect {
     private static void rebuild(Node node) {
         Object v = node.getProperties().get(KEY);
         Project.ColorAdjust c = v instanceof Project.ColorAdjust a ? a : null;
-        node.setOpacity(c == null ? 1 : ColorMath.opacity(c));
+        node.setOpacity((c == null ? 1 : ColorMath.opacity(c)) * fade(node));
         node.setEffect(c == null ? null : effect(c, node.getLayoutBounds()));
         track(node, node.getEffect() != null);
     }

@@ -1,5 +1,17 @@
 # Resultados dos testes
 
+## 09/12/2026 (24): aba Fade para tudo e Música/Por cima como abas da biblioteca
+
+- Pedido (gravação de tela): fade de entrada e saída para tudo (áudio, música, texto...) numa aba só, como no Clipchamp, tirando o do painel Texto; e o botão Música parecia repetir a Mídia.
+- **Aba Fade** (ícone na direita, vale para qualquer item): réguas "Fade de entrada" e "Fade de saída" (até 10 s), com desfazer. Usa os mesmos `fadeInMs`/`fadeOutMs` da v7, agora também na imagem:
+  - vídeo/imagem na principal: vem do preto e volta ao preto; por cima: fica transparente e deixa ver o de baixo; som: volume; texto: aparece e some;
+  - prévia (`ColorEffect.setFade`, opacidade da camada, `TextRenderer`) e MP4 (`fade` / `fade ... alpha=1`) com a mesma conta.
+- Saiu o fade do painel Áudio (só volume e mudo) e o "Esmaecer" do painel Texto; textos antigos com a animação "fade" viram fade da aba ao abrir (mesmo resultado). Texto novo já vem com 0,3 s de fade.
+- Validador: imagem e texto agora podem ter fade (antes era erro). Esquema v7, `FORMATO.md`, `PROMPT-PARA-IA.md` e `CLAUDE.md` atualizados.
+- **Música** e **Por cima** (esquerda) agora mostram a biblioteca filtrada: só sons, ou só vídeos e imagens, na lista do projeto e nas pastas vinculadas; som tem botão ▶ para ouvir antes de pôr. Clicar no botão aceso esconde a biblioteca.
+- Defeito achado pelo teste e corrigido: no MP4, o texto com fade novo saía invisível (o quadro parado do meio era desenhado no instante 0).
+- Testes: `FormatV7Test` (imagem e texto com fade, conversão do "Esmaecer", MP4 com a imagem vindo do preto e voltando ao preto), `TextRendererTest` (texto novo com fade e quadros do MP4). `gradlew test`: PASSOU.
+
 ## 08/12/2026 (23): fade do som (formato v7)
 
 - Pedido: fade de áudio nos trechos.

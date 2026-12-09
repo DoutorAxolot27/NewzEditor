@@ -735,7 +735,10 @@ public final class EditorApp extends Application {
         glass.setMouseTransparent(true);
         librarySearch.setPadding(new Insets(5, 8, 5, 30));
 
-        VBox box = new VBox(10, tabsBar, search, libContent, hint(t("Os arquivos de mídia nunca são alterados.")));
+        libTitle.getStyleClass().add("titulo-secao");
+        libTitle.setVisible(false); libTitle.setManaged(false);
+        SoundPreview.onChange(mediaList::refresh); // ▶ vira ■ no som que está tocando
+        VBox box = new VBox(10, libTitle, tabsBar, search, libContent, hint(t("Os arquivos de mídia nunca são alterados.")));
         box.setPadding(new Insets(12));
         box.setMinWidth(170);
         box.getStyleClass().add("lateral");
@@ -779,7 +782,8 @@ public final class EditorApp extends Application {
         if (project == null) { mediaList.getItems().clear(); return; }
         String q = libraryTab == LIB_MEDIA ? librarySearch.getText() : "";
         String sel = mediaList.getSelectionModel().getSelectedItem();
-        List<String> ids = project.media.stream().filter(m -> matches(m.path.replaceFirst("^.*/", ""), q)).map(m -> m.id).toList();
+        List<String> ids = project.media.stream().filter(m -> libKind == null || isAudioOnly(m.path) == (libKind == Project.TrackKind.AUDIO))
+                .filter(m -> matches(m.path.replaceFirst("^.*/", ""), q)).map(m -> m.id).toList();
         mediaList.setItems(FXCollections.observableArrayList(ids));
         if (sel != null && ids.contains(sel)) mediaList.getSelectionModel().select(sel);
         else if (!ids.isEmpty()) mediaList.getSelectionModel().select(0);
@@ -915,6 +919,10 @@ public final class EditorApp extends Application {
 
     private final List<Button> leftRail = new ArrayList<>(), rightRail = new ArrayList<>();
     private Button mediaRailB;
+    private Button musicRailB, overRailB;
+    /** O que a biblioteca mostra: null = tudo; AUDIO = só sons (Música); VIDEO = vídeos e imagens (Por cima). */
+    Project.TrackKind libKind;
+    private final Label libTitle = new Label();
 
     private Button railButton(String icon, String text, String tip, Runnable r) {
         Label l = new Label(text);
@@ -931,12 +939,13 @@ public final class EditorApp extends Application {
 
     private Node buildLeftRail() {
         mediaRailB = railButton(Icons.MOVIE, t("Mídia"), t("Sua mídia: mostrar ou esconder a biblioteca"), () -> togglePane("verBiblioteca"));
-        Button music = railButton(Icons.MUSIC, t("Música"), t("Pôr a mídia escolhida como música, a partir do cursor"), () -> placeFromRail(Project.TrackKind.AUDIO));
-        Button over = railButton(Icons.LAYERS, t("Por cima"), t("Pôr a mídia escolhida por cima do vídeo, a partir do cursor"), () -> placeFromRail(Project.TrackKind.VIDEO));
+        mediaRailB.setOnAction(e -> libraryMode(null));
+        musicRailB = railButton(Icons.MUSIC, t("Música"), t("Músicas e efeitos sonoros (do projeto e das pastas vinculadas): ouvir e arrastar para a timeline"), () -> libraryMode(Project.TrackKind.AUDIO));
+        overRailB = railButton(Icons.LAYERS, t("Por cima"), t("Vídeos e imagens para pôr por cima (do projeto e das pastas vinculadas)"), () -> libraryMode(Project.TrackKind.VIDEO));
         Button text = railButton(Icons.TEXT, t("Texto"), t("Novo texto animado no cursor"), this::addTextAtCursor);
         Button rec = railButton(Icons.RECORD, t("Gravar"), t("Gravador de tela e live: em breve"), () -> {});
         rec.setDisable(true);
-        leftRail.addAll(List.of(mediaRailB, music, over, text, rec));
+        leftRail.addAll(List.of(mediaRailB, musicRailB, overRailB, text, rec));
         VBox rail = new VBox(4);
         rail.getChildren().addAll(leftRail);
         rail.setPadding(new Insets(8, 4, 8, 4));
@@ -945,13 +954,24 @@ public final class EditorApp extends Application {
         return rail;
     }
 
-    private void placeFromRail(Project.TrackKind kind) {
-        if (selectedMedia() == null) {
-            if (!PREFS.getBoolean("verBiblioteca", true)) togglePane("verBiblioteca");
-            setStatus(t("Escolha uma mídia na biblioteca e clique de novo em {0}", kind == Project.TrackKind.AUDIO ? t("Música") : t("Por cima")));
-            return;
-        }
-        placeOnTrack(selectedMedia(), kind);
+    /**
+     * Botões Mídia, Música e Por cima da esquerda: a biblioteca mostrando tudo, só sons ou só vídeos e imagens
+     * (na lista do projeto e nas pastas vinculadas). Clicar de novo no que está aceso esconde a biblioteca.
+     */
+    void libraryMode(Project.TrackKind kind) {
+        boolean lib = PREFS.getBoolean("verBiblioteca", true);
+        if (lib && kind == libKind) { togglePane("verBiblioteca"); return; }
+        libKind = kind;
+        folders.setKind(kind);
+        if (!lib) togglePane("verBiblioteca");
+        if (kind != null && libraryTab == LIB_MODELS) showLibraryTab(LIB_MEDIA); else applyLibrarySearch();
+        libTitle.setText(kind == null ? "" : kind == Project.TrackKind.AUDIO ? t("Música: sons e efeitos") : t("Por cima: vídeos e imagens"));
+        libTitle.setVisible(kind != null); libTitle.setManaged(kind != null);
+        mediaList.setPlaceholder(hint(kind == null ? t("Nenhuma mídia. Importe ou arraste um vídeo para a janela.")
+                : kind == Project.TrackKind.AUDIO ? t("Nenhum som no projeto. Veja a aba Pastas ou importe uma música.")
+                : t("Nenhum vídeo ou imagem no projeto. Veja a aba Pastas ou importe um arquivo.")));
+        if (kind != Project.TrackKind.AUDIO) SoundPreview.stop();
+        updateRails();
     }
 
     private Node buildRightRail() {
@@ -979,6 +999,9 @@ public final class EditorApp extends Application {
         speedRailB = railButton(Icons.SPEED, t("Velocidade"), t("Velocidade do trecho escolhido: mais lento ou mais rápido"), () -> railTab(SPEED_TAB));
         speedRailB.setDisable(true);
         rightRail.add(speedRailB); // índice 10 = aba 10
+        fadeRailB = railButton(Icons.FADE, t("Fade"), t("Fade do item escolhido: aparecer e sumir aos poucos (imagem e som)"), () -> railTab(FADE_TAB));
+        fadeRailB.setDisable(true);
+        rightRail.add(fadeRailB); // índice 11 = aba 11
         Region sep = new Region();
         sep.getStyleClass().add("trilho-separador");
         Region railSpace = new Region();
@@ -994,7 +1017,7 @@ public final class EditorApp extends Application {
         rightRail.get(4).setTooltip(new Tooltip(t("Claude, JSON e Mudanças: clique de novo para esconder o painel")));
         // "Trechos" saiu da barra: cortar, mover, apagar e o volume já estão na timeline e no painel Áudio
         rail.getChildren().addAll(rightRail.get(1), markerRailB);
-        rail.getChildren().addAll(sep, audioRailB, speedRailB, colorRailB, textRailB, railSpace, rightRail.get(4), settingsB);
+        rail.getChildren().addAll(sep, audioRailB, fadeRailB, speedRailB, colorRailB, textRailB, railSpace, rightRail.get(4), settingsB);
         rail.setPadding(new Insets(8, 4, 8, 4));
         rail.getStyleClass().add("trilho");
         updateRails();
@@ -1016,7 +1039,9 @@ public final class EditorApp extends Application {
 
     private void updateRails() {
         boolean lib = PREFS.getBoolean("verBiblioteca", true), det = PREFS.getBoolean("verDetalhes", true);
-        if (mediaRailB != null) mediaRailB.pseudoClassStateChanged(ATIVO, lib);
+        if (mediaRailB != null) mediaRailB.pseudoClassStateChanged(ATIVO, lib && libKind == null);
+        if (musicRailB != null) musicRailB.pseudoClassStateChanged(ATIVO, lib && libKind == Project.TrackKind.AUDIO);
+        if (overRailB != null) overRailB.pseudoClassStateChanged(ATIVO, lib && libKind == Project.TrackKind.VIDEO);
         int sel = tabs.getSelectionModel().getSelectedIndex();
         if (CLAUDE_GROUP.contains(sel)) lastClaudeTab = sel;
         for (int i = 0; i < rightRail.size(); i++)
@@ -1070,6 +1095,10 @@ public final class EditorApp extends Application {
     static final int SPEED_TAB = 10;
     final SpeedPanel speedPanel = new SpeedPanel(this);
     Button speedRailB;
+    /** Aba "Fade" de qualquer item escolhido (imagem e som aparecem e somem aos poucos). */
+    static final int FADE_TAB = 11;
+    final FadePanel fadePanel = new FadePanel(this);
+    Button fadeRailB;
     Button markerRailB;
     Button colorRailB;
     Button textRailB;
@@ -1166,7 +1195,8 @@ public final class EditorApp extends Application {
                 new Tab(t("Texto"), textPanel.node()),
                 new Tab(t("Cores"), colorPanel.node()),
                 new Tab(t("Marcadores"), markerPanel.node()),
-                new Tab(t("Velocidade"), speedPanel.node()));
+                new Tab(t("Velocidade"), speedPanel.node()),
+                new Tab(t("Fade"), fadePanel.node()));
         int savedTab = Math.min(PREFS.getInt("aba", 1), tabs.getTabs().size() - 1);
         tabs.getSelectionModel().select(savedTab <= 0 ? 1 : savedTab); // Trechos não tem mais ícone: abre em Legendas
         tabs.getSelectionModel().selectedIndexProperty().addListener((o, a, b) -> PREFS.putInt("aba", b.intValue()));
@@ -1374,6 +1404,7 @@ public final class EditorApp extends Application {
         }
         List<Problem> parse = new ArrayList<>();
         Project p = ProjectFile.parse(text, parse);
+        if (p != null) p.textAnimFadesToFades(); // "Esmaecer" do texto vira o fade da aba Fade
         if (p == null) {
             alert(Alert.AlertType.ERROR, t("O projeto não pôde ser aberto"),
                     String.join("\n", parse.stream().map(Problem::toString).toList()));
@@ -1421,6 +1452,7 @@ public final class EditorApp extends Application {
         if (text.equals(diskText)) return; // eco da nossa própria gravação
         List<Problem> parse = new ArrayList<>();
         Project incoming = ProjectFile.parse(text, parse);
+        if (incoming != null) incoming.textAnimFadesToFades();
         if (incoming == null) {
             setStatus(t("O arquivo foi alterado fora do editor, mas o JSON tem erro. Mantive a versão aberta."));
             problems = parse;
@@ -1579,6 +1611,8 @@ public final class EditorApp extends Application {
         if (layers != null && !player.scrubHeld()) layers.update(ms, player.isPlaying());
         if (textLayer != null) textLayer.update(ms);
         Timeline.Position pos = tl.locate(ms);
+        // fade da imagem do trecho da principal (some até o preto)
+        player.setImageFade(pos == null ? 1 : project.clips.get(pos.clipIndex()).fadeGain(ms - tl.clipStartMs(pos.clipIndex())));
         sourceLabel.setText(pos == null ? "" : project.clips.get(pos.clipIndex()).id + " · " + t("original {0}", Main.fmt(pos.sourceMs())));
         String text = captionTextAt(ms);
         captionOverlay.setText(text == null ? "" : text);
@@ -1698,6 +1732,8 @@ public final class EditorApp extends Application {
         textPanel.show(c);
         colorPanel.show(c);
         speedPanel.show(c);
+        fadePanel.show(c);
+        if (fadeRailB != null) fadeRailB.setDisable(c == null);
         if (speedRailB != null) speedRailB.setDisable(!SpeedPanel.accepts(project, c));
         if (colorRailB != null) colorRailB.setDisable(c == null || project.kindOf(c) != Project.TrackKind.VIDEO);
         if (textRailB != null) textRailB.setDisable(c == null || !c.isText());
@@ -1727,17 +1763,17 @@ public final class EditorApp extends Application {
         layers.update(player.positionMs(), player.isPlaying());
     }
 
-    /** Fade do som do trecho (v7), em ms da timeline; os dois somados cabem no trecho. 0 = sem fade. */
+    /** Fade do item (v7), em ms da timeline: imagem e som; os dois somados cabem no item. 0 = sem fade. */
     void setClipFades(String clipId, long inMs, long outMs) {
         Project.Clip c = project == null ? null : project.clip(clipId);
-        if (c == null || c.isText()) return;
+        if (c == null) return;
         long d = c.durationMs();
         long fi = Math.max(0, Math.min(inMs, d)), fo = Math.max(0, Math.min(outMs, d - fi));
         Long nIn = fi > 0 ? fi : null, nOut = fo > 0 ? fo : null;
-        if (Objects.equals(nIn, c.fadeInMs) && Objects.equals(nOut, c.fadeOutMs)) { audioPanel.show(c); return; }
+        if (Objects.equals(nIn, c.fadeInMs) && Objects.equals(nOut, c.fadeOutMs)) { fadePanel.show(c); return; }
         if (locked(c)) { fillClipForm(); return; }
         String in = String.format(java.util.Locale.getDefault(), "%.1f", fi / 1000.0), out = String.format(java.util.Locale.getDefault(), "%.1f", fo / 1000.0);
-        edit(t("fade do som do trecho {0}: entrada {1} s, saída {2} s", c.id, in, out), () -> { c.fadeInMs = nIn; c.fadeOutMs = nOut; });
+        edit(t("fade do item {0}: entrada {1} s, saída {2} s", c.id, in, out), () -> { c.fadeInMs = nIn; c.fadeOutMs = nOut; });
         setStatus(t("Fade do {0}: entrada {1} s, saída {2} s", c.id, in, out) + undoHint());
     }
 
@@ -2111,6 +2147,7 @@ public final class EditorApp extends Application {
     private void applyJson() {
         List<Problem> parse = new ArrayList<>();
         Project p = ProjectFile.parse(jsonArea.getText(), parse);
+        if (p != null) p.textAnimFadesToFades();
         if (p == null || parse.stream().anyMatch(Problem::isError)) {
             problems = parse;
             problemList.setItems(FXCollections.observableArrayList(parse));
@@ -3497,6 +3534,11 @@ public final class EditorApp extends Application {
             text.setAlignment(Pos.CENTER_LEFT);
             text.setMinWidth(0);
             HBox row = new HBox(10, thumb, text);
+            if (ok && isAudioOnly(m.path)) { // som: botão de ouvir antes de pôr
+                Region gap = new Region();
+                HBox.setHgrow(gap, Priority.ALWAYS);
+                row.getChildren().addAll(gap, SoundPreview.button(f));
+            }
             row.setAlignment(Pos.CENTER_LEFT);
             setGraphic(row);
             setTooltip(new Tooltip(m.path + (m.durationMs != null ? "\n" + Main.fmt(m.durationMs) : "") + "\n" + t("Arraste para a timeline")));

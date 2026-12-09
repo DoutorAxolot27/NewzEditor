@@ -54,6 +54,7 @@ public final class ProjectFile {
             "Overlay video", "Text", "Audio", "Music", "Video superpuesto");
     /** Trecho da faixa de texto (v3): sem mídia; tem durationMs e o texto. */
     private static final Set<String> TEXT_CLIP_KEYS = Set.of("id", "timelineStartMs", "durationMs", "text", "animIn", "animOut", "groupId", "label");
+    private static final Set<String> TEXT_CLIP_KEYS_V7 = Set.of("id", "timelineStartMs", "durationMs", "text", "animIn", "animOut", "groupId", "label", "fadeInMs", "fadeOutMs");
     private static final Set<String> TEXT_KEYS = Set.of("content", "font", "sizePct", "color", "bold", "italic", "x", "y", "align", "outlineColor", "background");
     private static final Set<String> ANIM_KEYS = Set.of("type", "durationMs");
     private static final Set<String> GROUP_KEYS = Set.of("id", "label");
@@ -301,7 +302,7 @@ public final class ProjectFile {
             c.id = f.str(o, "id", w, true);
             w = label(w, c.id);
             boolean textClip = mode == ClipMode.TEXT || (mode == ClipMode.MIXED && o.has("text"));
-            if (mode == ClipMode.MIXED) keys = textClip ? TEXT_CLIP_KEYS : mediaKeys; // faixa livre: cada item diz o que é
+            if (mode == ClipMode.MIXED) keys = textClip ? (mediaKeys.contains("fadeInMs") ? TEXT_CLIP_KEYS_V7 : TEXT_CLIP_KEYS) : mediaKeys; // faixa livre: cada item diz o que é
             f.unknown(o, keys, w);
             if (keys.contains("groupId")) c.groupId = f.str(o, "groupId", w, false);
             if (textClip) {
@@ -314,6 +315,7 @@ public final class ProjectFile {
                 else c.text = readText(f, f.object(te, w + ".text"), w + ".text");
                 c.animIn = readAnim(f, o, "animIn", w);
                 c.animOut = readAnim(f, o, "animOut", w);
+                if (keys.contains("fadeInMs")) { c.fadeInMs = f.integer(o, "fadeInMs", w, false); c.fadeOutMs = f.integer(o, "fadeOutMs", w, false); }
                 if (c.id != null && dur != null && c.text != null) {
                     c.sourceInMs = 0;
                     c.sourceOutMs = dur;
@@ -530,6 +532,8 @@ public final class ProjectFile {
                     co.add("text", writeText(c.text));
                     if (c.animIn != null) co.add("animIn", writeAnim(c.animIn));
                     if (c.animOut != null) co.add("animOut", writeAnim(c.animOut));
+                    if (c.fadeIn() > 0) co.addProperty("fadeInMs", c.fadeIn());
+                    if (c.fadeOut() > 0) co.addProperty("fadeOutMs", c.fadeOut());
                     if (c.groupId != null) co.addProperty("groupId", c.groupId);
                     if (c.label != null) co.addProperty("label", c.label);
                     clips.add(co);

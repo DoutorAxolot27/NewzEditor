@@ -53,8 +53,11 @@ public final class TextFramesFx implements Exporter.TextFrames {
         long dur = c.durationMs();
         int n = Math.max(1, (int) Math.round(dur * fps / 1000.0));
         double step = 1.0 / fps;
-        int in = c.animIn == null ? 0 : (int) Math.ceil(c.animIn.durationMs * fps / 1000.0);
-        int out = c.animOut == null ? 0 : (int) Math.ceil(c.animOut.durationMs * fps / 1000.0);
+        // animação ou fade (aba Fade), o que for mais longo de cada lado
+        long inMs = Math.max(c.animIn == null ? 0 : c.animIn.durationMs, c.fadeIn());
+        long outMs = Math.max(c.animOut == null ? 0 : c.animOut.durationMs, c.fadeOut());
+        int in = (int) Math.ceil(inMs * fps / 1000.0);
+        int out = (int) Math.ceil(outMs * fps / 1000.0);
         if (in + out > n) { in = Math.min(in, n); out = Math.max(0, n - in); }
         List<Frame> frames = new ArrayList<>();
         for (int j = 0; j < in; j++) frames.add(new Frame(Math.round(j * 1000 / fps), step));

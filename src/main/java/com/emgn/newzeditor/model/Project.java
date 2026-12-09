@@ -227,6 +227,23 @@ public final class Project {
             fadeInMs = fi > 0 ? fi : null;
             fadeOutMs = fo > 0 ? fo : null;
         }
+
+        /** Texto com a animação "fade" (antiga): vira o fade da aba Fade, que faz o mesmo. Devolve se mudou. */
+        public boolean animFadeToFade() {
+            if (!isText()) return false;
+            boolean changed = false;
+            if (animIn != null && "fade".equals(animIn.type)) { fadeInMs = Math.max(fadeIn(), animIn.durationMs); animIn = null; changed = true; }
+            if (animOut != null && "fade".equals(animOut.type)) { fadeOutMs = Math.max(fadeOut(), animOut.durationMs); animOut = null; changed = true; }
+            if (changed) fitFades();
+            return changed;
+        }
+    }
+
+    /** No editor: textos com a animação "fade" passam a usar o fade da aba Fade (a mesma conta). */
+    public boolean textAnimFadesToFades() {
+        boolean changed = false;
+        for (Track t : tracks) for (Clip c : t.clips) changed |= c.animFadeToFade();
+        return changed;
     }
 
     /** Texto de um trecho da faixa de texto. Posição e tamanho são relativos ao quadro do vídeo. */

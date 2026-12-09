@@ -89,10 +89,27 @@ final class FolderBrowser {
         alignTopLeft(empty);
         VBox.setVgrow(area, Priority.ALWAYS);
         box = new VBox(6, head, area);
+        SoundPreview.onChange(() -> { tree.refresh(); found.refresh(); }); // ▶ vira ■ no que está tocando
         refresh();
     }
 
     Node node() { return box; }
+
+    /** Tipo de arquivo à mostra (aba Música = só sons; Por cima = vídeos e imagens; null = tudo). Pastas continuam aparecendo. */
+    static volatile Project.TrackKind kindFilter;
+
+    static boolean fits(Path p) {
+        if (kindFilter == null) return true;
+        boolean audio = EditorApp.isAudioOnly(p.toString());
+        return kindFilter == Project.TrackKind.AUDIO ? audio : !audio;
+    }
+
+    /** Troca o tipo à mostra e remonta a árvore (e a pesquisa). */
+    void setKind(Project.TrackKind k) {
+        if (k == kindFilter) return;
+        kindFilter = k;
+        refresh();
+    }
 
     private final Label empty = placeholder();
 
@@ -226,7 +243,7 @@ final class FolderBrowser {
             loaded = true;
             ObservableList<TreeItem<Path>> list = FXCollections.observableArrayList();
             for (Path p : LinkedFolders.children(getValue()))
-                list.add(Files.isDirectory(p) ? new DirItem(p) : new TreeItem<>(p));
+                { if (Files.isDirectory(p)) list.add(new DirItem(p)); else if (fits(p)) list.add(new TreeItem<>(p)); }
             super.getChildren().setAll(list);
         }
     }
@@ -242,7 +259,8 @@ final class FolderBrowser {
                 if (!Files.isDirectory(p)) name += " · " + t("não encontrada");
             }
             setText(name);
-            setGraphic(Icons.icon(dir ? Icons.OPEN : EditorApp.isAudioOnly(p.toString()) ? Icons.MUSIC : Icons.MOVIE));
+            // som: o ícone vira o botão de ouvir antes de pôr
+            setGraphic(dir ? Icons.icon(Icons.OPEN) : EditorApp.isAudioOnly(p.toString()) ? SoundPreview.button(p) : Icons.icon(Icons.MOVIE));
             setTooltip(new Tooltip(dir ? p.toString() : p + "\n" + t("Clique duplo: pôr no projeto (sem copiar)") + "\n" + t("Arraste para a timeline")));
             setOnDragDetected(e -> {
                 Path f = getItem();
@@ -297,7 +315,7 @@ final class FolderBrowser {
         for (Path p : LinkedFolders.children(dir)) {
             if (out.size() >= MAX_FOUND) return;
             if (Files.isDirectory(p)) search(p, f, out, depth + 1, id);
-            else if (EditorApp.matches(p.getFileName().toString(), f)) out.add(p);
+            else if (fits(p) && EditorApp.matches(p.getFileName().toString(), f)) out.add(p);
         }
     }
 
@@ -310,7 +328,7 @@ final class FolderBrowser {
             where.getStyleClass().add("dica");
             VBox text = new VBox(1, name, where);
             text.setMinWidth(0);
-            HBox row = new HBox(8, Icons.icon(EditorApp.isAudioOnly(p.toString()) ? Icons.MUSIC : Icons.MOVIE), text);
+            HBox row = new HBox(8, EditorApp.isAudioOnly(p.toString()) ? SoundPreview.button(p) : Icons.icon(Icons.MOVIE), text);
             row.setAlignment(Pos.CENTER_LEFT);
             setText(null);
             setGraphic(row);

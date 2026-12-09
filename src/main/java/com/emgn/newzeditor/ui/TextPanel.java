@@ -64,11 +64,10 @@ final class TextPanel {
     private final PauseTransition typing = new PauseTransition(Duration.millis(900));
 
     /** Tipos de animação, na ordem do menu (o primeiro é "nenhuma"). */
-    static final List<String> TYPES = List.of("", "fade", "slide-up", "slide-down", "slide-left", "slide-right", "zoom", "pop", "typewriter");
+    static final List<String> TYPES = List.of("", "slide-up", "slide-down", "slide-left", "slide-right", "zoom", "pop", "typewriter");
 
     static String animName(String type) {
         return switch (type) {
-            case "fade" -> t("Esmaecer");
             case "slide-up" -> t("Subir");
             case "slide-down" -> t("Descer");
             case "slide-left" -> t("Deslizar para a esquerda");

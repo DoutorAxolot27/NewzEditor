@@ -145,6 +145,11 @@ public final class PreviewPlayer {
     /** Onde o player da prévia está no original agora (-1 sem player). */
     long mediaMsForTest() { return current == null ? -1 : Math.round(current.getCurrentTime().toMillis()); }
 
+    /** Fade da imagem do trecho da principal (0 a 1): some até o preto. */
+    public void setImageFade(double g) { ColorEffect.setFade(view, g); }
+    /** Só para o autoteste: opacidade da imagem da principal agora. */
+    double imageOpacityForTest() { return view.getOpacity(); }
+
     /** Reaplica as cores do trecho na tela (depois de mexer no painel Ajustar cores). */
     public void refreshColor() { applyColor(); }
 

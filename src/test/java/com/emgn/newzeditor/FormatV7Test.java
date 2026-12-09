@@ -21,7 +21,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Formato v7: fade do som no trecho (fadeInMs, fadeOutMs). */
+/** Formato v7: fade do trecho (fadeInMs, fadeOutMs): som e imagem, em vídeo, imagem, som e texto. */
 class FormatV7Test {
     @TempDir Path tmp;
 
@@ -67,6 +67,8 @@ class FormatV7Test {
         assertEquals(0.5, c.fadeGain(3000), 1e-9, "no meio do fade de saída");
         assertEquals(0, c.fadeGain(4000), 1e-9);
         assertEquals(", afade=t=in:st=0:d=1.000,afade=t=out:st=2.000:d=2.000".replace(" ", ""), Exporter.soundFades(c));
+        assertEquals(",fade=t=in:st=0:d=1.000,fade=t=out:st=2.000:d=2.000", Exporter.imageFades(c, false), "principal: some até o preto");
+        assertEquals(",fade=t=in:st=0:d=1.000:alpha=1,fade=t=out:st=2.000:d=2.000:alpha=1", Exporter.imageFades(c, true), "por cima: some deixando ver o de baixo");
         // trecho encurtado: os fades encolhem para caber
         c.sourceOutMs = 1500;
         c.fitFades();
@@ -98,7 +100,37 @@ class FormatV7Test {
         assertTrue(tooLong.contains("passa da duração do trecho"), tooLong);
         String image = FormatV2Test.problems(v7("", "").replace("\"media\":[", "\"media\":[{\"id\":\"m9\",\"path\":\"midia/foto.png\"},")
                 .replace("\"id\":\"f2\",\"kind\":\"any\",\"clips\":[]", "\"id\":\"f2\",\"kind\":\"any\",\"clips\":[{\"id\":\"i1\",\"mediaId\":\"m9\",\"timelineStartMs\":0,\"sourceInMs\":0,\"sourceOutMs\":5000,\"fadeInMs\":500}]")).toString();
-        assertTrue(image.contains("imagem não tem som"), image);
+        assertFalse(image.contains("fadeInMs"), "imagem agora pode ter fade (some aos poucos): " + image);
+        String textV6 = FormatV2Test.problems(v7("", "").replace("\"formatVersion\":7", "\"formatVersion\":6").replace(TEXT_SLOT, TEXT_SLOT_FADE)).toString();
+        assertTrue(textV6.contains("campo desconhecido \"fadeInMs\""), textV6);
+        String textTooLong = FormatV2Test.problems(v7("", "").replace(TEXT_SLOT, TEXT_SLOT_FADE.replace("\"fadeOutMs\":300", "\"fadeOutMs\":2000"))).toString();
+        assertTrue(textTooLong.contains("passa da duração do trecho"), textTooLong);
+    }
+
+    static final String TEXT_SLOT = "\"id\":\"f2\",\"kind\":\"any\",\"clips\":[]";
+    static final String TEXT_SLOT_FADE = "\"id\":\"f2\",\"kind\":\"any\",\"clips\":[{\"id\":\"t1\",\"timelineStartMs\":0,\"durationMs\":2000,\"text\":{\"content\":\"oi\"},\"fadeInMs\":400,\"fadeOutMs\":300}]";
+
+    /** Aba Fade: texto também tem fade; o "Esmaecer" antigo vira o fade (mesma conta). */
+    @Test
+    void textoComFadeEEsmaecerAntigo() throws Exception {
+        String json = v7("", "").replace(TEXT_SLOT, TEXT_SLOT_FADE);
+        assertTrue(FormatV2Test.schema("newzeditor-projeto.v7.schema.json").validate(new ObjectMapper().readTree(json)).isEmpty());
+        List<Problem> pr = FormatV2Test.problems(json);
+        assertTrue(pr.stream().filter(x -> x.kind() != Problem.Kind.MEDIA_MISSING).noneMatch(Problem::isError), pr.toString());
+        Project p = ProjectFile.parse(json, new ArrayList<>());
+        assertEquals(400L, p.clip("t1").fadeInMs);
+        String out = ProjectFile.toJson(p);
+        assertTrue(out.contains("\"fadeInMs\": 400") && out.contains("\"fadeOutMs\": 300"), out);
+        // texto antigo com a animação "fade": no editor vira fadeInMs/fadeOutMs; slide continua slide
+        Project old = ProjectFile.parse(v7("", "").replace(TEXT_SLOT, TEXT_SLOT.replace("[]",
+                "[{\"id\":\"t2\",\"timelineStartMs\":0,\"durationMs\":2000,\"text\":{\"content\":\"oi\"},\"animIn\":{\"type\":\"fade\",\"durationMs\":300},\"animOut\":{\"type\":\"slide-up\",\"durationMs\":500}}]")), new ArrayList<>());
+        assertTrue(old.textAnimFadesToFades());
+        Project.Clip t2 = old.clip("t2");
+        assertNull(t2.animIn);
+        assertEquals(300L, t2.fadeInMs);
+        assertEquals("slide-up", t2.animOut.type);
+        assertNull(t2.fadeOutMs);
+        assertFalse(old.textAnimFadesToFades(), "a segunda vez não muda nada");
     }
 
     @Test
@@ -110,7 +142,7 @@ class FormatV7Test {
         assertTrue(diff.contains("Trecho c1") && diff.contains("fade de entrada"), diff);
     }
 
-    /** MP4 de verdade: com 1,5 s de fade de entrada no c1, o som começa baixo e chega ao volume cheio. */
+    /** MP4 de verdade: com 1,5 s de fade de entrada no c1, o som e a imagem começam baixos e chegam ao cheio. */
     @Test
     void mp4ComOSomSubindoNoComeco() throws Exception {
         Path dir = ProjectCoreTest.copyExample(tmp);
@@ -128,6 +160,19 @@ class FormatV7Test {
         assertTrue(start < full * 0.25, "começo baixo: " + start + " vs " + full);
         assertTrue(mid > start && mid < full * 0.75, "no meio do fade, no meio do caminho: " + mid);
         assertTrue(end < full * 0.25, "fim baixo: " + end + " vs " + full);
+        // aba Fade: a imagem também vem do preto e volta ao preto
+        double lStart = luma(mp4, 100), lMid = luma(mp4, 750), lFull = luma(mp4, 2500), lEnd = luma(mp4, total - 100);
+        assertTrue(lStart < lFull * 0.25, "imagem escura no começo: " + lStart + " vs " + lFull);
+        assertTrue(lMid > lStart && lMid < lFull * 0.8, "imagem no meio do caminho: " + lMid);
+        assertTrue(lEnd < lFull * 0.25, "imagem escura no fim: " + lEnd + " vs " + lFull);
+    }
+
+    /** Brilho médio (0 a 255) do quadro em tMs. */
+    static double luma(Path f, long tMs) throws Exception {
+        byte[] px = ExportTest.ffmpeg("-ss", ExportTest.secs(tMs), "-i", f.toString(), "-frames:v", "1", "-vf", "scale=32:18,format=gray", "-f", "rawvideo", "-");
+        double sum = 0;
+        for (byte v : px) sum += v & 0xff;
+        return sum / Math.max(1, px.length);
     }
 
     /** Volume (RMS) de 100 ms do som em volta de tMs. */

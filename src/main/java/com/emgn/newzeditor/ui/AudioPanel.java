@@ -16,7 +16,7 @@ import javafx.scene.layout.VBox;
 
 /**
  * Painel "Áudio" do trecho escolhido (ícone na barra da direita, como no Clipchamp):
- * volume de 0 a 200 % numa régua e um botão de mudo. Cada mudança vira um passo do desfazer.
+ * volume de 0 a 200 % numa régua e um botão de mudo (o fade fica na aba Fade). Cada mudança vira um passo do desfazer.
  */
 final class AudioPanel {
     private final EditorApp app;
@@ -30,10 +30,6 @@ final class AudioPanel {
     private final Label previewNote = new Label();
     /** Volume final (faixa × trecho), quando a faixa também tem volume. */
     private final Label totalNote = new Label();
-    /** Fade do som (v7): de 0 a 10 s (ou a duração do trecho), em segundos na régua. */
-    final Slider fadeIn = new Slider(0, 10, 0), fadeOut = new Slider(0, 10, 0);
-    private final Label fadeInText = new Label("0 s"), fadeOutText = new Label("0 s");
-    private final VBox fadeBox = new VBox(8);
     private String clipId;
     private boolean filling;
     /** Volume antes do mudo, para o botão desfazer o mudo. */
@@ -83,47 +79,11 @@ final class AudioPanel {
         previewNote.getStyleClass().add("dica");
         empty.setWrapText(true);
         empty.getStyleClass().add("dica");
-        Label fadeTitle = new Label(t("Fade do som"));
-        fadeTitle.getStyleClass().add("titulo-grupo");
-        Label fadeHint = new Label(t("O som sobe do zero no começo do trecho e desce até o zero no fim."));
-        fadeHint.setWrapText(true);
-        fadeHint.getStyleClass().add("dica");
-        fadeBox.getChildren().addAll(fadeTitle, fadeRow(t("Entrada"), fadeIn, fadeInText), fadeRow(t("Saída"), fadeOut, fadeOutText), fadeHint);
         body.getChildren().addAll(volHead, volRow, totalNote, previewNote);
-        body.getChildren().add(fadeBox);
         VBox group = new VBox(body);
         group.getStyleClass().add("grupo-config");
         root.getChildren().addAll(head, empty, group);
         root.setPadding(new Insets(12));
-    }
-
-    /** Uma régua de fade: nome, régua e valor; grava um passo do desfazer ao soltar. */
-    private HBox fadeRow(String name, Slider s, Label value) {
-        Label l = new Label(name);
-        l.setMinWidth(64);
-        value.getStyleClass().add("valor");
-        value.setMinWidth(44);
-        s.setFocusTraversable(false);
-        s.setBlockIncrement(0.1);
-        HBox.setHgrow(s, Priority.ALWAYS);
-        s.setMaxWidth(Double.MAX_VALUE);
-        s.valueProperty().addListener((o, a, b) -> {
-            value.setText(secs(b.doubleValue()));
-            if (!filling && !s.isValueChanging()) applyFades();
-        });
-        s.valueChangingProperty().addListener((o, a, b) -> { if (!b && !filling) applyFades(); });
-        HBox row = new HBox(8, l, s, value);
-        row.setAlignment(Pos.CENTER_LEFT);
-        return row;
-    }
-
-    private static String secs(double v) {
-        return String.format(java.util.Locale.getDefault(), "%.1f s", v);
-    }
-
-    private void applyFades() {
-        if (clipId == null) return;
-        app.setClipFades(clipId, Math.round(fadeIn.getValue() * 1000), Math.round(fadeOut.getValue() * 1000));
     }
 
     Node node() { return root; }
@@ -150,14 +110,6 @@ final class AudioPanel {
         totalNote.setVisible(showTotal); totalNote.setManaged(showTotal);
         if (showTotal) totalNote.setText(tr.muted ? t("A faixa {0} está muda: este trecho não toca.", tr.id.toUpperCase(java.util.Locale.ROOT))
                 : t("Com o volume da faixa {0} ({1}%), fica {2}% no total.", tr.id.toUpperCase(java.util.Locale.ROOT), Math.round(tv * 100), Math.round(tv * pct)));
-        // fade: só trecho com som (imagem e texto não têm); a régua vai até 10 s ou a duração do trecho
-        com.emgn.newzeditor.model.Project.Media media = app.project == null ? null : app.project.media(c.mediaId);
-        boolean sound = !c.isText() && !(media != null && com.emgn.newzeditor.io.MediaPaths.isImage(media.path));
-        fadeBox.setVisible(sound); fadeBox.setManaged(sound);
-        double max = Math.max(0.1, Math.min(10, c.durationMs() / 1000.0));
-        fadeIn.setMax(max); fadeOut.setMax(max);
-        fadeIn.setValue(c.fadeIn() / 1000.0); fadeOut.setValue(c.fadeOut() / 1000.0);
-        fadeInText.setText(secs(fadeIn.getValue())); fadeOutText.setText(secs(fadeOut.getValue()));
         mute.setGraphic(Icons.icon(pct == 0 ? Icons.MUTED : Icons.VOLUME));
         mute.setTooltip(new javafx.scene.control.Tooltip(pct == 0 ? t("Tirar o mudo") : t("Deixar mudo")));
         filling = false;

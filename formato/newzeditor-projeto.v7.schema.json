@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://emgngroup.com/newzeditor/projeto.v7.schema.json",
   "title": "Projeto NewzEditor v7",
-  "description": "Montagem de vídeo com faixas. A faixa principal (main) é uma sequência de trechos sem buracos; as outras faixas têm posição explícita na timeline. Legendas presas aos trechos. v3: texto animado e blocos (groups). v4: faixas livres (kind any: vídeo, imagem, som e texto na mesma faixa) e ajuste de cores do trecho (color). v5: marcadores (markers) com pedidos para a IA. v6: velocidade do trecho (speed). v7: fade do som no trecho (fadeInMs, fadeOutMs). Todos os tempos são milissegundos inteiros.",
+  "description": "Montagem de vídeo com faixas. A faixa principal (main) é uma sequência de trechos sem buracos; as outras faixas têm posição explícita na timeline. Legendas presas aos trechos. v3: texto animado e blocos (groups). v4: faixas livres (kind any: vídeo, imagem, som e texto na mesma faixa) e ajuste de cores do trecho (color). v5: marcadores (markers) com pedidos para a IA. v6: velocidade do trecho (speed). v7: fade de entrada e saída do trecho, som e imagem (fadeInMs, fadeOutMs), também no texto. Todos os tempos são milissegundos inteiros.",
   "type": "object",
   "additionalProperties": false,
   "required": ["format", "formatVersion", "timeUnit", "media", "tracks", "captions"],
@@ -194,12 +194,12 @@
           "maximum": 4
         },
         "fadeInMs": {
-          "description": "Fade de entrada do som (v7), em ms da timeline: o som sobe do zero até o volume do trecho. Só vídeo e som (imagem não tem som). fadeInMs + fadeOutMs no máximo a duração do trecho na timeline.",
+          "description": "Fade de entrada (v7), em ms da timeline: o som sobe do zero e a imagem aparece aos poucos (na faixa principal, vem do preto; por cima, deixa ver o que está embaixo). Vale para vídeo, imagem e som. fadeInMs + fadeOutMs no máximo a duração do trecho na timeline.",
           "type": "integer",
           "minimum": 0
         },
         "fadeOutMs": {
-          "description": "Fade de saída do som (v7), em ms da timeline: o som desce até o zero no fim do trecho.",
+          "description": "Fade de saída (v7), em ms da timeline: o som desce até o zero e a imagem some aos poucos no fim do trecho.",
           "type": "integer",
           "minimum": 0
         }
@@ -263,6 +263,8 @@
         },
         "animIn": { "description": "Animação de entrada (começa no início do trecho).", "$ref": "#/$defs/anim" },
         "animOut": { "description": "Animação de saída (termina no fim do trecho).", "$ref": "#/$defs/anim" },
+        "fadeInMs": { "description": "Fade de entrada do texto (v7), em ms: aparece aos poucos. Prefira isto à animação \"fade\" (o editor converte). fadeInMs + fadeOutMs no máximo durationMs.", "type": "integer", "minimum": 0 },
+        "fadeOutMs": { "description": "Fade de saída do texto (v7), em ms: some aos poucos no fim.", "type": "integer", "minimum": 0 },
         "groupId": { "$ref": "#/$defs/groupId" },
         "label": { "type": "string" }
       }

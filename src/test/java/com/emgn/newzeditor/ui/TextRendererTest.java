@@ -10,9 +10,24 @@ class TextRendererTest {
 
     static Project.Clip clip(String in, String out) {
         Project.Clip c = TextRenderer.newTextClip("x1", 0, 3000, "Olá");
+        c.fadeInMs = null; // só a animação (o texto novo já vem com fade de 0,3 s)
+        c.fadeOutMs = null;
         c.animIn = in == null ? null : TextRenderer.anim(in, 400);
         c.animOut = out == null ? null : TextRenderer.anim(out, 400);
         return c;
+    }
+
+    @Test
+    void textoNovoVemComFadeDaAbaFade() {
+        Project.Clip c = TextRenderer.newTextClip("x1", 0, 3000, "Olá");
+        assertNull(c.animIn);
+        assertEquals(0, TextRenderer.state(c, 0, 3000).alpha(), 1e-9);
+        assertEquals(0.5, TextRenderer.state(c, 150, 3000).alpha(), 1e-9);
+        assertEquals(1, TextRenderer.state(c, 1500, 3000).alpha(), 1e-9);
+        // o MP4 desenha cada quadro do fade (não só um quadro parado)
+        var plan = TextFramesFx.plan(c, 30);
+        assertTrue(plan.size() >= 18, "quadros: " + plan.size());
+        assertEquals(1, TextRenderer.state(c, plan.get(9).atMs(), 3000).alpha(), 1e-9, "o quadro parado do meio é o texto inteiro");
     }
 
     @Test

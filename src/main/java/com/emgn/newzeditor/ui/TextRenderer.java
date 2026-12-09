@@ -47,6 +47,7 @@ public final class TextRenderer {
                 default -> { }
             }
         }
+        alpha *= c.fadeGain(t); // aba Fade: entrada e saída do texto
         return new State(Math.max(0, Math.min(1, alpha)), dx, dy, Math.max(0.01, scale), chars);
     }
 
@@ -139,7 +140,7 @@ public final class TextRenderer {
         g.restore();
     }
 
-    /** Texto novo com o estilo padrão: branco, negrito, com contorno preto, no meio, entrando e saindo com "fade". */
+    /** Texto novo com o estilo padrão: branco, negrito, com contorno preto, no meio, entrando e saindo com fade de 0,3 s. */
     public static Project.Clip newTextClip(String id, long startMs, long durationMs, String content) {
         Project.Clip c = new Project.Clip();
         c.id = id;
@@ -153,8 +154,8 @@ public final class TextRenderer {
         tx.bold = true;
         tx.outlineColor = "#000000";
         c.text = tx;
-        c.animIn = anim("fade", 300);
-        c.animOut = anim("fade", 300);
+        c.fadeInMs = 300L; // aba Fade
+        c.fadeOutMs = 300L;
         return c;
     }
 

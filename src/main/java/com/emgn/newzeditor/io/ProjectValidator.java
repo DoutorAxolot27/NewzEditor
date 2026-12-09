@@ -105,6 +105,7 @@ public final class ProjectValidator {
                         out.add(Problem.error(Kind.RANGE, w, "timelineStartMs não pode ser negativo (" + c.timelineStartMs + ")"));
                     if (c.durationMs() <= 0)
                         out.add(Problem.error(Kind.RANGE, w, "durationMs precisa ser maior que 0 (" + c.durationMs() + ")"));
+                    checkFades(c, w, out);
                     continue;
                 }
                 Project.Media m = p.media(c.mediaId);
@@ -127,15 +128,7 @@ public final class ProjectValidator {
                     else if (m != null && MediaPaths.isImage(m.path))
                         out.add(Problem.error(Kind.STRUCTURE, w, "imagem não tem velocidade: tire \"speed\""));
                 }
-                if (c.fadeInMs != null || c.fadeOutMs != null) {
-                    if ((c.fadeInMs != null && c.fadeInMs < 0) || (c.fadeOutMs != null && c.fadeOutMs < 0))
-                        out.add(Problem.error(Kind.RANGE, w, "fadeInMs e fadeOutMs não podem ser negativos"));
-                    else if (m != null && MediaPaths.isImage(m.path))
-                        out.add(Problem.error(Kind.STRUCTURE, w, "imagem não tem som: tire \"fadeInMs\" e \"fadeOutMs\""));
-                    else if (c.fadeIn() + c.fadeOut() > c.durationMs())
-                        out.add(Problem.error(Kind.RANGE, w, "fadeInMs + fadeOutMs (" + (c.fadeIn() + c.fadeOut())
-                                + ") passa da duração do trecho na timeline (" + c.durationMs() + ")"));
-                }
+                checkFades(c, w, out);
                 if (t.main && c.timelineStartMs != null)
                     out.add(Problem.error(Kind.STRUCTURE, w, "na faixa principal a posição é calculada: tire \"timelineStartMs\""));
                 if (!t.main && c.timelineStartMs == null)
@@ -226,6 +219,16 @@ public final class ProjectValidator {
         }
         if (anims > c.durationMs() && c.durationMs() > 0)
             out.add(Problem.warning(Kind.RANGE, w, "entrada + saída (" + anims + " ms) passam do tempo do texto (" + c.durationMs() + " ms)"));
+    }
+
+    /** Fade de entrada e saída (v7): som e imagem de vídeo, imagem, som e texto. */
+    private static void checkFades(Project.Clip c, String w, List<Problem> out) {
+        if (c.fadeInMs == null && c.fadeOutMs == null) return;
+        if ((c.fadeInMs != null && c.fadeInMs < 0) || (c.fadeOutMs != null && c.fadeOutMs < 0))
+            out.add(Problem.error(Kind.RANGE, w, "fadeInMs e fadeOutMs não podem ser negativos"));
+        else if (c.fadeIn() + c.fadeOut() > c.durationMs())
+            out.add(Problem.error(Kind.RANGE, w, "fadeInMs + fadeOutMs (" + (c.fadeIn() + c.fadeOut())
+                    + ") passa da duração do trecho na timeline (" + c.durationMs() + ")"));
     }
 
     private static void checkColor(Project.ColorAdjust c, String w, List<Problem> out) {

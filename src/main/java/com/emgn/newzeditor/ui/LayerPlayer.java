@@ -172,6 +172,8 @@ final class LayerPlayer {
                 }
             }
             if (layer != null) showLayer(t, layer, active);
+            // fade da imagem: o vídeo/imagem por cima some e deixa ver o que está embaixo
+            if (layer != null && active != null) layer.box.setOpacity(active.fadeGain(ms - active.timelineStartMs));
         }
     }
 

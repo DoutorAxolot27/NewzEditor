@@ -430,7 +430,8 @@ public final class Exporter {
             graph.append(v).append(speedVideo(c)).append("scale=").append(w).append(':').append(h)
                  .append(":force_original_aspect_ratio=decrease,pad=").append(w).append(':').append(h)
                  .append(":(ow-iw)/2:(oh-ih)/2:black,setsar=1").append(colorFilters(c.color, false)).append(",fps=").append(fpsStr)
-                 .append(",format=yuv420p,trim=duration=").append(dur).append(",setpts=PTS-STARTPTS[v").append(i).append("];");
+                 .append(",format=yuv420p,trim=duration=").append(dur).append(",setpts=PTS-STARTPTS")
+                 .append(imageFades(c, false)).append("[v").append(i).append("];");
             graph.append(a).append("aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo").append(speedAudio(c)).append(",apad,atrim=duration=")
                  .append(dur).append(",asetpts=PTS-STARTPTS");
             double vol = volumeOf(c);
@@ -487,7 +488,7 @@ public final class Exporter {
                          .append(":force_original_aspect_ratio=decrease,fps=").append(fpsStr)
                          .append(",format=").append(image ? "rgba" : "yuva420p").append(colorFilters(c.color, true))
                          .append(",trim=duration=").append(secs(d))
-                         .append(",setpts=PTS-STARTPTS+").append(secs(s)).append("/TB").append(layer);
+                         .append(",setpts=PTS-STARTPTS").append(imageFades(c, true)).append(",setpts=PTS+").append(secs(s)).append("/TB").append(layer);
                     graph.append(';').append(last).append(layer)
                          .append("overlay=x=(W-w)/2:y=(H-h)/2:eof_action=pass:repeatlast=0")
                          .append(":enable='gte(t,").append(secs(s)).append(")*lt(t,").append(secs(s + d)).append(")'").append(out2);
@@ -669,6 +670,16 @@ public final class Exporter {
     }
 
     /** Fade do som do trecho (v7): afade de entrada e de saída, contados do começo do trecho na timeline. Vazio sem fade. */
+    /** Fade da imagem do trecho (aba Fade): com alpha, some deixando ver o de baixo; sem, some até o preto. Tempo contado do começo do trecho. */
+    public static String imageFades(Project.Clip c, boolean alpha) {
+        StringBuilder sb = new StringBuilder();
+        long d = c.durationMs(), fi = Math.min(c.fadeIn(), d), fo = Math.min(c.fadeOut(), d);
+        String a = alpha ? ":alpha=1" : "";
+        if (fi > 0) sb.append(",fade=t=in:st=0:d=").append(secs(fi)).append(a);
+        if (fo > 0) sb.append(",fade=t=out:st=").append(secs(d - fo)).append(":d=").append(secs(fo)).append(a);
+        return sb.toString();
+    }
+
     public static String soundFades(Project.Clip c) {
         StringBuilder sb = new StringBuilder();
         long d = c.durationMs(), fi = Math.min(c.fadeIn(), d), fo = Math.min(c.fadeOut(), d);
