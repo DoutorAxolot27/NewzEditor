@@ -93,6 +93,49 @@ final class FullPreviewWindow {
     /** Reaberturas seguidas sem o player começar (cada uma espera o dobro: com o computador ocupado ele demora a abrir). */
     private int stuckTries;
     int fixesForTest;
+    /** Vezes que a imagem ficou parada (ou preta) com o som e o relógio andando e o player foi trocado. */
+    int frozenForTest;
+    /** Para provar o defeito no autoteste: $env:NEWZ_SEM_VIGIA_IMAGEM="1" desliga o vigia da imagem. */
+    private static final boolean NO_FRAME_WATCH = System.getenv("NEWZ_SEM_VIGIA_IMAGEM") != null;
+
+    /** Vigia da imagem (o mesmo defeito do player da prévia normal): o JavaFX às vezes para de mandar quadros depois de pular ou trocar de pedaço. */
+    private long frameHash, frameSinceNs, frameSincePos, lastFrameProbe;
+    /** Trocas por imagem parada em cada pedaço (no máximo 2: uma cena parada de verdade não fica trocando sempre). */
+    private final java.util.Map<String, Integer> frozenFixes = new java.util.HashMap<>();
+    private final javafx.scene.SnapshotParameters frameParams = new javafx.scene.SnapshotParameters();
+
+    /** Conta rápida da imagem que está na tela (o vídeo em 24 px de largura). */
+    long viewHash() {
+        double k = 24 / Math.max(24, view.getBoundsInLocal().getWidth());
+        frameParams.setTransform(javafx.scene.transform.Transform.scale(k, k));
+        javafx.scene.image.WritableImage img = view.snapshot(frameParams, null);
+        javafx.scene.image.PixelReader pr = img.getPixelReader();
+        long h = 1125899906842597L;
+        if (pr != null) for (int y = 0; y < (int) img.getHeight(); y++) for (int x = 0; x < (int) img.getWidth(); x++) h = 31 * h + pr.getArgb(x, y);
+        return h;
+    }
+
+    /** Olha a imagem 3 vezes por segundo (bem pequena). Igual por mais de 1,2 s com o vídeo andando mais de 1 s: abre um player novo no ponto. */
+    private void watchFrames(long now) {
+        if (NO_FRAME_WATCH) return;
+        List<FullPreview.Chunk> l = chunks;
+        if (!playing || cur == null || cur.getStatus() != MediaPlayer.Status.PLAYING || curIdx < 0 || curIdx >= l.size()) { frameSinceNs = 0; return; }
+        if (now - lastFrameProbe < 300_000_000L) return;
+        lastFrameProbe = now;
+        if (view.getScene() == null || view.getBoundsInLocal().getWidth() < 2) return;
+        long h = viewHash();
+        if (h != frameHash || frameSinceNs == 0) { frameHash = h; frameSinceNs = now; frameSincePos = posMs; return; }
+        if (now - frameSinceNs < 1_200_000_000L || posMs - frameSincePos < 1000) return;
+        String key = l.get(curIdx).key();
+        if (frozenFixes.merge(key, 1, Integer::sum) > 2) return;
+        frozenForTest++;
+        frameSinceNs = 0;
+        long at = Math.min(posMs, l.get(curIdx).endMs() - 300);
+        if (next != null) { next.dispose(); next = null; nextIdx = -1; nextFile = null; }
+        curIdx = -1;
+        disposeCurrent();
+        load(at);
+    }
 
     private void markClock(long offsetInChunk) { wallStartNs = System.nanoTime(); wallOffsetMs = offsetInChunk; }
 
@@ -193,7 +236,8 @@ final class FullPreviewWindow {
         clock.start();
         // um ajudante (PC fraco ou normal) ou dois (PC forte) fazendo pedaços ao mesmo tempo
         for (int n = 0; n < com.emgn.newzeditor.io.PerfProfile.current().previewWorkers(); n++) {
-            Thread worker = new Thread(this::work, "newz-previa-inteira-" + n);
+            int helper = n;
+            Thread worker = new Thread(() -> work(helper), "newz-previa-inteira-" + n);
             worker.setDaemon(true);
             worker.setPriority(Thread.NORM_PRIORITY - 1);
             worker.start();
@@ -258,6 +302,8 @@ final class FullPreviewWindow {
     private void updateButton() { play.setGraphic(Icons.icon(playing ? Icons.PAUSE : Icons.PLAY)); }
 
     private void seek(long ms) {
+        frozenFixes.clear(); // pulou: o vigia pode agir de novo
+        frameSinceNs = 0; // e recomeça a olhar a imagem daqui (o relógio pulou, a imagem ainda não)
         ms = Math.max(0, Math.min(totalMs() - 1, ms));
         if (ms >= totalMs() - 150) { atEnd(); return; }
         posMs = ms;
@@ -298,6 +344,7 @@ final class FullPreviewWindow {
         }
         cur = p;
         loadNs = System.nanoTime();
+        frameSinceNs = 0;
         curIdx = i;
         curFile = f;
         FullPreview.touch(f);
@@ -419,6 +466,7 @@ final class FullPreviewWindow {
                     && cur.getCurrentTime().toMillis() - exp > 1000 && curIdx < l.size() && exp < l.get(curIdx).durationMs() - 200) { fix(exp); return; }
             if (playing && !draggingBar && cur != null && curIdx >= 0 && curIdx < l.size() && cur.getStatus() != MediaPlayer.Status.UNKNOWN)
                 posMs = l.get(curIdx).startMs() + (long) cur.getCurrentTime().toMillis();
+            watchFrames(now);
             if (now - lastDraw > 100_000_000L) { lastDraw = now; draw(); }
             if (now - lastCheck < 250_000_000L) return; // olhar os arquivos 4 vezes por segundo basta
             lastCheck = now;
@@ -468,10 +516,16 @@ final class FullPreviewWindow {
     // ---------------- em segundo plano
 
     /** Faz os pedaços: primeiro o da agulha e os seguintes, depois os de antes; e nivela o som perto da agulha. */
-    private void work() {
+    private void work(int helper) {
         TextFramesFx text = new TextFramesFx();
         while (!closed) {
             List<FullPreview.Chunk> l = chunks;
+            // o 2º ajudante só entra com o pedaço da agulha pronto: antes, ele dividia o processador e a prévia demorava a começar
+            int w = Math.max(0, Math.min(wanted, l.size() - 1));
+            if (helper > 0 && !l.isEmpty() && !FullPreview.ready(dir, l.get(w))) {
+                synchronized (lock) { try { lock.wait(300); } catch (InterruptedException e) { return; } }
+                continue;
+            }
             FullPreview.Chunk todo;
             synchronized (busy) { // dois ajudantes nunca pegam o mesmo pedaço
                 todo = pick(l);
@@ -578,6 +632,7 @@ final class FullPreviewWindow {
     /** Só para o autoteste. */
     List<FullPreview.Chunk> chunksForTest() { return chunks; }
     long positionForTest() { return posMs; }
+    boolean waitingForTest() { return waiting.isVisible(); }
     boolean playingForTest() { return playing && cur != null && cur.getStatus() == MediaPlayer.Status.PLAYING; }
     void seekForTest(long ms) { seek(ms); }
     void toggleForTest() { toggle(); }

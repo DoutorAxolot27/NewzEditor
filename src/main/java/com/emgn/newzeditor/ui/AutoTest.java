@@ -84,6 +84,7 @@ final class AutoTest {
         if ("arrastar".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(3000, () -> dragWhilePlayingTest(() -> finish(null))); return; }
         if ("cores".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(3000, () -> colorPlayTest(() -> finish(null))); return; }
         if ("velocidade".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(3000, () -> speedPlayTest(() -> finish(null))); return; }
+        if ("previa".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(3000, () -> previewJumpTest(() -> finish(null))); return; }
         if ("desempenho".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(Long.parseLong(System.getenv().getOrDefault("NEWZ_AUTOTESTE_ESPERA", "8000")), () -> perfTest(() -> finish(null))); return; }
         if ("congela".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(4000, () -> freezeTest(() -> finish(null))); return; }
         if ("tocar".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(Long.parseLong(System.getenv().getOrDefault("NEWZ_AUTOTESTE_ESPERA", "3000")), () -> playStallTest(() -> finish(null))); return; }
@@ -666,7 +667,7 @@ final class AutoTest {
             check(p > 900 && p < 2500, "o tempo anda tocando, sem pular (" + p + " ms depois de 1,5 s)");
             w.seekForTest(5000);
             after(1000, () -> {
-                check(w.positionForTest() >= 5000 && w.positionForTest() < 7000, "pular para 0:05 continua dali (" + w.positionForTest() + " ms)");
+                check(w.positionForTest() >= 5000 && w.positionForTest() < 7000, "pular para 0:05 continua dali (" + w.positionForTest() + " ms; imagem parada: " + w.frozenForTest + ", vigia: " + w.fixesForTest + ")");
                 shotOf(w.stage, "prova-previa-inteira.png");
                 w.seekForTest(w.chunksForTest().get(w.chunksForTest().size() - 1).endMs() - 300);
                 after(1500, () -> {
@@ -677,7 +678,7 @@ final class AutoTest {
                     double rs = (System.nanoTime() - r0) / 1e9;
                     check(w.playingForTest() && w.positionForTest() > 300, String.format(java.util.Locale.ROOT, "tocar de novo no fim volta do começo (tocando em %.1f s, em %d ms do vídeo)", rs, w.positionForTest()));
                     w.stage.close();
-                    line("   o vigia reabriu o player " + w.fixesForTest + " vez(es)");
+                    line("   o vigia reabriu o player " + w.fixesForTest + " vez(es); imagem parada: " + w.frozenForTest);
                     check(app.fullPreview == null, "fechar a janela para tudo");
                     after(300, this::phaseSpeed);
                 });
@@ -691,6 +692,66 @@ final class AutoTest {
         boolean ok = w.playingForTest() && w.positionForTest() > 300;
         if (!ok && System.nanoTime() - r0 < 10_000_000_000L) { after(200, () -> waitReplay(w, r0, done)); return; }
         done.run();
+    }
+
+    // ---------------- Prévia do vídeo inteiro com pulos (projeto longo, cópia): $env:NEWZ_AUTOTESTE_FASE="previa"
+
+    private void previewJumpTest(Runnable then) {
+        line("");
+        line("P) PRÉVIA DO VÍDEO INTEIRO: pular como o usuário (0:20, 0:14, 0:13) e conferir se a imagem anda");
+        app.player.pause();
+        FullPreviewWindow.open(app, 0);
+        FullPreviewWindow w = app.fullPreview;
+        if (w == null) { check(false, "a janela abre"); then.run(); return; }
+        if (System.getenv("NEWZ_AUTOTESTE_CHEIA") != null) w.stage.setFullScreen(true); // como o usuário: tela cheia e depois volta
+        long t0 = System.nanoTime();
+        waitFor(() -> w.playingForTest(), t0, 120, ok -> {
+            check(ok, String.format(java.util.Locale.ROOT, "começa a tocar (%.1f s)", (System.nanoTime() - t0) / 1e9));
+            after(4000, () -> {
+                if (w.stage.isFullScreen()) w.stage.setFullScreen(false);
+                w.seekForTest(20170);
+                after(700, () -> { w.seekForTest(14120); after(500, () -> { w.seekForTest(13110); after(300, () -> {
+                    w.seekForTest(13390);
+                    sampleFrames(w, 36, new ArrayList<>(), samples -> {
+                        // maior trecho com a mesma imagem enquanto o relógio andou
+                        long worst = 0; int distinct = (int) samples.stream().map(s -> s[1]).distinct().count();
+                        for (int i = 0, j; i < samples.size(); i = j) {
+                            for (j = i + 1; j < samples.size() && samples.get(j)[1] == samples.get(i)[1]; j++) { }
+                            worst = Math.max(worst, samples.get(j - 1)[0] - samples.get(i)[0]);
+                        }
+                        StringBuilder sb = new StringBuilder();
+                        for (long[] s : samples) sb.append(s[0] / 100 / 10.0).append(s[2] == 1 ? "E" : Long.toHexString(s[1] & 0xfff).substring(0, 1)).append(' ');
+                        // relógio parado sem o aviso "Preparando": a prévia travou
+                        long stuck = 0;
+                        for (int i = 0, j; i < samples.size(); i = j) {
+                            for (j = i + 1; j < samples.size() && samples.get(j)[0] == samples.get(i)[0] && samples.get(j)[2] == 0; j++) { }
+                            if (samples.get(i)[2] == 0) stuck = Math.max(stuck, (j - i - 1) * 400L);
+                        }
+                        int waits = (int) samples.stream().filter(s -> s[2] == 1).count();
+                        line("   tempo e imagem a cada 0,4 s: " + sb);
+                        line("   o vigia trocou o player " + w.frozenForTest + " vez(es) por imagem parada e " + w.fixesForTest + " por outros motivos");
+                        check(distinct >= 10, "a imagem muda tocando (" + distinct + " imagens diferentes em " + samples.size() + " olhadas)");
+                        check(stuck <= 2000, "o relógio não fica parado sem o aviso de preparando (pior: " + stuck + " ms; esperando: " + waits * 400 + " ms)");
+                        check(worst <= 2500, "a imagem não fica parada mais de 2,5 s com o relógio andando (pior: " + worst + " ms)");
+                        w.stage.close();
+                        then.run();
+                    });
+                }); }); });
+            });
+        });
+    }
+
+    private void waitFor(java.util.function.BooleanSupplier cond, long t0, int maxS, java.util.function.Consumer<Boolean> done) {
+        if (cond.getAsBoolean()) { done.accept(true); return; }
+        if (System.nanoTime() - t0 > maxS * 1_000_000_000L) { done.accept(false); return; }
+        after(250, () -> waitFor(cond, t0, maxS, done));
+    }
+
+    /** n olhadas de 0,4 s: {posição, conta da imagem}. */
+    private void sampleFrames(FullPreviewWindow w, int n, List<long[]> out, java.util.function.Consumer<List<long[]>> done) {
+        if (out.size() >= n) { done.accept(out); return; }
+        out.add(new long[]{w.positionForTest(), w.viewHash(), w.waitingForTest() ? 1 : 0});
+        after(400, () -> sampleFrames(w, n, out, done));
     }
 
     // ---------------- Desempenho (medida, não falha): $env:NEWZ_AUTOTESTE_FASE="desempenho"

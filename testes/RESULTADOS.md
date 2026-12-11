@@ -1,5 +1,12 @@
 # Resultados dos testes
 
+## 10/12/2026 (28): Prévia do vídeo inteiro com imagem parada (análise das gravações do usuário)
+
+- Gravações quadro a quadro: na janela da Prévia, depois de pular (0:20 → 0:14 → 0:13) o relógio e o som andaram de 0:13 a 0:21, mas a imagem ficou no 1º quadro do pedaço (a placa "Sneaky Snitch"); depois ficou preta na troca de pedaço. O pedaço gravado estava certo (conferido no cache: 0:13–0:19 mostra o personagem). Era o player do JavaFX parando de mandar quadros, o mesmo defeito que a prévia normal já vigiava.
+- Correção: vigia da imagem na janela (olha a imagem 3×/s; parada 1,2 s com o vídeo andando 1 s = player novo no ponto; no máximo 2 vezes por pedaço, recomeça a contar a cada pulo). Com perfil Máximo, o 2º ajudante só começa depois que o pedaço da agulha fica pronto (antes os dois dividiam o processador e a prévia demorava até 26 s para começar).
+- Autoteste novo `$env:NEWZ_AUTOTESTE_FASE="previa"` (cópia do axolote; `NEWZ_AUTOTESTE_CHEIA=1` abre em tela cheia; `NEWZ_SEM_VIGIA_IMAGEM=1` desliga o vigia): repete os pulos do usuário e confere a imagem a cada 0,4 s. Aqui o defeito não apareceu em 4 rodadas (com e sem tela cheia); todas OK. Medida: 720p e 1080p levam quase o mesmo tempo (o peso é ler o original e montar as camadas).
+- `gradlew test` OK; autoteste completo 4 de 4 PASSOU (o vigia da imagem não disparou à toa).
+
 ## 09/12/2026 (27): desempenho para PC fraco e forte, Prévia melhor e lista de mídia sem piscar
 
 - Medida nova: autoteste `$env:NEWZ_AUTOTESTE_FASE="desempenho"` numa cópia do axolote (514 itens, 15:44; 12 núcleos, 16 GB, RTX 2060 SUPER, perfil Máximo). Antes → depois:
