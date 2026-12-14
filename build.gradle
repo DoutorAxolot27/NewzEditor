@@ -48,3 +48,29 @@ tasks.named('run') {
     // Permite: .\gradlew.bat run --args="validar exemplos\corte-simples\projeto.newz.json"
     workingDir = rootDir
 }
+
+// Programa para Windows (NewzEditor.exe com o Java dentro), sem precisar do gradlew:
+//   .\gradlew.bat instalador   →   build\instalador\NewzEditor\NewzEditor.exe
+// Depois, instalador\instalar.ps1 copia para o computador e cria os atalhos (Área de Trabalho e Menu Iniciar).
+// Os projetos, modelos e pastas vinculadas continuam nesta pasta (o programa abre aqui dentro).
+tasks.register('instalador', Exec) {
+    group = 'distribution'
+    description = 'Gera o NewzEditor.exe (jpackage) em build/instalador'
+    dependsOn 'installDist'
+    def out = layout.buildDirectory.dir('instalador').get().asFile
+    doFirst { delete out }
+    def lib = layout.buildDirectory.dir("install/${project.name}/lib").get().asFile
+    commandLine 'jpackage', '--type', 'app-image', '--name', 'NewzEditor',
+            '--input', lib.absolutePath, '--main-jar', "${project.name}-${project.version}.jar",
+            '--main-class', 'com.emgn.newzeditor.Main',
+            '--icon', file('instalador/newzeditor.ico').absolutePath,
+            '--app-version', project.version, '--vendor', 'EMGN Studio',
+            '--description', 'NewzEditor: editor de vídeo',
+            '--java-options', '-Dfile.encoding=UTF-8',
+            '--dest', out.absolutePath
+    doLast {
+        // a pasta do editor tem espaço (o jpackage partiria a opção): vai direto no .cfg, uma linha = uma opção
+        def cfg = new File(out, 'NewzEditor/app/NewzEditor.cfg')
+        cfg.setText(cfg.getText('UTF-8').replace('[JavaOptions]', "[JavaOptions]\njava-options=-Duser.dir=${rootDir.absolutePath.replace('\\', '/')}"), 'UTF-8')
+    }
+}

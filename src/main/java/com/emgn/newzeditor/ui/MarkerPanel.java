@@ -29,7 +29,7 @@ import java.util.List;
  * a resposta de quem fez. O Claude lê os pendentes no JSON, faz e marca "feito".
  */
 final class MarkerPanel {
-    static final String SHORTCUT = "Novo marcador no cursor (pedido para o Claude)";
+    static final String SHORTCUT = "Novo marcador no cursor";
 
     private final EditorApp app;
     private final VBox root = new VBox(12);
@@ -41,6 +41,8 @@ final class MarkerPanel {
     final CheckBox range = new CheckBox(t("Vale por um trecho de"));
     final TextField seconds = new TextField();
     final CheckBox done = new CheckBox(t("Feito"));
+    /** Desligado = anotação só sua (v10 "personal"); ligado = a IA faz o que está escrito. */
+    final CheckBox forAi = new CheckBox(t("Pedido para a IA"));
     private final Label reply = new Label();
     final Button add = new Button(t("Marcador aqui"), Icons.icon(Icons.ADD));
     private String current;
@@ -58,7 +60,7 @@ final class MarkerPanel {
         HBox head = new HBox(8, title, sp, add);
         head.setAlignment(Pos.CENTER_LEFT);
 
-        Label how = new Label(t("Marque um ponto do vídeo e escreva o que o Claude deve fazer ali. Depois peça no chat: \"faz os marcadores do projeto\". Ele faz, marca como feito e conta o que mudou."));
+        Label how = new Label(t("Marque pontos do vídeo com uma anotação para você (a tecla do marcador marca na hora). Para a IA fazer algo ali, ligue \"Pedido para a IA\" e peça no chat: \"faz os marcadores do projeto\". Ela faz, marca como feito e conta o que mudou."));
         how.setWrapText(true);
         how.getStyleClass().add("dica");
         empty.setWrapText(true);
@@ -77,7 +79,7 @@ final class MarkerPanel {
         });
 
         // formulário do marcador escolhido
-        Label noteL = new Label(t("Pedido"));
+        Label noteL = new Label(t("Anotação"));
         noteL.getStyleClass().add("titulo-grupo");
         note.setWrapText(true);
         note.setPrefRowCount(3);
@@ -105,12 +107,18 @@ final class MarkerPanel {
             boolean on = done.isSelected();
             app.changeMarker(current, on ? t("feito") : t("pendente"), m -> m.done = on);
         });
+        forAi.setOnAction(e -> {
+            if (current == null || filling) return;
+            boolean ai = forAi.isSelected();
+            app.changeMarker(current, ai ? t("pedido para a IA") : t("anotação sua"), m -> m.personal = !ai);
+        });
+        forAi.setTooltip(new javafx.scene.control.Tooltip(t("Ligado: quando você pedir no chat \"faz os marcadores\", a IA faz o que está escrito aqui. Desligado: é só uma anotação para você.")));
         reply.setWrapText(true);
         reply.getStyleClass().add("dica");
         Button delete = new Button(t("Apagar marcador"), Icons.icon(Icons.DELETE));
         delete.getStyleClass().add("secundario");
         delete.setOnAction(e -> { if (current != null) app.removeMarker(current); });
-        form.getChildren().addAll(noteL, note, whenRow, rangeRow, done, reply, delete);
+        form.getChildren().addAll(noteL, note, whenRow, rangeRow, forAi, done, reply, delete);
         form.getStyleClass().add("grupo-config");
 
         root.getChildren().addAll(head, how, empty, list, form);
@@ -176,6 +184,8 @@ final class MarkerPanel {
         seconds.setDisable(m.durationMs == null);
         if (!seconds.isFocused()) seconds.setText(m.durationMs == null ? "" : trimSeconds(m.durationMs));
         done.setSelected(m.done);
+        forAi.setSelected(!m.personal);
+        done.setVisible(!m.personal); done.setManaged(!m.personal);
         reply.setText(m.reply == null ? "" : t("Resposta: {0}", m.reply));
         reply.setVisible(m.reply != null);
         reply.setManaged(m.reply != null);
@@ -191,7 +201,7 @@ final class MarkerPanel {
         Project.Marker m = app.project.marker(current);
         String v = note.getText().trim();
         if (m == null || v.equals(m.note)) return;
-        if (v.isEmpty()) { note.setText(m.note); app.setStatus(t("O pedido não pode ficar vazio (para tirar, use Apagar marcador)")); return; }
+        if (v.isEmpty()) { note.setText(m.note); app.setStatus(t("A anotação não pode ficar vazia (para tirar, use Apagar marcador)")); return; }
         app.changeMarker(current, t("pedido"), mk -> mk.note = v);
     }
 
@@ -221,10 +231,10 @@ final class MarkerPanel {
             int n = app.project.markers.indexOf(m) + 1;
             Label num = new Label(String.valueOf(n));
             num.getStyleClass().add("marcador-num");
-            num.setStyle("-fx-background-color: " + (m.done ? "#3fb950" : "#f5a524") + ";");
+            num.setStyle("-fx-background-color: " + TimelineView.markerHex(m) + ";");
             Label at = new Label(m.durationMs == null ? Main.fmt(m.atMs) : Main.fmt(m.atMs) + " → " + Main.fmt(m.atMs + m.durationMs));
             at.getStyleClass().add("dica");
-            Label status = new Label(m.done ? t("feito") : t("pendente"));
+            Label status = new Label(m.personal ? t("anotação") : m.done ? t("feito") : t("pendente"));
             status.getStyleClass().add("dica");
             Region sp = new Region();
             HBox.setHgrow(sp, Priority.ALWAYS);

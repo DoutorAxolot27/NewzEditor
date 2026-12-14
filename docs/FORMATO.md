@@ -1,4 +1,4 @@
-, `corners` (v9: os 4 cantos, perspectiva)# Formato de projeto NewzEditor, versão 9
+# Formato de projeto NewzEditor, versão 10
 
 Um projeto é **um arquivo `.newz.json`** dentro de uma pasta, com as mídias ao lado (normalmente em `midia/`).
 
@@ -9,7 +9,7 @@ meu-video/
     └── clipe.mp4
 ```
 
-Esquema: `formato/newzeditor-projeto.v9.schema.json`. A v9 é a v8 com a **perspectiva e os 4 cantos** da imagem (`transform.corners`: "deixar de lado" e distorcer livre; veja [Perspectiva e 4 cantos](#perspectiva-e-4-cantos-v9)). A v8 trouxe a **posição e o tamanho** da imagem (`transform`: mover, redimensionar, girar e espelhar; veja [Posição e tamanho](#posição-e-tamanho-v8)). A v7 trouxe o **fade** do trecho (`fadeInMs`, `fadeOutMs`: som e imagem, em vídeo, imagem, som e texto; veja [Fade](#fade-v7)). A v6 trouxe a **velocidade do trecho** (`speed`; veja [Velocidade](#velocidade-v6)). A v5 trouxe os **marcadores** (pedidos deixados na timeline para a IA; veja [Marcadores](#marcadores-v5)). A v4 trouxe as **faixas livres** (qualquer item em qualquer faixa extra) e **Ajustar cores** nos trechos (veja [Faixas livres e cores](#faixas-livres-e-cores-v4)). As versões 1 a 8 (`newzeditor-projeto.v1.schema.json` … `v8`) continuam abrindo; ao salvar, o editor grava na v9 e guarda o original como `.v8.bak` (ou `.v1.bak` … `.v7.bak`).
+Esquema: `formato/newzeditor-projeto.v10.schema.json`. A v10 é a v9 com os **filtros** em `color` (`blur` desfoque, `sepia` amarelar, `hue` girar a cor) e os **marcadores pessoais** (`personal`: anotação só para o usuário; veja [Filtros e marcadores pessoais](#filtros-e-marcadores-pessoais-v10)). A v9 é a v8 com a **perspectiva e os 4 cantos** da imagem (`transform.corners`: "deixar de lado" e distorcer livre; veja [Perspectiva e 4 cantos](#perspectiva-e-4-cantos-v9)). A v8 trouxe a **posição e o tamanho** da imagem (`transform`: mover, redimensionar, girar e espelhar; veja [Posição e tamanho](#posição-e-tamanho-v8)). A v7 trouxe o **fade** do trecho (`fadeInMs`, `fadeOutMs`: som e imagem, em vídeo, imagem, som e texto; veja [Fade](#fade-v7)). A v6 trouxe a **velocidade do trecho** (`speed`; veja [Velocidade](#velocidade-v6)). A v5 trouxe os **marcadores** (pedidos deixados na timeline para a IA; veja [Marcadores](#marcadores-v5)). A v4 trouxe as **faixas livres** (qualquer item em qualquer faixa extra) e **Ajustar cores** nos trechos (veja [Faixas livres e cores](#faixas-livres-e-cores-v4)). As versões 1 a 9 (`newzeditor-projeto.v1.schema.json` … `v9`) continuam abrindo; ao salvar, o editor grava na v10 e guarda o original como `.v9.bak` (ou `.v1.bak` … `.v8.bak`).
 
 ## Regras principais
 
@@ -31,7 +31,7 @@ Esquema: `formato/newzeditor-projeto.v9.schema.json`. A v9 é a v8 com a **persp
 - Faixa **antes** da principal: fica atrás do vídeo principal, então só o som toca (lugar normal de músicas e narração).
 - Texto nunca vai na faixa principal; som (arquivo só de áudio) também não.
 
-**Ajustar cores** (`color`, opcional, em trecho de vídeo ou imagem de qualquer faixa): `{ "exposure": 40, "contrast": 20, "saturation": -30, "temperature": 50, "transparency": 10 }`. Os quatro primeiros vão de −100 a 100 (0 = normal); `transparency` vai de 0 a 100 (100 = invisível; na faixa principal escurece até o preto). Campo que falta vale 0. Vale na prévia e no MP4 (as mesmas contas).
+**Ajustar cores** (`color`, opcional, em trecho de vídeo ou imagem de qualquer faixa): `{ "exposure": 40, "contrast": 20, "saturation": -30, "temperature": 50, "transparency": 10 }`. Os quatro primeiros vão de −100 a 100 (0 = normal); `transparency` vai de 0 a 100 (100 = invisível; na faixa principal escurece até o preto). Campo que falta vale 0. Vale na prévia e no MP4 (as mesmas contas). Filtros (v10, no mesmo `color`): `"blur"` de 0 a 100 (desfoque; 100 = borrão de 2 % da altura), `"sepia"` de 0 a 100 (amarelar, foto antiga) e `"hue"` de −180 a 180 (girar a cor, em graus). "Esquentar" é `temperature` positivo.
 
 ## Posição e tamanho (v8)
 
@@ -49,6 +49,11 @@ Trecho de vídeo ou imagem (principal ou por cima) pode mudar de lugar, de taman
 - Campos que faltam valem o normal (`x` e `y` 0,5, `scale` 1, sem giro, sem espelho). Sem `transform` = normal.
 - Na faixa principal, o que sobra em volta fica **preto**; por cima, aparece o que está embaixo. Primeiro a escala e o espelho, depois o giro em volta do meio (igual na prévia e no MP4).
 - Só vídeo e imagem (som com `transform` é erro). Texto usa os próprios `text.x`, `text.y` e `text.sizePct`.
+
+## Filtros e marcadores pessoais (v10)
+
+- **Filtros**, dentro de `color` do trecho de vídeo ou imagem: `blur` (0 a 100), `sepia` (0 a 100) e `hue` (−180 a 180). Ex.: foto antiga = `{"sepia": 70, "temperature": 15}`; fundo borrado = `{"blur": 40}`. Na prévia e no MP4 com as mesmas contas (`ColorMath`).
+- **Marcador pessoal**: `"personal": true` num marcador = anotação do usuário para ele mesmo. A IA **não** faz nada com ele (nem marca `done`). Sem o campo, o marcador é um pedido para a IA, como na v5.
 
 ## Perspectiva e 4 cantos (v9)
 
@@ -137,7 +142,7 @@ Marcadores são **pedidos que o usuário deixa em pontos do vídeo** para a IA f
 
 ## Modelos (blocos prontos)
 
-Um modelo fica em `modelos/<nome>/modelo.newz.json`, na pasta do editor (vale para todos os projetos), com as cópias das mídias em `modelos/<nome>/midia/`. O arquivo é um **projeto comum (v9)** com a faixa principal vazia (`"clips": []`) e `title` com o nome do modelo. Os itens ficam nas faixas extras, com `timelineStartMs` contado do **começo do modelo** (o 1º item começa em 0); com 2 ou mais itens, todos ficam num bloco (`groups` com um item, `label` = nome do modelo).
+Um modelo fica em `modelos/<nome>/modelo.newz.json`, na pasta do editor (vale para todos os projetos), com as cópias das mídias em `modelos/<nome>/midia/`. O arquivo é um **projeto comum (v10)** com a faixa principal vazia (`"clips": []`) e `title` com o nome do modelo. Os itens ficam nas faixas extras, com `timelineStartMs` contado do **começo do modelo** (o 1º item começa em 0); com 2 ou mais itens, todos ficam num bloco (`groups` com um item, `label` = nome do modelo).
 
 Para pôr um modelo num projeto a partir do instante `T` (ms):
 
@@ -198,7 +203,7 @@ O trecho de 4000 a 7000 do arquivo foi removido. Uma legenda com `clipId: "c2"` 
 | `clips[].timelineStartMs` | fora da principal | Onde o trecho começa na timeline. Proibido na faixa principal |
 | `clips[].volume`, `label` | não | Volume (0 = mudo, 1 = original, 2 = dobro) e nome do trecho |
 | `clips[].groupId` | não (v3) | Bloco a que o trecho pertence (fora da principal) |
-| `clips[].color` | não (v4) | Ajustar cores: `exposure`, `contrast`, `saturation`, `temperature` (−100 a 100) e `transparency` (0 a 100) |
+| `clips[].color` | não (v4) | Ajustar cores: `exposure`, `contrast`, `saturation`, `temperature` (−100 a 100) e `transparency` (0 a 100); filtros (v10): `blur`, `sepia` (0 a 100) e `hue` (−180 a 180) |
 | `clips[].speed` | não (v6) | Velocidade do trecho de vídeo ou som, de 0.25 a 4 (1 = normal). Na timeline o trecho dura `(sourceOutMs - sourceInMs) / speed` |
 | `clips[].fadeInMs`, `fadeOutMs` | não (v7) | Fade de entrada e de saída (som e imagem), em ms da timeline (somados, no máximo a duração do trecho). Vídeo, imagem, som e texto |
 | `clips[].transform` | não (v8) | Posição e tamanho da imagem: `x`, `y` (meio da imagem, fração do quadro), `scale`, `rotation` (graus), `flipH`, `flipV`. Só vídeo e imagem |
@@ -209,7 +214,7 @@ O trecho de 4000 a 7000 do arquivo foi removido. Uma legenda com `clipId: "c2"` 
 
 ## O que o editor confere ao abrir e ao salvar
 
-- Estrutura igual ao esquema v9 (ou v1 a v8, para arquivos antigos). Ao abrir um arquivo v1 a v3, as faixas de áudio vão para antes da principal e as de vídeo e texto para depois, todas viram `"any"` e os nomes automáticos ("Música", "Texto"…) saem.
+- Estrutura igual ao esquema v10 (ou v1 a v9, para arquivos antigos). Ao abrir um arquivo v1 a v3, as faixas de áudio vão para antes da principal e as de vídeo e texto para depois, todas viram `"any"` e os nomes automáticos ("Música", "Texto"…) saem.
 - Texto: conteúdo, tamanho, posição, cores e tipos de animação válidos; `groupId` que existe em `groups` (bloco vazio gera aviso).
 - IDs repetidos; `mediaId` e `clipId` que não existem.
 - Uma, e só uma, faixa principal de vídeo.

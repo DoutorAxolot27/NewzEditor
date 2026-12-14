@@ -50,7 +50,6 @@ import java.util.stream.Stream;
 final class FullPreviewWindow {
     private final EditorApp app;
     private final Path dir;
-    final Stage stage = new Stage();
     private final MediaView view = new MediaView();
     private final Label waiting = new Label();
     private final Label time = new Label();
@@ -118,6 +117,7 @@ final class FullPreviewWindow {
     /** Olha a imagem 3 vezes por segundo (bem pequena). Igual por mais de 1,2 s com o vídeo andando mais de 1 s: abre um player novo no ponto. */
     private void watchFrames(long now) {
         if (NO_FRAME_WATCH) return;
+        if (now - seekNs < 1_500_000_000L) { frameSinceNs = 0; return; } // logo depois de um pulo a imagem ainda está chegando
         List<FullPreview.Chunk> l = chunks;
         if (!playing || cur == null || cur.getStatus() != MediaPlayer.Status.PLAYING || curIdx < 0 || curIdx >= l.size()) { frameSinceNs = 0; return; }
         if (now - lastFrameProbe < 300_000_000L) return;
@@ -137,6 +137,9 @@ final class FullPreviewWindow {
         load(at);
     }
 
+    /** Quando foi o último pulo (o player leva um instante para dizer o tempo novo). */
+    private long seekNs;
+
     private void markClock(long offsetInChunk) { wallStartNs = System.nanoTime(); wallOffsetMs = offsetInChunk; }
 
     /** Onde o pedaço devia estar pelo relógio (ms do começo dele), ou -1 se parado. */
@@ -147,15 +150,12 @@ final class FullPreviewWindow {
         this.dir = app.file.getParent();
     }
 
-    /** Abre (ou traz para a frente) a prévia do projeto aberto, a partir da agulha. */
+    /** Abre a prévia do projeto aberto no lugar do vídeo do editor, a partir da agulha (se já está aberta, nada muda). */
     static void open(EditorApp app) { open(app, app.player.positionMs()); }
 
     static void open(EditorApp app, long startMs) {
         if (app.project == null || app.file == null) return;
-        if (app.fullPreview != null && app.fullPreview.stage.isShowing()) {
-            app.fullPreview.stage.toFront();
-            return;
-        }
+        if (app.fullPreview != null && app.fullPreview.isOpen()) return;
         if (app.project.clips.isEmpty()) {
             app.setStatus(t("O projeto está vazio: adicione uma mídia antes."));
             return;
@@ -165,6 +165,14 @@ final class FullPreviewWindow {
         w.show(startMs);
     }
 
+    /** A prévia toda (vídeo, barra e botões): fica por cima do vídeo do editor, ou numa janela própria em tela cheia. */
+    final BorderPane root = new BorderPane();
+    /** Janela só da tela cheia (null fora dela). */
+    private Stage fullStage;
+    private boolean opened;
+
+    boolean isOpen() { return opened && !closed; }
+
     private void show(long startMs) {
         app.player.pause();
         FullPreview.cleanOld(dir);
@@ -173,8 +181,6 @@ final class FullPreviewWindow {
         posMs = startMs >= totalMs() - 1000 ? 0 : Math.max(0, startMs);
         wanted = chunkAt(posMs);
 
-        stage.initOwner(app.stage);
-        stage.setTitle(t("Prévia do vídeo inteiro") + " · " + (app.project.title == null ? app.file.getFileName() : app.project.title));
         view.setPreserveRatio(true);
         StackPane screen = new StackPane(view, waiting);
         screen.setStyle("-fx-background-color: black;");
@@ -191,13 +197,21 @@ final class FullPreviewWindow {
         play.setTooltip(new javafx.scene.control.Tooltip(t("Tocar / pausar (Espaço)")));
         play.setOnAction(e -> toggle());
         Button back = small(Icons.REPLAY, t("Voltar 5 s (←)"), () -> seek(posMs - 5000));
+        Button fwd = small(Icons.NEXT_CUT, t("Avançar 5 s (→)"), () -> seek(posMs + 5000));
         Button full = small(Icons.FULLSCREEN, t("Tela cheia (F)"), this::toggleFullScreen);
+        Button done = new Button(t("Voltar a editar"), Icons.icon(Icons.CUT));
+        done.getStyleClass().add("secundario");
+        done.setFocusTraversable(false);
+        done.setTooltip(new javafx.scene.control.Tooltip(t("Fecha a prévia e deixa a agulha onde você parou (Esc)")));
+        done.setOnAction(e -> close());
         time.setStyle("-fx-font-family: 'Consolas', monospace;");
         time.setMinWidth(Region.USE_PREF_SIZE);
         status.getStyleClass().add("dica");
+        Label title = new Label(t("Prévia do vídeo inteiro"));
+        title.getStyleClass().add("dica");
         Region gap = new Region();
         HBox.setHgrow(gap, Priority.ALWAYS);
-        HBox controls = new HBox(8, play, back, time, gap, status, full);
+        HBox controls = new HBox(8, play, back, fwd, time, gap, status, title, full, done);
         controls.setAlignment(Pos.CENTER_LEFT);
 
         Pane barBox = new Pane(bar);
@@ -211,27 +225,16 @@ final class FullPreviewWindow {
 
         VBox bottom = new VBox(6, barBox, controls);
         bottom.setPadding(new Insets(8, 12, 10, 12));
-        BorderPane root = new BorderPane(screen);
+        root.setCenter(screen);
         root.setBottom(bottom);
         root.getStyleClass().add("janela-previa");
-        Scene scene = new Scene(root, 960, 620);
-        scene.getStylesheets().add(EditorApp.class.getResource("/newzeditor.css").toExternalForm());
+        root.setStyle("-fx-background-color: #101014; -fx-background-radius: 6;"); // cobre o vídeo do editor por inteiro
+        root.setPickOnBounds(true);
+        app.handles.pane.setVisible(false); // as alças de posição são do editor
         app.theme.apply(root);
-        scene.setOnKeyPressed(e -> {
-            KeyCode k = e.getCode();
-            if (k == KeyCode.SPACE || k == KeyCode.K) toggle();
-            else if (k == KeyCode.LEFT || k == KeyCode.J) seek(posMs - 5000);
-            else if (k == KeyCode.RIGHT || k == KeyCode.L) seek(posMs + 5000);
-            else if (k == KeyCode.HOME) seek(0);
-            else if (k == KeyCode.F) toggleFullScreen();
-            else if (k == KeyCode.ESCAPE && !stage.isFullScreen()) stage.close();
-            else return;
-            e.consume();
-        });
-        stage.setScene(scene);
-        stage.setFullScreenExitHint(t("Esc ou F para sair da tela cheia"));
-        stage.setOnHidden(e -> close());
-        stage.show();
+        // no lugar do vídeo do editor (sem janela nova): a timeline continua embaixo e a agulha acompanha
+        app.previewArea.getChildren().add(root);
+        opened = true;
 
         clock.start();
         // um ajudante (PC fraco ou normal) ou dois (PC forte) fazendo pedaços ao mesmo tempo
@@ -249,6 +252,22 @@ final class FullPreviewWindow {
         load(posMs);
     }
 
+    /** Teclas da prévia (o editor pergunta aqui antes dos atalhos dele). true = era da prévia. */
+    boolean handleKey(javafx.scene.input.KeyEvent e) {
+        if (!isOpen()) return false;
+        KeyCode k = e.getCode();
+        if (e.isControlDown() || e.isAltDown() || e.isMetaDown()) return false;
+        if (k == KeyCode.SPACE || k == KeyCode.K) toggle();
+        else if (k == KeyCode.LEFT || k == KeyCode.J) seek(posMs - 5000);
+        else if (k == KeyCode.RIGHT || k == KeyCode.L) seek(posMs + 5000);
+        else if (k == KeyCode.HOME) seek(0);
+        else if (k == KeyCode.F) toggleFullScreen();
+        else if (k == KeyCode.ESCAPE) { if (fullStage != null) toggleFullScreen(); else close(); }
+        else return false;
+        e.consume();
+        return true;
+    }
+
     private Button small(String icon, String tip, Runnable r) {
         Button b = new Button(null, Icons.icon(icon));
         b.getStyleClass().add("secundario");
@@ -258,7 +277,35 @@ final class FullPreviewWindow {
         return b;
     }
 
-    private void toggleFullScreen() { stage.setFullScreen(!stage.isFullScreen()); }
+    /** Tela cheia: a prévia vai para uma janela sem bordas que cobre a tela; ao sair, volta para dentro do editor. */
+    private void toggleFullScreen() {
+        if (fullStage == null) {
+            app.previewArea.getChildren().remove(root);
+            fullStage = new Stage();
+            fullStage.initOwner(app.stage);
+            fullStage.setTitle(t("Prévia do vídeo inteiro"));
+            Scene sc = new Scene(new StackPane(root), 960, 620);
+            sc.getStylesheets().add(EditorApp.class.getResource("/newzeditor.css").toExternalForm());
+            sc.addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED, this::handleKey);
+            fullStage.setScene(sc);
+            fullStage.setFullScreenExitHint(t("Esc ou F para sair da tela cheia"));
+            fullStage.setFullScreenExitKeyCombination(javafx.scene.input.KeyCombination.NO_MATCH);
+            fullStage.setFullScreen(true);
+            fullStage.setOnCloseRequest(e -> { e.consume(); toggleFullScreen(); });
+            fullStage.show();
+        } else {
+            Stage s = fullStage;
+            fullStage = null;
+            ((StackPane) root.getParent()).getChildren().remove(root);
+            s.close();
+            if (!closed) app.previewArea.getChildren().add(root);
+        }
+    }
+
+    String stateForTest() { return "player " + (cur == null ? "nenhum" : cur.getStatus()) + ", pedaço " + curIdx + "/" + wanted + ", aviso \"" + (waiting.isVisible() ? waiting.getText() : "") + "\", reaberto " + fixesForTest + "x, erro " + lastError; }
+
+    boolean fullScreenForTest() { return fullStage != null; }
+    void toggleFullForTest() { toggleFullScreen(); }
 
     private long totalMs() {
         List<FullPreview.Chunk> c = chunks;
@@ -302,6 +349,7 @@ final class FullPreviewWindow {
     private void updateButton() { play.setGraphic(Icons.icon(playing ? Icons.PAUSE : Icons.PLAY)); }
 
     private void seek(long ms) {
+        seekNs = System.nanoTime();
         frozenFixes.clear(); // pulou: o vigia pode agir de novo
         frameSinceNs = 0; // e recomeça a olhar a imagem daqui (o relógio pulou, a imagem ainda não)
         ms = Math.max(0, Math.min(totalMs() - 1, ms));
@@ -464,10 +512,13 @@ final class FullPreviewWindow {
             long exp = expectedInChunk();
             if (exp >= 0 && cur != null && playing && cur.getStatus() == MediaPlayer.Status.PLAYING
                     && cur.getCurrentTime().toMillis() - exp > 1000 && curIdx < l.size() && exp < l.get(curIdx).durationMs() - 200) { fix(exp); return; }
-            if (playing && !draggingBar && cur != null && curIdx >= 0 && curIdx < l.size() && cur.getStatus() != MediaPlayer.Status.UNKNOWN)
-                posMs = l.get(curIdx).startMs() + (long) cur.getCurrentTime().toMillis();
+            if (playing && !draggingBar && cur != null && curIdx >= 0 && curIdx < l.size() && cur.getStatus() != MediaPlayer.Status.UNKNOWN) {
+                long p = l.get(curIdx).startMs() + (long) cur.getCurrentTime().toMillis();
+                // logo depois de um pulo o player ainda diz o tempo de antes: não deixa a agulha voltar
+                if (System.nanoTime() - seekNs > 1_000_000_000L || Math.abs(p - posMs) < 700) posMs = p;
+            }
             watchFrames(now);
-            if (now - lastDraw > 100_000_000L) { lastDraw = now; draw(); }
+            if (now - lastDraw > 100_000_000L) { lastDraw = now; draw(); app.timelineView.setPosition(posMs); } // a agulha da timeline acompanha
             if (now - lastCheck < 250_000_000L) return; // olhar os arquivos 4 vezes por segundo basta
             lastCheck = now;
             // esperando um pedaço: começa a tocar assim que fica pronto
@@ -509,8 +560,8 @@ final class FullPreviewWindow {
         g.fillRoundRect(0, y, x, 6, 6, 6);
         g.fillOval(x - 6, h / 2 - 6, 12, 12);
         time.setText(Main.fmt(posMs) + " / " + Main.fmt(totalMs()));
-        if (done == l.size()) status.setText(lastError != null && !failed.isEmpty() ? t("Prévia pronta, com erro em {0} pedaço(s)", failed.size()) : t("Prévia pronta"));
-        else status.setText(t("Preparando: {0} de {1} pedaços prontos", done, l.size()));
+        // sem contagem de pedaços (a barra já mostra em cinza o que está pronto): só avisa se deu erro
+        status.setText(lastError != null && !failed.isEmpty() ? t("Prévia pronta, com erro em {0} pedaço(s)", failed.size()) : "");
     }
 
     // ---------------- em segundo plano
@@ -620,8 +671,14 @@ final class FullPreviewWindow {
         planJson = json;
     }
 
-    private void close() {
+    void close() {
+        if (closed) return;
+        if (fullStage != null) toggleFullScreen();
         closed = true;
+        app.previewArea.getChildren().remove(root);
+        // a agulha do editor fica onde a prévia parou
+        app.handles.pane.setVisible(true);
+        app.seekTo(Math.min(posMs, Math.max(0, totalMs() - 1)));
         clock.stop();
         for (Exporter ex : running) ex.cancel();
         dispose();

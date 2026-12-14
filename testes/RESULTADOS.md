@@ -1,5 +1,16 @@
 # Resultados dos testes
 
+## 14/12/2026 (29): volume acima de 100 %, miniaturas rápidas, Prévia dentro da janela, IA, filtros (v10), marcadores pessoais, logo e programa .exe
+
+- Volume: o player do JavaFX para em 100 %; acima disso o equalizador sobe o resto (até +12 dB, `AudioGain`). Saíram a régua de volume das faixas e o botão Gravar.
+- Miniaturas: num vídeo de 30 min 1080p60, de 83 s para 4,6 s (vídeo longo: só os quadros-chave e a placa de vídeo). A onda do som tem fila própria (1,2 s) e não espera as miniaturas. Importar vídeo não trava mais a janela (o ffprobe dos áudios roda por fora; antes 2 a 5 s em `travadas.log`).
+- Prévia do vídeo inteiro dentro da janela, por cima do vídeo do editor (tela cheia continua com F), sem a contagem "Preparando X de Y"; Esc ou "Voltar a editar" deixa a agulha onde parou. Corrigido: logo depois de um pulo o player ainda dizia o tempo antigo e a agulha voltava (5 s → 2,4 s).
+- "Claude" virou "IA" nos textos da tela.
+- Formato v10: filtros em `color` (`blur`, `sepia`, `hue`; botões Esquentar, Amarelar, Desfocar, Preto e branco, Frio) e marcador pessoal (`personal`). A tecla do marcador marca na hora uma anotação sua (azul); "Pedido para a IA" vira pedido (laranja). Conferido num MP4 de teste com amarelar + desfoque + girar cor e no print `prova-cores.png`.
+- Os modelos de música e "texto-meme" foram criados por outro chat de IA (`"createdBy": "claude"`, 08/12); o editor não salva modelo sozinho.
+- Logo nova (claquete com a parte de cima em fita de filme; `instalador/Logo.java` refaz os PNGs e o .ico). `gradlew instalador` gera `build/instalador/NewzEditor/NewzEditor.exe` (162 MB, Java dentro); aberto de outra pasta, o autoteste completo passou e gravou na pasta do editor.
+- `gradlew test` OK (teste novo `FormatV10Test`); autoteste completo PASSOU (uma vez, numa rodada anterior, a Prévia demorou 60 s para começar e não repetiu em 4 rodadas seguidas).
+
 ## 10/12/2026 (28): Prévia do vídeo inteiro com imagem parada (análise das gravações do usuário)
 
 - Gravações quadro a quadro: na janela da Prévia, depois de pular (0:20 → 0:14 → 0:13) o relógio e o som andaram de 0:13 a 0:21, mas a imagem ficou no 1º quadro do pedaço (a placa "Sneaky Snitch"); depois ficou preta na troca de pedaço. O pedaço gravado estava certo (conferido no cache: 0:13–0:19 mostra o personagem). Era o player do JavaFX parando de mandar quadros, o mesmo defeito que a prévia normal já vigiava.

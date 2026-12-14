@@ -164,13 +164,13 @@ final class SettingsPanel {
         root.getChildren().add(group(t("Desempenho"), perf, perfInfo, perfHint));
 
         // ---- ver o Claude editando ao vivo
-        javafx.scene.control.CheckBox live = new javafx.scene.control.CheckBox(t("Ver o Claude editando ao vivo"));
+        javafx.scene.control.CheckBox live = new javafx.scene.control.CheckBox(t("Ver a IA editando ao vivo"));
         live.setSelected(EditorApp.PREFS.getBoolean("aoVivo", true));
         live.setOnAction(e -> { EditorApp.PREFS.putBoolean("aoVivo", live.isSelected()); app.updateLiveBanner(); });
-        Label liveHint = new Label(t("Quando o Claude muda o projeto: o que mudou pisca na timeline, a agulha vai até lá e a prévia mostra o que ele está fazendo."));
+        Label liveHint = new Label(t("Quando a IA muda o projeto: o que mudou pisca na timeline, a agulha vai até lá e a prévia mostra o que ela está fazendo."));
         liveHint.setWrapText(true);
         liveHint.getStyleClass().add("dica");
-        root.getChildren().add(group(t("Claude"), live, liveHint));
+        root.getChildren().add(group(t("IA"), live, liveHint));
 
         // ---- atalhos e pastas
         Button keys = new Button(t("Ver e trocar atalhos do teclado"));

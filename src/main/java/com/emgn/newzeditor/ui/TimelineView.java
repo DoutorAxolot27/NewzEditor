@@ -1397,7 +1397,10 @@ public final class TimelineView extends Pane {
     }
 
     /** Pendente: laranja; feito: verde. */
-    static Color markerColor(Project.Marker m) { return m.done ? Color.web("#3fb950") : Color.web("#f5a524"); }
+    /** Cor da bandeirinha: azul = anotação sua, laranja = pedido para a IA, verde = pedido feito. */
+    static String markerHex(Project.Marker m) { return m.personal ? "#58a6ff" : m.done ? "#3fb950" : "#f5a524"; }
+
+    static Color markerColor(Project.Marker m) { return Color.web(markerHex(m)); }
 
     private void drawMarkers(GraphicsContext g, double w, double h) {
         if (project == null || project.markers.isEmpty()) return;

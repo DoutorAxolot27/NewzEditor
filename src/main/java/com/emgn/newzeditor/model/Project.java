@@ -12,7 +12,7 @@ import java.util.List;
  */
 public final class Project {
     public static final String FORMAT = "newzeditor-project";
-    public static final int FORMAT_VERSION = 9;
+    public static final int FORMAT_VERSION = 10;
     public static final String TIME_UNIT = "ms";
 
     public String title;
@@ -281,12 +281,15 @@ public final class Project {
     /** Ajustar cores (v4), como no Clipchamp. Cada valor de -100 a 100 (0 = sem mudança); transparência de 0 a 100. */
     public static final class ColorAdjust {
         public double exposure, contrast, saturation, temperature, transparency;
+        /** Filtros (v10): desfoque de 0 a 100, amarelar (sépia) de 0 a 100 e girar a cor de -180 a 180 graus. */
+        public double blur, sepia, hue;
 
-        public boolean isNeutral() { return exposure == 0 && contrast == 0 && saturation == 0 && temperature == 0 && transparency == 0; }
+        public boolean isNeutral() { return exposure == 0 && contrast == 0 && saturation == 0 && temperature == 0 && transparency == 0 && blur == 0 && sepia == 0 && hue == 0; }
 
         public ColorAdjust copy() {
             ColorAdjust c = new ColorAdjust();
             c.exposure = exposure; c.contrast = contrast; c.saturation = saturation; c.temperature = temperature; c.transparency = transparency;
+            c.blur = blur; c.sepia = sepia; c.hue = hue;
             return c;
         }
     }
@@ -433,6 +436,8 @@ public final class Project {
         public boolean done;
         /** O que foi feito (escrito por quem fez o pedido: Claude, GPT). */
         public String reply;
+        /** v10: anotação só para o usuário (a IA não faz nada com ela). Sem o campo = pedido para a IA. */
+        public boolean personal;
     }
 
     public Marker marker(String id) {

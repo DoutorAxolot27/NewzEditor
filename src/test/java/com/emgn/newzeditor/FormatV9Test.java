@@ -42,9 +42,9 @@ class FormatV9Test {
         assertEquals(0.25, t.cy(1), 1e-9);
         assertEquals(0.75, t.cy(2), 1e-9);
         String out = ProjectFile.toJson(p);
-        assertTrue(out.contains("\"corners\"") && out.contains("\"formatVersion\": 9"), out);
+        assertTrue(out.contains("\"corners\"") && out.contains("\"formatVersion\": 10"), out);
         assertEquals(out, ProjectFile.toJson(ProjectFile.parse(out, new ArrayList<>())));
-        assertTrue(FormatV2Test.schema(SCHEMA).validate(new ObjectMapper().readTree(out)).isEmpty());
+        assertTrue(FormatV2Test.schema(FormatV10Test.SCHEMA).validate(new ObjectMapper().readTree(out)).isEmpty());
         // cantos no lugar normal não vão para o arquivo
         p.clip("c1").transform.corners = Project.Transform.SQUARE.clone();
         assertFalse(ProjectFile.toJson(p).contains("corners"));

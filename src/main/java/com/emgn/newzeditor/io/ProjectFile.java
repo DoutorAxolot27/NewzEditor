@@ -38,6 +38,9 @@ public final class ProjectFile {
     private static final Set<String> ROOT_KEYS_V5 = Set.of("$schema", "format", "formatVersion", "timeUnit",
             "title", "createdBy", "notes", "output", "media", "tracks", "captions", "groups", "markers");
     private static final Set<String> MARKER_KEYS = Set.of("id", "atMs", "durationMs", "note", "done", "reply");
+    private static final Set<String> MARKER_KEYS_V10 = Set.of("id", "atMs", "durationMs", "note", "done", "reply", "personal");
+    /** Versão do arquivo sendo lido é 10 ou mais (filtros e marcadores pessoais). */
+    private static final ThreadLocal<Boolean> V10 = ThreadLocal.withInitial(() -> false);
     private static final Set<String> OUTPUT_KEYS = Set.of("width", "height", "fps");
     private static final Set<String> MEDIA_KEYS = Set.of("id", "path", "durationMs", "sizeBytes", "label");
     private static final Set<String> TRACK_KEYS = Set.of("id", "kind", "main", "label", "muted", "hidden", "locked", "volume", "clips");
@@ -55,6 +58,7 @@ public final class ProjectFile {
     /** v9: mesmas chaves do trecho, mas o transform aceita "corners" (comparado pela identidade do conjunto). */
     private static final Set<String> CLIP_KEYS_V9 = new java.util.HashSet<>(CLIP_KEYS_V8);
     private static final Set<String> COLOR_KEYS = Set.of("exposure", "contrast", "saturation", "temperature", "transparency");
+    private static final Set<String> COLOR_KEYS_V10 = Set.of("exposure", "contrast", "saturation", "temperature", "transparency", "blur", "sepia", "hue");
     /** Nomes que o editor punha sozinho nas faixas (até a v3); na v4 as faixas não têm tipo nem nome automático. */
     private static final Set<String> AUTO_TRACK_LABELS = Set.of("Vídeo por cima", "Texto", "Áudio", "Música",
             "Overlay video", "Text", "Audio", "Music", "Video superpuesto");
@@ -120,6 +124,7 @@ public final class ProjectFile {
         boolean v7 = version != null && version >= 7;
         boolean v8 = version != null && version >= 8;
         boolean v9 = version != null && version >= 9;
+        V10.set(version != null && version >= 10);
         f.unknown(root, v1 ? ROOT_KEYS_V1 : v5 ? ROOT_KEYS_V5 : v3 ? ROOT_KEYS_V3 : ROOT_KEYS_V2, "raiz");
         if (unit != null && !Project.TIME_UNIT.equals(unit))
             problems.add(Problem.error(Kind.STRUCTURE, "raiz", "timeUnit deve ser \"ms\" (milissegundos inteiros)"));
@@ -243,12 +248,13 @@ public final class ProjectFile {
                 Project.Marker m = new Project.Marker();
                 m.id = f.str(o, "id", w, true);
                 w = label(w, m.id);
-                f.unknown(o, MARKER_KEYS, w);
+                f.unknown(o, V10.get() ? MARKER_KEYS_V10 : MARKER_KEYS, w);
                 Long at = f.integer(o, "atMs", w, true);
                 m.durationMs = f.integer(o, "durationMs", w, false);
                 m.note = f.str(o, "note", w, true);
                 m.done = Boolean.TRUE.equals(f.bool(o, "done", w));
                 m.reply = f.str(o, "reply", w, false);
+                if (V10.get()) m.personal = Boolean.TRUE.equals(f.bool(o, "personal", w));
                 if (m.id != null && at != null && m.note != null) {
                     m.atMs = at;
                     p.markers.add(m);
@@ -357,7 +363,7 @@ public final class ProjectFile {
         String cw = w + ".color";
         JsonObject o = f.object(e, cw);
         if (o == null) return null;
-        f.unknown(o, COLOR_KEYS, cw);
+        f.unknown(o, V10.get() ? COLOR_KEYS_V10 : COLOR_KEYS, cw);
         Project.ColorAdjust c = new Project.ColorAdjust();
         Double v;
         if ((v = f.number(o, "exposure", cw, false)) != null) c.exposure = v;
@@ -365,6 +371,11 @@ public final class ProjectFile {
         if ((v = f.number(o, "saturation", cw, false)) != null) c.saturation = v;
         if ((v = f.number(o, "temperature", cw, false)) != null) c.temperature = v;
         if ((v = f.number(o, "transparency", cw, false)) != null) c.transparency = v;
+        if (V10.get()) {
+            if ((v = f.number(o, "blur", cw, false)) != null) c.blur = v;
+            if ((v = f.number(o, "sepia", cw, false)) != null) c.sepia = v;
+            if ((v = f.number(o, "hue", cw, false)) != null) c.hue = v;
+        }
         return c;
     }
 
@@ -440,6 +451,9 @@ public final class ProjectFile {
         if (c.saturation != 0) o.addProperty("saturation", c.saturation);
         if (c.temperature != 0) o.addProperty("temperature", c.temperature);
         if (c.transparency != 0) o.addProperty("transparency", c.transparency);
+        if (c.blur != 0) o.addProperty("blur", c.blur);
+        if (c.sepia != 0) o.addProperty("sepia", c.sepia);
+        if (c.hue != 0) o.addProperty("hue", c.hue);
         return o;
     }
 
@@ -652,6 +666,7 @@ public final class ProjectFile {
                 o.addProperty("note", m.note);
                 if (m.done) o.addProperty("done", true);
                 if (m.reply != null) o.addProperty("reply", m.reply);
+                if (m.personal) o.addProperty("personal", true);
                 markers.add(o);
             }
             root.add("markers", markers);

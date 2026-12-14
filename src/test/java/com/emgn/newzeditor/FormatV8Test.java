@@ -48,7 +48,7 @@ class FormatV8Test {
         String out = ProjectFile.toJson(p);
         assertTrue(out.contains("\"transform\"") && out.contains("\"flipH\": true") && !out.contains("flipV"), out);
         assertEquals(out, ProjectFile.toJson(ProjectFile.parse(out, new ArrayList<>())));
-        assertTrue(FormatV2Test.schema(FormatV9Test.SCHEMA).validate(new ObjectMapper().readTree(out)).isEmpty());
+        assertTrue(FormatV2Test.schema(FormatV10Test.SCHEMA).validate(new ObjectMapper().readTree(out)).isEmpty());
         // o normal (meio, inteira, sem giro) não vai para o arquivo
         p.clip("c1").transform = new Project.Transform();
         assertFalse(ProjectFile.toJson(p).contains("\"transform\""));

@@ -1,4 +1,5 @@
 | **M15** ✅ | Desempenho para PC fraco e forte (pronto em 09/12/2026) | `io/PerfProfile` (Automático/Leve/Normal/Máximo nas Configurações); agulha da timeline numa camada própria; checagem de arquivos guardada; JSON só com a aba aberta; lista de mídia sem piscar; Prévia em 540/720/1080p, 1 ou 2 pedaços ao mesmo tempo, ganho estável e erro do player refeito sozinho | — |
+| **M16** ✅ | Prévia na janela, filtros e programa .exe (pronto em 14/12/2026) | Volume acima de 100 %; miniaturas 18× mais rápidas; Prévia do vídeo inteiro dentro do editor; Claude → IA; formato v10 (filtros e marcadores pessoais); logo nova; `gradlew instalador` + `instalador/instalar.ps1` | Animador e gravador de tela: projetos separados |
 # NewzEditor: planejamento
 
 **Objetivo:** abrir e revisar uma edição de vídeo preparada pelo Claude ou pelo GPT, conferir cada corte e legenda na timeline, ajustar e exportar.

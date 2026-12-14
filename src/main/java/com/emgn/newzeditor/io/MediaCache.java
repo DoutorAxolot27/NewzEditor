@@ -41,6 +41,12 @@ public final class MediaCache {
         t.setPriority(Thread.MIN_PRIORITY);
         return t;
     });
+    /** As ondas têm a fila delas: são rápidas (1 a 2 s num vídeo de 30 min) e não esperam as miniaturas. */
+    private final ExecutorService waveWorker = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "newz-ondas");
+        t.setDaemon(true);
+        return t;
+    });
     private final Runnable onReady;
 
     /** onReady é chamado (fora da thread da tela) quando algo novo fica pronto. */
@@ -62,7 +68,7 @@ public final class MediaCache {
     public byte[] wave(Path cacheDir, Path media) {
         byte[] w = waves.get(media);
         if (w != null) return w;
-        if (queued.add("onda:" + media)) worker.submit(() -> { waitHold(); loadWave(cacheDir, media); onReady.run(); });
+        if (queued.add("onda:" + media)) waveWorker.submit(() -> { loadWave(cacheDir, media); onReady.run(); });
         return null;
     }
 
@@ -77,13 +83,15 @@ public final class MediaCache {
     /** Espera o que está na fila (usado nos testes). */
     public boolean awaitIdle(long ms) {
         try {
-            return worker.submit(() -> {}).get(ms, TimeUnit.MILLISECONDS) == null;
+            long until = System.currentTimeMillis() + ms;
+            waveWorker.submit(() -> {}).get(ms, TimeUnit.MILLISECONDS);
+            return worker.submit(() -> {}).get(Math.max(1, until - System.currentTimeMillis()), TimeUnit.MILLISECONDS) == null;
         } catch (Exception e) {
             return false;
         }
     }
 
-    public void close() { worker.shutdownNow(); exactWorker.shutdownNow(); }
+    public void close() { worker.shutdownNow(); waveWorker.shutdownNow(); exactWorker.shutdownNow(); }
 
     // ---------------------------------------------------------------- miniaturas exatas (timeline com zoom)
 
@@ -175,8 +183,15 @@ public final class MediaCache {
                 long interval = intervalFor(durationMs);
                 Files.createDirectories(dir);
                 String fps = String.format(java.util.Locale.ROOT, "%.6f", 1000.0 / interval);
-                byte[] r = run(List.of(Exporter.ffmpeg(), "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", media.toString(),
-                        "-vf", "fps=" + fps + ":round=down,scale=-2:" + THUMB_H, "-q:v", "4", dir.resolve("%05d.jpg").toString()));
+                // vídeo longo: só os quadros-chave (um a cada 1 a 4 s) e a placa de vídeo, se tiver. Decodificar tudo levava
+                // 83 s num vídeo de 30 min em 1080p60; assim, 4,6 s. Vídeo curto: todos os quadros (é rápido e fica exato).
+                List<String> cmd = new ArrayList<>(List.of(Exporter.ffmpeg(), "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-hwaccel", "auto"));
+                if (durationMs <= 0 || durationMs > 120_000) cmd.addAll(List.of("-skip_frame", "nokey"));
+                cmd.addAll(List.of("-i", media.toString(), "-vf", "fps=" + fps + ":round=down,scale=-2:" + THUMB_H, "-q:v", "4", dir.resolve("%05d.jpg").toString()));
+                byte[] r = run(cmd);
+                if (r == null) // algum formato não aceita o jeito rápido: do jeito de antes
+                    r = run(List.of(Exporter.ffmpeg(), "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", media.toString(),
+                            "-vf", "fps=" + fps + ":round=down,scale=-2:" + THUMB_H, "-q:v", "4", dir.resolve("%05d.jpg").toString()));
                 if (r == null) { thumbs.put(media, new Thumbs(interval, List.of())); return; }
                 Files.writeString(done, String.valueOf(interval), StandardCharsets.UTF_8);
             }

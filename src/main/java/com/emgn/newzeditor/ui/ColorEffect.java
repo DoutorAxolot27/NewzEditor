@@ -62,7 +62,8 @@ final class ColorEffect {
                         || mv.getMediaPlayer().getStatus() != javafx.scene.media.MediaPlayer.Status.PLAYING) continue;
                 Effect e = n.getEffect();
                 if (e instanceof Blend b) b.setOpacity(flip ? 1 : 0.99999);
-                else if (e instanceof javafx.scene.effect.ColorAdjust ca) ca.setHue(flip ? 0 : 1e-6);
+                else if (e instanceof javafx.scene.effect.GaussianBlur gb) gb.setRadius(gb.getRadius() + (flip ? 1e-4 : -1e-4));
+                else if (e instanceof javafx.scene.effect.ColorAdjust ca) ca.setHue(ca.getHue() + (flip ? 1e-6 : -1e-6));
                 else if (e instanceof javafx.scene.effect.PerspectiveTransform pt) pt.setUlx(pt.getUlx() + (flip ? 1e-4 : -1e-4));
                 pokes++;
             }
@@ -122,7 +123,8 @@ final class ColorEffect {
         // exposição + contraste = A·v + B em cada canal
         double a = (br >= 0 ? 1 - br : 1 + br) * k;
         double bb = (br >= 0 ? br * k : 0) + 0.5 * (1 - k);
-        Supplier<Effect> src = () -> Math.abs(s - 1) < 1e-4 ? null : new javafx.scene.effect.ColorAdjust(0, s - 1, 0, 0);
+        double hue = ColorMath.hueDegrees(c) / 180.0; // girar a cor (v10), junto com a saturação
+        Supplier<Effect> src = () -> Math.abs(s - 1) < 1e-4 && Math.abs(hue) < 1e-4 ? null : new javafx.scene.effect.ColorAdjust(hue, s - 1, 0, 0);
         Supplier<Effect> x = src;
         if (bb < -1e-4) { // tira antes de multiplicar (assim o "corta no 0" sai certo)
             Supplier<Effect> in = x;
@@ -143,13 +145,32 @@ final class ColorEffect {
             Supplier<Effect> in = x;
             x = () -> blend(BlendMode.MULTIPLY, in.get(), color(b, m[0], m[1], m[2]));
         }
+        double sep = ColorMath.sepia(c);
+        if (sep > 1e-4) { // amarelar (v10): o brilho vezes o tom sépia, por cima da cor com a força pedida
+            Supplier<Effect> in = x;
+            double[] tint = ColorMath.SEPIA_TINT;
+            x = () -> {
+                javafx.scene.effect.ColorAdjust gray = new javafx.scene.effect.ColorAdjust(0, -1, 0, 0);
+                gray.setInput(in.get());
+                Blend over = blend(BlendMode.SRC_OVER, in.get(), blend(BlendMode.MULTIPLY, gray, color(b, tint[0], tint[1], tint[2])));
+                over.setOpacity(sep);
+                return over;
+            };
+        }
         Effect out = x.get();
-        if (x == src) return out; // só a saturação (ou nada): o ColorAdjust já respeita o fundo transparente
-        // só onde o vídeo/imagem existe (imagem com fundo transparente continua transparente)
-        return blend(BlendMode.SRC_ATOP, null, out);
+        // só onde o vídeo/imagem existe (imagem com fundo transparente continua transparente); só a saturação e o
+        // giro de cor (ou nada): o ColorAdjust já respeita o fundo transparente
+        if (x != src) out = blend(BlendMode.SRC_ATOP, null, out);
+        double sigma = ColorMath.blurSigma(c) * b.getHeight();
+        if (sigma > 0.05) { // desfoque (v10): o borrão do JavaFX tem raio de uns 3 sigmas (até 63)
+            javafx.scene.effect.GaussianBlur g = new javafx.scene.effect.GaussianBlur(Math.min(63, sigma * 3));
+            g.setInput(out);
+            out = g;
+        }
+        return out;
     }
 
-    private static Effect blend(BlendMode mode, Effect bottom, Effect top) {
+    private static Blend blend(BlendMode mode, Effect bottom, Effect top) {
         Blend bl = new Blend(mode);
         bl.setBottomInput(bottom);
         bl.setTopInput(top);

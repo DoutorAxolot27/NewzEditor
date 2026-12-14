@@ -10,6 +10,8 @@ No PowerShell, dentro desta pasta:
 .\gradlew.bat run
 ```
 
+**Sem o gradlew (programa no computador):** gere uma vez com `.\gradlew.bat instalador` e depois rode `powershell -ExecutionPolicy Bypass -File instalador\instalar.ps1`. Aparece o atalho **NewzEditor** na Área de Trabalho e no Menu Iniciar (os projetos continuam nesta pasta).
+
 Ele abre no **menu inicial**: seus projetos em cartões (com capa e duração), os usados por último primeiro. Um clique abre; a casinha no canto volta para o menu.
 
 - **Novo projeto**: dá um nome e ele cria a pasta em `projetos\<nome>\` com `midia\` dentro.

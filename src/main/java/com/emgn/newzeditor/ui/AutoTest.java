@@ -255,7 +255,7 @@ final class AutoTest {
             check(app.timelineView.flashing().contains(c2) && app.timelineView.flashing().size() == 1,
                     "ao vivo: só o trecho mudado (" + c2 + ") pisca na timeline " + app.timelineView.flashing());
             check(app.player.positionMs() == new Timeline(p).clipStartMs(c2), "ao vivo: a agulha foi até o trecho mudado (" + Main.fmt(app.player.positionMs()) + ")");
-            check(app.liveBanner.isVisible() && app.liveBanner.getText().contains("Claude"), "ao vivo: a prévia mostra \"" + app.liveBanner.getText() + "\"");
+            check(app.liveBanner.isVisible() && app.liveBanner.getText().contains(com.emgn.newzeditor.Idioma.t("A IA mudou: {0}", "").trim()), "ao vivo: a prévia mostra \"" + app.liveBanner.getText() + "\"");
             app.changeLog.getItems().stream().limit(6).forEach(s -> line("   | " + s.strip()));
             shot("prova-integracao.png");
             after(3200, this::phaseClaude);
@@ -443,6 +443,17 @@ final class AutoTest {
         line("MARCADORES");
         TimelineView tv = app.timelineView;
         String start = com.emgn.newzeditor.io.ProjectFile.toJson(app.project);
+        int n0 = app.project.markers.size();
+        app.addMarkerAtCursor();
+        Project.Marker pm = app.project.markers.get(app.project.markers.size() - 1);
+        check(app.project.markers.size() == n0 + 1 && pm.personal && !app.markerPanel.forAi.isSelected(),
+                "a tecla do marcador marca na hora uma anotação sua, sem perguntar (\"" + pm.note + "\")");
+        app.markerPanel.forAi.fire();
+        check(!app.project.marker(pm.id).personal && com.emgn.newzeditor.io.ProjectFile.toJson(app.project).contains("\"note\""),
+                "ligar \"Pedido para a IA\" transforma a anotação em pedido");
+        app.undo();
+        check(app.project.marker(pm.id).personal && com.emgn.newzeditor.io.ProjectFile.toJson(app.project).contains("\"personal\": true"), "Ctrl+Z volta a ser anotação (o JSON leva \"personal\": true)");
+        app.undo();
         int before = app.project.markers.size();
         String k1 = app.addMarker(1000, "coloque um efeito aqui");
         String k2 = app.addMarker(3000, "rebaixe o som para virar meme");
@@ -648,7 +659,7 @@ final class AutoTest {
         app.player.seek(0);
         FullPreviewWindow.open(app, 0);
         FullPreviewWindow w = app.fullPreview;
-        check(w != null && w.stage.isShowing(), "o botão Prévia abre a janela do player");
+        check(w != null && w.isOpen() && w.root.getScene() == app.stage.getScene(), "o botão Prévia abre o player dentro da janela do editor");
         if (w == null) { after(300, this::phaseSpeed); return; }
         check(!w.chunksForTest().isEmpty(), "o vídeo foi dividido em " + w.chunksForTest().size() + " pedaço(s)");
         long t0 = System.nanoTime();
@@ -658,7 +669,7 @@ final class AutoTest {
     private void waitPlaying(FullPreviewWindow w, long t0) {
         double s = (System.nanoTime() - t0) / 1e9;
         if (!w.playingForTest() && s < 60) { after(250, () -> waitPlaying(w, t0)); return; }
-        check(w.playingForTest(), String.format(java.util.Locale.ROOT, "a prévia começa a tocar sozinha quando o 1º pedaço fica pronto (%.1f s)", s));
+        check(w.playingForTest(), String.format(java.util.Locale.ROOT, "a prévia começa a tocar sozinha quando o 1º pedaço fica pronto (%.1f s%s)", s, w.playingForTest() ? "" : "; " + w.stateForTest()));
         StringBuilder trace = new StringBuilder();
         for (int k = 1; k <= 5; k++) after(k * 250L, () -> trace.append(w.positionForTest()).append(" "));
         after(1500, () -> {
@@ -668,7 +679,7 @@ final class AutoTest {
             w.seekForTest(5000);
             after(1000, () -> {
                 check(w.positionForTest() >= 5000 && w.positionForTest() < 7000, "pular para 0:05 continua dali (" + w.positionForTest() + " ms; imagem parada: " + w.frozenForTest + ", vigia: " + w.fixesForTest + ")");
-                shotOf(w.stage, "prova-previa-inteira.png");
+                shotOf(app.stage, "prova-previa-inteira.png");
                 w.seekForTest(w.chunksForTest().get(w.chunksForTest().size() - 1).endMs() - 300);
                 after(1500, () -> {
                     check(!w.playingForTest() && w.positionForTest() >= w.chunksForTest().get(w.chunksForTest().size() - 1).endMs() - 100, "no fim do vídeo para sozinho (" + w.positionForTest() + " ms)");
@@ -677,9 +688,11 @@ final class AutoTest {
                 waitReplay(w, r0, () -> {
                     double rs = (System.nanoTime() - r0) / 1e9;
                     check(w.playingForTest() && w.positionForTest() > 300, String.format(java.util.Locale.ROOT, "tocar de novo no fim volta do começo (tocando em %.1f s, em %d ms do vídeo)", rs, w.positionForTest()));
-                    w.stage.close();
+                    long stopAt = w.positionForTest();
+                    press(KeyCode.ESCAPE);
+                    check(!w.isOpen() && Math.abs(app.player.positionMs() - Math.min(stopAt, w.chunksForTest().get(w.chunksForTest().size() - 1).endMs() - 1)) < 1500, "Esc volta a editar com a agulha onde a prévia parou (" + app.player.positionMs() + " ms)");
                     line("   o vigia reabriu o player " + w.fixesForTest + " vez(es); imagem parada: " + w.frozenForTest);
-                    check(app.fullPreview == null, "fechar a janela para tudo");
+                    check(app.fullPreview == null, "fechar a prévia para tudo");
                     after(300, this::phaseSpeed);
                 });
                 });
@@ -703,12 +716,12 @@ final class AutoTest {
         FullPreviewWindow.open(app, 0);
         FullPreviewWindow w = app.fullPreview;
         if (w == null) { check(false, "a janela abre"); then.run(); return; }
-        if (System.getenv("NEWZ_AUTOTESTE_CHEIA") != null) w.stage.setFullScreen(true); // como o usuário: tela cheia e depois volta
+        if (System.getenv("NEWZ_AUTOTESTE_CHEIA") != null) w.toggleFullForTest(); // como o usuário: tela cheia e depois volta
         long t0 = System.nanoTime();
         waitFor(() -> w.playingForTest(), t0, 120, ok -> {
             check(ok, String.format(java.util.Locale.ROOT, "começa a tocar (%.1f s)", (System.nanoTime() - t0) / 1e9));
             after(4000, () -> {
-                if (w.stage.isFullScreen()) w.stage.setFullScreen(false);
+                if (w.fullScreenForTest()) w.toggleFullForTest();
                 w.seekForTest(20170);
                 after(700, () -> { w.seekForTest(14120); after(500, () -> { w.seekForTest(13110); after(300, () -> {
                     w.seekForTest(13390);
@@ -733,7 +746,7 @@ final class AutoTest {
                         check(distinct >= 10, "a imagem muda tocando (" + distinct + " imagens diferentes em " + samples.size() + " olhadas)");
                         check(stuck <= 2000, "o relógio não fica parado sem o aviso de preparando (pior: " + stuck + " ms; esperando: " + waits * 400 + " ms)");
                         check(worst <= 2500, "a imagem não fica parada mais de 2,5 s com o relógio andando (pior: " + worst + " ms)");
-                        w.stage.close();
+                        w.close();
                         then.run();
                     });
                 }); }); });
@@ -2188,6 +2201,11 @@ final class AutoTest {
         app.colorPanel.contrast.setValue(25);
         Project.ColorAdjust got = app.project.clip(c1).color;
         check(got != null && got.exposure == 40 && got.temperature == 60 && got.contrast == 25, "mexer nas réguas grava o ajuste no trecho");
+        app.colorPanel.sepia.setValue(60);
+        app.colorPanel.blur.setValue(30);
+        got = app.project.clip(c1).color;
+        check(got != null && got.sepia == 60 && got.blur == 30 && app.mediaView.getEffect() instanceof javafx.scene.effect.GaussianBlur,
+                "filtros: amarelar e desfoque gravam no trecho e a prévia fica borrada");
         check(app.problems.stream().noneMatch(com.emgn.newzeditor.model.Problem::isError) && ProjectFile.toJson(app.project).contains("\"color\""),
                 "o JSON leva \"color\" e passa na validação");
         after(700, () -> {

@@ -457,11 +457,18 @@ public final class Exporter {
      * Ajustar cores (v4) em filtros do ffmpeg, com as mesmas contas da prévia ({@link ColorMath}): saturação, exposição e
      * contraste, temperatura e transparência (com alfa: some aos poucos; sem alfa, na principal: escurece até o preto).
      */
-    static String colorFilters(Project.ColorAdjust c, boolean alpha) {
+    static String colorFilters(Project.ColorAdjust c, boolean alpha) { return colorFilters(c, alpha, 1080); }
+
+    /** h = altura da imagem já no tamanho do vídeo final (o desfoque é medido nela, como na prévia). */
+    static String colorFilters(Project.ColorAdjust c, boolean alpha, int h) {
         if (c == null || c.isNeutral()) return "";
         StringBuilder f = new StringBuilder();
-        double s = ColorMath.saturation(c);
-        if (Math.abs(s - 1) > 1e-4) f.append(",hue=s=").append(fmt(s));
+        double s = ColorMath.saturation(c), hue = ColorMath.hueDegrees(c);
+        if (Math.abs(s - 1) > 1e-4 || Math.abs(hue) > 1e-4) {
+            f.append(",hue=");
+            if (Math.abs(hue) > 1e-4) f.append("h=").append(fmt(hue)).append(Math.abs(s - 1) > 1e-4 ? ":" : "");
+            if (Math.abs(s - 1) > 1e-4) f.append("s=").append(fmt(s));
+        }
         f.append(alpha ? ",format=rgba" : ",format=rgb24");
         double b = ColorMath.brightness(c), k = ColorMath.contrast(c);
         if (Math.abs(b) > 1e-4 || Math.abs(k - 1) > 1e-4) {
@@ -476,6 +483,14 @@ public final class Exporter {
             f.append(",colorchannelmixer=rr=").append(fmt(m[0] * mul)).append(":gg=").append(fmt(m[1] * mul)).append(":bb=").append(fmt(m[2] * mul));
             if (alpha) f.append(":aa=").append(fmt(a));
         }
+        if (ColorMath.sepia(c) > 0) { // amarelar (v10): a mesma matriz da prévia
+            double[][] sm = ColorMath.sepiaMatrix(c);
+            String[] ch = {"r", "g", "b"};
+            f.append(",colorchannelmixer=");
+            for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) f.append(i + j == 0 ? "" : ":").append(ch[i]).append(ch[j]).append('=').append(fmt(sm[i][j]));
+        }
+        double sigma = ColorMath.blurSigma(c) * h;
+        if (sigma > 0.05) f.append(",gblur=sigma=").append(fmt(sigma)); // desfoque (v10)
         return f.toString();
     }
 
@@ -568,7 +583,7 @@ public final class Exporter {
             if (c.transform != null && !c.transform.isIdentity()) {
                 // posição/tamanho (v8): a imagem vai por cima de um fundo preto, no lugar pedido
                 graph.append(v).append(speedVideo(c)).append("scale=").append(w).append(':').append(h)
-                     .append(":force_original_aspect_ratio=decrease,setsar=1").append(colorFilters(c.color, false)).append(",fps=").append(fpsStr)
+                     .append(":force_original_aspect_ratio=decrease,setsar=1").append(colorFilters(c.color, false, h)).append(",fps=").append(fpsStr)
                      .append(transformFilters(c.transform)).append(",trim=duration=").append(dur).append(",setpts=PTS-STARTPTS[fg").append(i).append("];");
                 graph.append("color=c=black:s=").append(w).append('x').append(h).append(":r=").append(fpsStr).append(":d=").append(dur)
                      .append(",setsar=1[bg").append(i).append("];[bg").append(i).append("][fg").append(i).append("]overlay=").append(overlayXY(c.transform))
@@ -577,7 +592,7 @@ public final class Exporter {
             } else
             graph.append(v).append(speedVideo(c)).append("scale=").append(w).append(':').append(h)
                  .append(":force_original_aspect_ratio=decrease,pad=").append(w).append(':').append(h)
-                 .append(":(ow-iw)/2:(oh-ih)/2:black,setsar=1").append(colorFilters(c.color, false)).append(",fps=").append(fpsStr)
+                 .append(":(ow-iw)/2:(oh-ih)/2:black,setsar=1").append(colorFilters(c.color, false, h)).append(",fps=").append(fpsStr)
                  .append(",format=yuv420p,trim=duration=").append(dur).append(",setpts=PTS-STARTPTS")
                  .append(imageFades(c, false)).append("[v").append(i).append("];");
             graph.append(a).append("aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo").append(speedAudio(c)).append(",apad,atrim=duration=")
@@ -634,7 +649,7 @@ public final class Exporter {
                     // igual à prévia: cabe inteiro no quadro, no meio, sem esticar
                     graph.append(';').append(vIn).append(image ? "" : speedVideo(c)).append("scale=").append(w).append(':').append(h)
                          .append(":force_original_aspect_ratio=decrease,fps=").append(fpsStr)
-                         .append(",format=").append(image ? "rgba" : "yuva420p").append(colorFilters(c.color, true))
+                         .append(",format=").append(image ? "rgba" : "yuva420p").append(colorFilters(c.color, true, h))
                          .append(transformFilters(c.transform))
                          .append(",trim=duration=").append(secs(d))
                          .append(",setpts=PTS-STARTPTS").append(imageFades(c, true)).append(",setpts=PTS+").append(secs(s)).append("/TB").append(layer);

@@ -326,7 +326,7 @@ public final class PreviewPlayer {
         long cur = Math.round(mp.getCurrentTime().toMillis());
         // volume do trecho × fade do som (v7) no ponto em que o player está
         double vol = volumeFor.applyAsDouble(clip) * clip.fadeGain(clip.toTimeline(Math.max(0, cur - clip.sourceInMs)));
-        if (Math.abs(mp.getVolume() - vol) > 0.001) mp.setVolume(vol);
+        AudioGain.apply(mp, vol); // acima de 100 % com o equalizador
         int readClip = clipIndex; // trecho em que esta leitura foi feita
 
         if (seekTargetSourceMs >= 0) {

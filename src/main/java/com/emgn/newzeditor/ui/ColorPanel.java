@@ -16,7 +16,7 @@ import javafx.scene.layout.VBox;
 
 /**
  * Painel "Ajustar cores" do trecho de vídeo ou imagem escolhido (como no Clipchamp): exposição, contraste,
- * saturação, temperatura e transparência, e "Redefinir". Enquanto arrasta, a prévia muda na hora;
+ * saturação, temperatura e transparência, os filtros (v10: desfoque, amarelar, mudar a cor e botões prontos) e "Redefinir". Enquanto arrasta, a prévia muda na hora;
  * ao soltar vira um passo só do desfazer. Vale para a prévia e para o MP4.
  */
 final class ColorPanel {
@@ -26,6 +26,8 @@ final class ColorPanel {
     private final Label empty = new Label(t("Escolha um trecho de vídeo ou imagem na timeline para ajustar as cores dele."));
     private final VBox group = new VBox(10);
     final Slider exposure = slider(-100), contrast = slider(-100), saturation = slider(-100), temperature = slider(-100), transparency = slider(0);
+    /** Filtros (v10). */
+    final Slider blur = slider(0), sepia = slider(0), hue = slider(-180, 180);
     final Button reset = new Button(t("Redefinir"));
     private String clipId;
     private boolean filling;
@@ -39,7 +41,17 @@ final class ColorPanel {
         head.setAlignment(Pos.CENTER_LEFT);
         group.getChildren().addAll(
                 row(t("Exposição"), exposure), row(t("Contraste"), contrast), row(t("Saturação"), saturation),
-                row(t("Temperatura"), temperature), row(t("Transparência"), transparency));
+                row(t("Temperatura (esquentar / esfriar)"), temperature), row(t("Transparência"), transparency));
+        Label filters = new Label(t("FILTROS"));
+        filters.getStyleClass().add("titulo-secao");
+        javafx.scene.layout.FlowPane presets = new javafx.scene.layout.FlowPane(6, 6,
+                preset(t("Esquentar"), a -> a.temperature = 45),
+                preset(t("Amarelar"), a -> { a.sepia = 70; a.temperature = 15; }),
+                preset(t("Desfocar"), a -> a.blur = 40),
+                preset(t("Preto e branco"), a -> a.saturation = -100),
+                preset(t("Frio"), a -> a.temperature = -45));
+        group.getChildren().addAll(filters, presets,
+                row(t("Desfoque"), blur), row(t("Amarelar (foto antiga)"), sepia), row(t("Mudar a cor"), hue));
         reset.getStyleClass().add("secundario");
         reset.setMaxWidth(Double.MAX_VALUE);
         reset.setFocusTraversable(false);
@@ -55,8 +67,10 @@ final class ColorPanel {
         root.setPadding(new Insets(12));
     }
 
-    private static Slider slider(double min) {
-        Slider s = new Slider(min, 100, 0);
+    private static Slider slider(double min) { return slider(min, 100); }
+
+    private static Slider slider(double min, double max) {
+        Slider s = new Slider(min, max, 0);
         s.setFocusTraversable(false);
         s.setMaxWidth(Double.MAX_VALUE);
         return s;
@@ -83,6 +97,21 @@ final class ColorPanel {
         return new VBox(4, top, s);
     }
 
+    /** Botão de filtro pronto: parte do ajuste atual e muda só o que o filtro mexe (um passo do desfazer). */
+    private Button preset(String name, java.util.function.Consumer<Project.ColorAdjust> change) {
+        Button b = new Button(name);
+        b.getStyleClass().add("secundario");
+        b.setFocusTraversable(false);
+        b.setOnAction(e -> {
+            if (clipId == null) return;
+            Project.ColorAdjust a = current();
+            if (a == null) a = new Project.ColorAdjust();
+            change.accept(a);
+            app.setClipColor(clipId, a.isNeutral() ? null : a);
+        });
+        return b;
+    }
+
     /** O ajuste que está nas réguas agora (null = nenhum). */
     Project.ColorAdjust current() {
         Project.ColorAdjust c = new Project.ColorAdjust();
@@ -91,6 +120,9 @@ final class ColorPanel {
         c.saturation = Math.round(saturation.getValue());
         c.temperature = Math.round(temperature.getValue());
         c.transparency = Math.round(transparency.getValue());
+        c.blur = Math.round(blur.getValue());
+        c.sepia = Math.round(sepia.getValue());
+        c.hue = Math.round(hue.getValue());
         return c.isNeutral() ? null : c;
     }
 
@@ -112,6 +144,9 @@ final class ColorPanel {
         saturation.setValue(a.saturation);
         temperature.setValue(a.temperature);
         transparency.setValue(a.transparency);
+        blur.setValue(a.blur);
+        sepia.setValue(a.sepia);
+        hue.setValue(a.hue);
         reset.setDisable(c.color == null || c.color.isNeutral());
         filling = false;
     }

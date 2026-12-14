@@ -263,6 +263,9 @@ public final class ProjectValidator {
             if (!(v[i] >= -100 && v[i] <= 100)) out.add(Problem.error(Kind.RANGE, w + ".color", n[i] + " precisa ficar entre -100 e 100 (veio " + v[i] + ")"));
         if (!(c.transparency >= 0 && c.transparency <= 100))
             out.add(Problem.error(Kind.RANGE, w + ".color", "transparency precisa ficar entre 0 e 100 (veio " + c.transparency + ")"));
+        if (!(c.blur >= 0 && c.blur <= 100)) out.add(Problem.error(Kind.RANGE, w + ".color", "blur precisa ficar entre 0 e 100 (veio " + c.blur + ")"));
+        if (!(c.sepia >= 0 && c.sepia <= 100)) out.add(Problem.error(Kind.RANGE, w + ".color", "sepia precisa ficar entre 0 e 100 (veio " + c.sepia + ")"));
+        if (!(c.hue >= -180 && c.hue <= 180)) out.add(Problem.error(Kind.RANGE, w + ".color", "hue precisa ficar entre -180 e 180 (veio " + c.hue + ")"));
     }
 
     private static void checkVolume(Double v, String where, List<Problem> out) {

@@ -63,7 +63,7 @@ final class FolderBrowser {
 
         Label title = new Label(t("PASTAS"));
         title.getStyleClass().add("titulo-secao");
-        Button add = EditorApp.iconButton(Icons.ADD, t("Vincular uma pasta (vale para todos os projetos e para o Claude)"), this::chooseFolder);
+        Button add = EditorApp.iconButton(Icons.ADD, t("Vincular uma pasta (vale para todos os projetos e para a IA)"), this::chooseFolder);
         Button refresh = EditorApp.iconButton(Icons.REPLAY, t("Atualizar as pastas"), this::refresh);
         Region space = new Region();
         HBox.setHgrow(space, Priority.ALWAYS);

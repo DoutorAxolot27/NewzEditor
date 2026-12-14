@@ -238,7 +238,7 @@ final class LayerPlayer {
         if (cp == null || cp.mp == null) return;
         MediaPlayer mp = cp.mp;
         double vol = volumeOf(t, c) * c.fadeGain(inClip); // com o fade do som (v7)
-        if (Math.abs(mp.getVolume() - vol) > 0.001) mp.setVolume(vol);
+        AudioGain.apply(mp, vol); // acima de 100 % com o equalizador
         long expected = c.sourceInMs + c.toSource(inClip); // com a velocidade do trecho (v6)
         double rate = c.speed();
         if (Math.abs(mp.getRate() - rate) > 0.001) mp.setRate(rate);

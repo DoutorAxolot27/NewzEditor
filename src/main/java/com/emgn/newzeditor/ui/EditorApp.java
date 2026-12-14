@@ -106,6 +106,8 @@ public final class EditorApp extends Application {
     Stage exportStage;
     /** Janela "Prévia" do vídeo inteiro (null = fechada). */
     FullPreviewWindow fullPreview;
+    /** Onde fica o vídeo do editor (a Prévia do vídeo inteiro abre por cima dele). */
+    StackPane previewArea;
     private Parent rootNode;
 
     // estado do projeto
@@ -345,6 +347,7 @@ public final class EditorApp extends Application {
         if (shell.getChildren().contains(home)) { home.refresh(); return; }
         if (!confirmDiscard(t("Voltar ao início?"))) return;
         player.pause();
+        if (fullPreview != null) fullPreview.close();
         rememberZoom();
         if (layers != null) layers.pauseAll();
         if (watcher != null) { watcher.close(); watcher = null; }
@@ -532,7 +535,7 @@ public final class EditorApp extends Application {
         previewAll.setTooltip(keys.tip(t("Ver o vídeo inteiro como vai sair no MP4, sem exportar (vai carregando em segundo plano)"), "Prévia do vídeo inteiro"));
         previewAll.setOnAction(e -> FullPreviewWindow.open(this));
 
-        Button ai = iconButton(Icons.COPY, t("Copiar pedido para IA: regras, mídias e JSON atual, para colar no Claude ou no GPT"), this::copyAiPrompt);
+        Button ai = iconButton(Icons.COPY, t("Copiar pedido para IA: regras, mídias e JSON atual, para colar no chat da IA"), this::copyAiPrompt);
         savedLabel.getStyleClass().add("salvo");
         HBox titleBox = new HBox(8, fileLabel, savedLabel);
         titleBox.setAlignment(Pos.CENTER);
@@ -957,9 +960,7 @@ public final class EditorApp extends Application {
         musicRailB = railButton(Icons.MUSIC, t("Música"), t("Músicas e efeitos sonoros (do projeto e das pastas vinculadas): ouvir e arrastar para a timeline"), () -> libraryMode(Project.TrackKind.AUDIO));
         overRailB = railButton(Icons.LAYERS, t("Por cima"), t("Vídeos e imagens para pôr por cima (do projeto e das pastas vinculadas)"), () -> libraryMode(Project.TrackKind.VIDEO));
         Button text = railButton(Icons.TEXT, t("Texto"), t("Novo texto animado no cursor"), this::addTextAtCursor);
-        Button rec = railButton(Icons.RECORD, t("Gravar"), t("Gravador de tela e live: em breve"), () -> {});
-        rec.setDisable(true);
-        leftRail.addAll(List.of(mediaRailB, musicRailB, overRailB, text, rec));
+        leftRail.addAll(List.of(mediaRailB, musicRailB, overRailB, text));
         VBox rail = new VBox(4);
         rail.getChildren().addAll(leftRail);
         rail.setPadding(new Insets(8, 4, 8, 4));
@@ -989,7 +990,7 @@ public final class EditorApp extends Application {
     }
 
     private Node buildRightRail() {
-        String[][] items = {{Icons.LIST, t("Trechos")}, {Icons.CAPTIONS, t("Legendas")}, {Icons.CODE, "JSON"}, {Icons.HISTORY, t("Mudanças")}, {Icons.SPARK, "Claude"}};
+        String[][] items = {{Icons.LIST, t("Trechos")}, {Icons.CAPTIONS, t("Legendas")}, {Icons.CODE, "JSON"}, {Icons.HISTORY, t("Mudanças")}, {Icons.SPARK, t("IA")}};
         for (int i = 0; i < items.length; i++) {
             int tab = i;
             rightRail.add(railButton(items[i][0], items[i][1], t("{0}: clique de novo para esconder o painel", items[i][1]), () -> railTab(tab)));
@@ -1008,7 +1009,7 @@ public final class EditorApp extends Application {
         colorRailB = railButton(Icons.PALETTE, t("Cores"), t("Ajustar cores do trecho escolhido: exposição, contraste, saturação, temperatura e transparência"), () -> railTab(COLOR_TAB));
         colorRailB.setDisable(true);
         rightRail.add(colorRailB); // índice 8 = aba 8
-        markerRailB = railButton(Icons.FLAG, t("Marcadores"), t("Marcadores: pedidos para o Claude em pontos do vídeo"), () -> railTab(MARKER_TAB));
+        markerRailB = railButton(Icons.FLAG, t("Marcadores"), t("Marcadores: anotações e pedidos para a IA em pontos do vídeo"), () -> railTab(MARKER_TAB));
         rightRail.add(markerRailB); // índice 9 = aba 9
         speedRailB = railButton(Icons.SPEED, t("Velocidade"), t("Velocidade do trecho escolhido: mais lento ou mais rápido"), () -> railTab(SPEED_TAB));
         speedRailB.setDisable(true);
@@ -1031,7 +1032,7 @@ public final class EditorApp extends Application {
             if (open && CLAUDE_GROUP.contains(sel)) togglePane("verDetalhes");
             else showDetails(lastClaudeTab);
         });
-        rightRail.get(4).setTooltip(new Tooltip(t("Claude, JSON e Mudanças: clique de novo para esconder o painel")));
+        rightRail.get(4).setTooltip(new Tooltip(t("IA, JSON e Mudanças: clique de novo para esconder o painel")));
         // "Trechos" saiu da barra: cortar, mover, apagar e o volume já estão na timeline e no painel Áudio
         rail.getChildren().addAll(rightRail.get(1), markerRailB);
         rail.getChildren().addAll(sep, audioRailB, fadeRailB, positionRailB, speedRailB, colorRailB, textRailB, railSpace, rightRail.get(4), settingsB);
@@ -1073,7 +1074,7 @@ public final class EditorApp extends Application {
 
     /** Põe os botões Claude | JSON | Mudanças no topo do painel. */
     private Node claudeGroup(Node content, int self) {
-        String[][] items = {{Icons.SPARK, "Claude"}, {Icons.CODE, "JSON"}, {Icons.HISTORY, t("Mudanças")}};
+        String[][] items = {{Icons.SPARK, t("IA")}, {Icons.CODE, "JSON"}, {Icons.HISTORY, t("Mudanças")}};
         HBox bar = new HBox(2);
         bar.getStyleClass().add("grupo-abas");
         for (int i = 0; i < items.length; i++) {
@@ -1141,8 +1142,8 @@ public final class EditorApp extends Application {
     void updateLiveBanner() {
         String text = null;
         if (System.nanoTime() < liveChangeUntil) text = liveChangeText;
-        else if (claude.active() && !claude.message().isBlank()) text = t("Claude está editando: {0}", claude.message());
-        else if (claude.active()) text = t("Claude está editando este projeto");
+        else if (claude.active() && !claude.message().isBlank()) text = t("A IA está editando: {0}", claude.message());
+        else if (claude.active()) text = t("A IA está editando este projeto");
         liveBanner.setText(text == null ? "" : text);
         liveBanner.setVisible(text != null && PREFS.getBoolean("aoVivo", true));
     }
@@ -1219,6 +1220,7 @@ public final class EditorApp extends Application {
         StackPane center = new StackPane(video);
         center.setPadding(new Insets(10, 10, 6, 10));
         center.getStyleClass().add("area-previa");
+        previewArea = center; // a Prévia do vídeo inteiro abre aqui dentro, por cima do vídeo
         center.setMinWidth(360);
         return center;
     }
@@ -1230,7 +1232,7 @@ public final class EditorApp extends Application {
                 new Tab(t("Legendas"), buildCaptionPanel()),
                 new Tab(t("JSON"), claudeGroup(buildJsonPanel(), 2)),
                 new Tab(t("Mudanças"), claudeGroup(buildChangePanel(), 3)),
-                new Tab(t("Claude"), claudeGroup(claude.node(), 4)),
+                new Tab(t("IA"), claudeGroup(claude.node(), 4)),
                 new Tab(t("Configurações"), settings.node()),
                 new Tab(t("Áudio"), audioPanel.node()),
                 new Tab(t("Texto"), textPanel.node()),
@@ -1437,6 +1439,7 @@ public final class EditorApp extends Application {
 
     /** Abre (ou reabre) o projeto do disco. */
     void open(Path f) {
+        if (fullPreview != null) fullPreview.close(); // a prévia é do projeto que estava aberto
         f = f.toAbsolutePath().normalize();
         String text;
         try {
@@ -1507,7 +1510,7 @@ public final class EditorApp extends Application {
         if (dirty) {
             Alert a = new Alert(Alert.AlertType.CONFIRMATION);
             a.setTitle(t("Projeto alterado fora do editor"));
-            a.setHeaderText(t("O arquivo mudou no disco (talvez o Claude tenha editado), e você tem mudanças não salvas."));
+            a.setHeaderText(t("O arquivo mudou no disco (talvez a IA tenha editado), e você tem mudanças não salvas."));
             // o Claude pode mudar centenas de trechos: só as primeiras linhas aqui, a lista toda rola em "Mostrar detalhes"
             int shown = Math.min(diff.size(), 6);
             String head = t("Mudanças no arquivo:") + "\n• " + String.join("\n• ", diff.subList(0, shown));
@@ -1558,7 +1561,7 @@ public final class EditorApp extends Application {
             spots.ids().stream().filter(id -> project.clip(id) != null).findFirst().ifPresent(timelineView::reveal);
         } else player.seek(pos);
         String what = diff.isEmpty() ? t("o arquivo do projeto") : diff.get(0) + (diff.size() > 1 ? " " + t("(+{0})", diff.size() - 1) : "");
-        liveChangeText = t("Claude mudou: {0}", what);
+        liveChangeText = t("A IA mudou: {0}", what);
         liveChangeUntil = System.nanoTime() + TimelineView.FLASH_NS;
         updateLiveBanner();
         javafx.animation.PauseTransition hide = new javafx.animation.PauseTransition(javafx.util.Duration.millis(TimelineView.FLASH_NS / 1_000_000 + 50));
@@ -1965,7 +1968,8 @@ public final class EditorApp extends Application {
     private static boolean sameColor(Project.ColorAdjust a, Project.ColorAdjust b) {
         if (a == null || b == null) return (a == null || a.isNeutral()) && (b == null || b.isNeutral());
         return a.exposure == b.exposure && a.contrast == b.contrast && a.saturation == b.saturation
-                && a.temperature == b.temperature && a.transparency == b.transparency;
+                && a.temperature == b.temperature && a.transparency == b.transparency
+                && a.blur == b.blur && a.sepia == b.sepia && a.hue == b.hue;
     }
 
     /** Aplica o formulário ao trecho que estava nele (não ao selecionado agora). */
@@ -2171,38 +2175,33 @@ public final class EditorApp extends Application {
         refreshAll(List.of());
     }
 
-    // ---------------------------------------------------------------- marcadores (pedidos para o Claude)
+    // ---------------------------------------------------------------- marcadores (anotações e pedidos para a IA)
 
-    /** Pergunta o pedido e põe um marcador no cursor. */
+    /** Tecla do marcador: marca na hora, sem perguntar (anotação sua; no painel dá para escrever e virar pedido para a IA). */
     void addMarkerAtCursor() {
         if (project == null) return;
-        player.pause();
-        javafx.scene.control.TextInputDialog d = new javafx.scene.control.TextInputDialog();
-        d.setTitle(t("Novo marcador"));
-        d.setHeaderText(t("O que fazer em {0}?", Main.fmt(player.positionMs())));
-        d.setContentText(t("Pedido:"));
-        d.getEditor().setPromptText(t("ex.: põe um efeito de zoom aqui"));
-        d.getEditor().setPrefColumnCount(32);
-        styleDialog(d);
-        d.showAndWait().map(String::trim).filter(s -> !s.isEmpty()).ifPresent(note -> {
-            String id = addMarker(player.positionMs(), note);
-            showDetails(MARKER_TAB);
-            markerPanel.select(id);
-        });
+        long at = player.positionMs();
+        String id = addMarker(at, t("Marcador {0}", project.markers.size() + 1), true);
+        showDetails(MARKER_TAB);
+        markerPanel.select(id);
     }
 
     /** Marcador novo no instante at (ms da timeline). Devolve o ID. */
-    String addMarker(long at, String note) {
+    String addMarker(long at, String note) { return addMarker(at, note, false); }
+
+    /** personal = anotação do usuário (v10): a IA não faz nada com ela. */
+    String addMarker(long at, String note, boolean personal) {
         String id = nextId("k", project.markers.stream().map(x -> x.id).toList());
         edit(t("marcador em {0}", Main.fmt(at)), () -> {
             Project.Marker m = new Project.Marker();
             m.id = id;
             m.atMs = Math.max(0, at);
             m.note = note;
+            m.personal = personal;
             project.markers.add(m);
         });
         timelineView.selectMarker(id);
-        setStatus(t("Marcador {0} em {1}. Peça ao Claude: \"faz os marcadores\"", project.markers.size(), Main.fmt(at)) + undoHint());
+        setStatus(t("Marcador {0} em {1}: escreva a anotação no painel Marcadores", project.markers.size(), Main.fmt(at)) + undoHint());
         return id;
     }
 
@@ -2755,9 +2754,24 @@ public final class EditorApp extends Application {
      * Vídeo com 2 ou mais faixas de áudio: pergunta (ou usa a resposta lembrada) e separa da 2ª em diante
      * em arquivos .m4a que entram só na biblioteca (o usuário arrasta para a timeline). A 1ª continua junto com o vídeo.
      */
+    /** Vídeo com vários áudios: pergunta se separa. O ffprobe roda fora da janela (travava 2 a 5 s ao importar). */
     private void offerSplitAudio(Path video) {
-        com.emgn.newzeditor.io.MediaInfo info;
-        try { info = com.emgn.newzeditor.io.MediaInfo.probe(video); } catch (IOException e) { return; }
+        if (AutoTest.running) {
+            try { offerSplitAudio(video, com.emgn.newzeditor.io.MediaInfo.probe(video)); } catch (IOException e) { }
+            return;
+        }
+        Path projectNow = file;
+        Thread th = new Thread(() -> {
+            try {
+                com.emgn.newzeditor.io.MediaInfo info = com.emgn.newzeditor.io.MediaInfo.probe(video);
+                if (info.audioStreams() >= 2) javafx.application.Platform.runLater(() -> { if (file != null && file.equals(projectNow)) offerSplitAudio(video, info); });
+            } catch (IOException ignored) { }
+        }, "newz-audios-do-video");
+        th.setDaemon(true);
+        th.start();
+    }
+
+    private void offerSplitAudio(Path video, com.emgn.newzeditor.io.MediaInfo info) {
         int n = info.audioStreams();
         if (n < 2) return;
         boolean split;
@@ -2896,12 +2910,13 @@ public final class EditorApp extends Application {
         ClipboardContent cc = new ClipboardContent();
         cc.putString(sb.toString());
         Clipboard.getSystemClipboard().setContent(cc);
-        setStatus(t("Pedido copiado: cole no Claude ou no GPT e troque \"MEU PEDIDO\""));
+        setStatus(t("Pedido copiado: cole no chat da IA e troque \"MEU PEDIDO\""));
     }
 
     // ---------------------------------------------------------------- utilidades
 
     private void shortcuts(KeyEvent e) {
+        if (fullPreview != null && fullPreview.handleKey(e)) return; // com a prévia aberta, Espaço, setas e Esc são dela
         if (keys.capturing()) { keys.handle(e, null); return; }
         if (helpOverlay != null && (e.getCode() == KeyCode.ESCAPE)) { toggleHelp(); e.consume(); return; }
         keys.handle(e, stage.getScene().getFocusOwner());
@@ -2933,7 +2948,7 @@ public final class EditorApp extends Application {
         keys.add(edit, k("Saída do trecho = cursor"), false, ed, () -> clipFromCursor(false), "O");
         keys.add(edit, k("Nova legenda no cursor"), false, ed, this::addCaptionAtCursor, "T");
         keys.add(edit, k("Novo texto no cursor"), false, ed, this::addTextAtCursor, "Shift+T");
-        keys.add(edit, k("Novo marcador no cursor (pedido para o Claude)"), false, ed, this::addMarkerAtCursor, "B");
+        keys.add(edit, k("Novo marcador no cursor"), false, ed, this::addMarkerAtCursor, "B");
         keys.add(edit, k("Apagar o selecionado"), false, ed, this::deleteSelected, "Delete", "Backspace");
         keys.add(edit, k("Agrupar em bloco"), true, ed, this::groupSelected, "Shortcut+G");
         keys.add(edit, k("Desfazer o bloco"), true, ed, this::ungroupSelected, "Shortcut+Shift+G");
@@ -3027,25 +3042,16 @@ public final class EditorApp extends Application {
         }
     }
 
-    /** Botão direito (ou dois cliques) no cabeçalho da faixa: volume, nome, nova faixa, apagar. */
+    /** Botão direito (ou dois cliques) no cabeçalho da faixa: nome, nova faixa, apagar. */
     void trackMenu(String trackId, double sx, double sy) {
         Project.Track t = project == null ? null : project.track(trackId);
         if (t == null) return;
         javafx.scene.control.ContextMenu menu = new javafx.scene.control.ContextMenu();
-        javafx.scene.control.Slider vol = new javafx.scene.control.Slider(0, 200, Math.round((t.volume == null ? 1 : t.volume) * 100));
-        vol.setPrefWidth(160);
-        Label volText = new Label();
-        volText.textProperty().bind(vol.valueProperty().asString("%.0f %%"));
-        volText.setMinWidth(46);
-        HBox volRow = new HBox(8, new Label(t("Volume")), vol, volText);
-        volRow.setAlignment(Pos.CENTER_LEFT);
-        javafx.scene.control.CustomMenuItem volItem = new javafx.scene.control.CustomMenuItem(volRow, false);
-        vol.valueProperty().addListener((o, a, b) -> { if (vol.isValueChanging()) previewTrackVolume(t, b.doubleValue()); });
-        vol.setOnMouseReleased(e -> setTrackVolume(t, vol.getValue()));
-        vol.setOnKeyReleased(e -> setTrackVolume(t, vol.getValue()));
-        menu.getItems().add(volItem);
-        menu.getItems().add(Shortcuts.menuItem(t("Volume 100 %"), "", () -> setTrackVolume(t, 100)));
-        menu.getItems().add(new javafx.scene.control.SeparatorMenuItem());
+        // o volume fica no painel Áudio de cada item; a faixa só tem o "voltar a 100 %" se um projeto antigo usava
+        if (t.volume != null && Math.abs(t.volume - 1) > 0.001) {
+            menu.getItems().add(Shortcuts.menuItem(t("Volume 100 %"), "", () -> setTrackVolume(t, 100)));
+            menu.getItems().add(new javafx.scene.control.SeparatorMenuItem());
+        }
         menu.getItems().add(Shortcuts.menuItem(t("Renomear faixa…"), "", () -> renameTrack(t)));
         menu.getItems().add(Shortcuts.menuItem(t("Nova faixa em cima"), "", () -> addTrack(Project.TrackKind.VIDEO)));
         menu.getItems().add(Shortcuts.menuItem(t("Nova faixa embaixo"), "", () -> addTrack(Project.TrackKind.AUDIO)));

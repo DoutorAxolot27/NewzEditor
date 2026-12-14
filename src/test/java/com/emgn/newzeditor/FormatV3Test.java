@@ -64,8 +64,8 @@ class FormatV3Test {
         // gravar e ler de novo dá o mesmo arquivo, e ele passa no esquema v4 (faixas livres)
         String out = ProjectFile.toJson(p);
         assertEquals(out, ProjectFile.toJson(ProjectFile.parse(out, new ArrayList<>())));
-        assertTrue(FormatV2Test.schema("newzeditor-projeto.v9.schema.json").validate(new ObjectMapper().readTree(out)).isEmpty(),
-                FormatV2Test.schema("newzeditor-projeto.v9.schema.json").validate(new ObjectMapper().readTree(out)).toString());
+        assertTrue(FormatV2Test.schema(FormatV10Test.SCHEMA).validate(new ObjectMapper().readTree(out)).isEmpty(),
+                FormatV2Test.schema(FormatV10Test.SCHEMA).validate(new ObjectMapper().readTree(out)).toString());
         assertTrue(out.contains("\"kind\": \"any\""), out);
         assertTrue(out.contains("\"durationMs\": 3000") && !out.contains("\"sourceInMs\": 0,\n          \"sourceOutMs\": 3000,\n          \"text\""));
     }
