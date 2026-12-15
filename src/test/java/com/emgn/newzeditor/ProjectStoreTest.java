@@ -84,7 +84,7 @@ class ProjectStoreTest {
     }
 
     @Test
-    void midiaUsadaDeOndeEstaFuncionaComAviso() throws Exception {
+    void midiaUsadaDeOndeEstaFuncionaSemAviso() throws Exception {
         Path src = outside.resolve("longe.mp4");
         Files.copy(CLIP, src);
         Path f = ProjectStore.create(projects, "Teste");
@@ -104,7 +104,7 @@ class ProjectStoreTest {
         p.clips.add(c);
         List<Problem> pr = ProjectFile.save(p, f, MediaProbe.ffprobe());
         assertTrue(pr.stream().noneMatch(Problem::isError), pr.toString());
-        assertTrue(pr.stream().anyMatch(x -> x.message().contains("só funciona neste computador")), pr.toString());
+        assertTrue(pr.stream().noneMatch(x -> x.message().contains("caminho completo")), "sem aviso: " + pr);
         // e reabre igual
         assertEquals(path, ProjectFile.read(f, MediaProbe.none()).project().media.get(0).path);
     }

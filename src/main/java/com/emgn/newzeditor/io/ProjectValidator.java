@@ -38,8 +38,6 @@ public final class ProjectValidator {
             checkId(m.id, w, seen, out);
             String issue = MediaPaths.portabilityIssue(m.path);
             if (issue != null) { out.add(Problem.error(Kind.STRUCTURE, w, issue)); continue; }
-            if (MediaPaths.isAbsolute(m.path))
-                out.add(Problem.warning(Kind.MEDIA_INFO, w, "caminho completo: só funciona neste computador (copie para midia/ para levar o projeto)"));
             Path file = MediaPaths.resolve(projectDir, m.path);
             if (!Files.isRegularFile(file)) {
                 out.add(Problem.error(Kind.MEDIA_MISSING, w, "mídia não encontrada: " + m.path));
