@@ -102,6 +102,7 @@ final class TextPanel {
         content.setPrefRowCount(3);
         content.setWrapText(true);
         content.setPromptText(t("Escreva o texto (Enter quebra a linha)"));
+        content.getProperties().put(Shortcuts.PROJECT_UNDO, true); // Ctrl+Z aqui desfaz o projeto (até tirar o texto criado)
         content.textProperty().addListener((o, a, b) -> {
             if (filling || b.isEmpty()) return;
             live(c -> c.text.content = b);

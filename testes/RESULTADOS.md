@@ -1,5 +1,10 @@
 # Resultados dos testes
 
+## 15/12/2026 (32): Ctrl+Z tira o texto e a legenda recém-criados
+
+- Criar um texto (ou uma legenda) põe o cursor na caixa de escrever, e ali o Ctrl+Z só desfazia a digitação da caixa: o texto criado não saía. Agora o Ctrl+Z da caixa do painel Texto e da caixa da legenda desfaz o projeto (`Shortcuts.PROJECT_UNDO`); o que estava sendo digitado vira um passo antes. A caixa do JSON continua desfazendo a própria digitação.
+- Autoteste: 2 itens novos ("texto novo: Ctrl+Z com o cursor na caixa..." e "legenda nova: ..."), completo PASSOU; `gradlew test` OK.
+
 ## 15/12/2026 (31): texto colorido (formato v11)
 
 - Formato v11: `text.colorCycle` = `{mode: rainbow | colors, colors: 2 ou 3 #RRGGBB, speed: voltas/s de 0,1 a 5 (padrão 0,5), perLetter}`. O texto troca de cor sozinho o tempo todo na tela; o contorno fica com a cor dele. Painel Texto: grupo "Colorido" (Arco-íris / Entre 2 cores / Entre 3 cores, Velocidade, Por letra).

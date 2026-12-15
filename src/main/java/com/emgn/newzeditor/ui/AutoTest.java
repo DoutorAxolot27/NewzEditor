@@ -1980,6 +1980,20 @@ final class AutoTest {
                 Timeline tl = new Timeline(app.project);
                 Project.Caption c1 = caps.get(caps.size() - 2), c2 = caps.get(caps.size() - 1);
                 check(tl.captionStartMs(c2) >= tl.captionStartMs(c1) + (c1.endMs - c1.startMs), "legenda nova em cima de outra: entra logo depois dela");
+                // toda ação tem volta: criar texto ou legenda deixa o cursor na caixa de escrever, e o Ctrl+Z dali tira o que foi criado
+                String beforeNew = ProjectFile.toJson(app.project);
+                app.player.seek(2000);
+                app.addTextAtCursor();
+                app.textPanel.focusContent();
+                boolean inBox = app.stage.getScene().getFocusOwner() == app.textPanel.content;
+                press(KeyCode.Z, "ctrl");
+                check(inBox && ProjectFile.toJson(app.project).equals(beforeNew), "texto novo: Ctrl+Z com o cursor na caixa do painel Texto tira o texto");
+                app.player.seek(2000);
+                app.addCaptionAtCursor();
+                boolean inCap = app.stage.getScene().getFocusOwner() == app.capText;
+                press(KeyCode.Z, "ctrl");
+                check(inCap && ProjectFile.toJson(app.project).equals(beforeNew), "legenda nova: Ctrl+Z com o cursor na caixa da legenda tira a legenda");
+                app.timelineView.requestFocus();
                 // texto colorido (v11): a cor troca sozinha com o tempo, na prévia
                 app.selectClip(a.id);
                 app.showDetails(EditorApp.TEXT_TAB);

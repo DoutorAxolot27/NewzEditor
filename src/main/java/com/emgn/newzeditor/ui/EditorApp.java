@@ -1279,6 +1279,7 @@ public final class EditorApp extends Application {
         captionList.getSelectionModel().selectedIndexProperty().addListener((o, a, b) -> { if (captionList.isFocused()) lastSelection = "caption"; fillCaptionForm(); });
         capText.setPrefRowCount(3);
         capText.setWrapText(true);
+        capText.getProperties().put(Shortcuts.PROJECT_UNDO, true); // Ctrl+Z aqui desfaz o projeto (até tirar a legenda criada)
         GridPane form = grid();
         form.addRow(0, new Label(t("Trecho")), capClip);
         form.addRow(1, new Label(t("Início")), capStart, unit(t("ms no trecho")));
@@ -1708,6 +1709,7 @@ public final class EditorApp extends Application {
     void undo() {
         if (project == null) return;
         flushLiveText();
+        if (capText.isFocused()) applyCaptionForm(); // o que foi digitado na legenda vira um passo, e o Ctrl+Z tira ele primeiro
         if (undo.isEmpty()) { setStatus(t("Nada para desfazer")); return; }
         redo.push(ProjectFile.toJson(project));
         restore(undo.pop(), t("Desfeito"));
