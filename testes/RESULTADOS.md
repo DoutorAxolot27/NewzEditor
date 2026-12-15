@@ -1,5 +1,12 @@
 # Resultados dos testes
 
+## 15/12/2026 (33): prévia travando com vídeo 1080p 60 quadros
+
+- Gravação do usuário (projeto "virei-muie"): a agulha andava e a imagem ficava parada de 1 a 2,5 s (ex.: 0:41,4 a 0:43,9 e 1:00,4 a 1:02,6) e depois pulava. O vídeo principal é 1080p 60 quadros, 18 Mbps, com quadro-chave a cada ~4 s, cortado em ~60 trechos: a cada corte o player lia desde o último quadro-chave.
+- Agora vídeo maior que 1280×720 (principal ou por cima) toca na prévia por uma cópia leve em `.newz-cache/previa/` (até 720p, 30 quadros, quadro-chave a cada 0,5 s; pela placa NVIDIA quando existe, ~35 s para 5 min de vídeo). O MP4 continua saindo do original. `PreviewCopies.heavy`.
+- Fase "congela" na cópia do projeto (a partir de 0:38, 40 s): maior parada da imagem 399 ms, nenhuma acima de 0,5 s, PASSOU. A fase agora espera a cópia leve ficar pronta (`waitCopies`).
+- `gradlew test` OK; autoteste completo PASSOU.
+
 ## 15/12/2026 (32): Ctrl+Z tira o texto e a legenda recém-criados
 
 - Criar um texto (ou uma legenda) põe o cursor na caixa de escrever, e ali o Ctrl+Z só desfazia a digitação da caixa: o texto criado não saía. Agora o Ctrl+Z da caixa do painel Texto e da caixa da legenda desfaz o projeto (`Shortcuts.PROJECT_UNDO`); o que estava sendo digitado vira um passo antes. A caixa do JSON continua desfazendo a própria digitação.

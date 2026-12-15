@@ -86,7 +86,7 @@ final class AutoTest {
         if ("velocidade".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(3000, () -> speedPlayTest(() -> finish(null))); return; }
         if ("previa".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(3000, () -> previewJumpTest(() -> finish(null))); return; }
         if ("desempenho".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(Long.parseLong(System.getenv().getOrDefault("NEWZ_AUTOTESTE_ESPERA", "8000")), () -> perfTest(() -> finish(null))); return; }
-        if ("congela".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(4000, () -> freezeTest(() -> finish(null))); return; }
+        if ("congela".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(4000, () -> waitCopies(240, () -> freezeTest(() -> finish(null)))); return; }
         if ("tocar".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(Long.parseLong(System.getenv().getOrDefault("NEWZ_AUTOTESTE_ESPERA", "3000")), () -> playStallTest(() -> finish(null))); return; }
         after(1500, com.emgn.newzeditor.Idioma.code().equals("pt") ? this::phaseA : this::phaseIdioma);
     }
@@ -1599,6 +1599,16 @@ final class AutoTest {
      * Toca NEWZ_AUTOTESTE_SEG segundos (padrão 30) a partir de NEWZ_AUTOTESTE_DE e confere de 100 em 100 ms se a
      * imagem da prévia muda: mede o maior tempo com a imagem parada enquanto a agulha anda ("travou a prévia").
      */
+    /** Espera as cópias leves da prévia ficarem prontas (vídeo 1080p vira 720p), até {@code secs} segundos. */
+    private void waitCopies(int secs, Runnable then) {
+        if (!app.copies.busy() || secs <= 0) {
+            if (secs < 240) line("   cópia leve da prévia " + (app.copies.busy() ? "AINDA NÃO FICOU PRONTA" : "pronta"));
+            after(secs < 240 ? 3000 : 0, then);
+            return;
+        }
+        after(1000, () -> waitCopies(secs - 1, then));
+    }
+
     private void freezeTest(Runnable then) {
         line("");
         long from = Long.parseLong(System.getenv().getOrDefault("NEWZ_AUTOTESTE_DE", "100000"));

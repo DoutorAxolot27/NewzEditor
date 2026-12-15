@@ -355,7 +355,8 @@ final class LayerPlayer {
         if (t == null || project.isBelowMain(t) || project.kindOf(c) != Project.TrackKind.VIDEO) return;
         boolean hasVideo = mp.getMedia().getTracks().stream().anyMatch(x -> x instanceof javafx.scene.media.VideoTrack)
                 && mp.getMedia().getWidth() > 0;
-        if (!hasVideo) copies.request(cp.original);
+        if (!hasVideo || com.emgn.newzeditor.io.PreviewCopies.heavy(mp.getMedia().getWidth(), mp.getMedia().getHeight()))
+            copies.request(cp.original);
     }
 
     /** Player de um trecho extra (para o autoteste conferir a sincronia). */

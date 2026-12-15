@@ -518,7 +518,9 @@ public final class PreviewPlayer {
                 whenReady(mp, () -> {
                     boolean hasVideo = mp.getMedia().getTracks().stream().anyMatch(x -> x instanceof javafx.scene.media.VideoTrack)
                             && mp.getMedia().getWidth() > 0;
-                    if (!hasVideo) copies.request(orig); // abriu sem imagem: codec que o JavaFX não decodifica
+                    // abriu sem imagem (codec que o JavaFX não decodifica) ou pesado demais (1080p): a prévia usa uma cópia leve
+                    if (!hasVideo || com.emgn.newzeditor.io.PreviewCopies.heavy(mp.getMedia().getWidth(), mp.getMedia().getHeight()))
+                        copies.request(orig);
                 });
             }
             if (pair == null) { pair = new MediaPlayer[2]; players.put(mediaId, pair); }

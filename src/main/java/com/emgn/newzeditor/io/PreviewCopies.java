@@ -62,6 +62,15 @@ public final class PreviewCopies {
         return !PLAYABLE.contains(ext(original));
     }
 
+    /**
+     * Vídeo pesado demais para a prévia tocar liso (maior que 1280×720, ex.: 1080p 60 quadros, chave a cada 4 s):
+     * a cada corte o player do JavaFX lê desde o último quadro-chave, e a imagem ficava parada com o som e a agulha
+     * andando. A prévia usa uma cópia leve (até 720p, 30 quadros, chave a cada 0,5 s).
+     */
+    public static boolean heavy(double width, double height) {
+        return width * height > 1280 * 720 + 1;
+    }
+
     public static boolean isAudio(Path original) {
         return AUDIO.contains(ext(original));
     }
@@ -82,6 +91,8 @@ public final class PreviewCopies {
     public boolean hasCopy(Path original) { return original != null && !playable(original).equals(original); }
     public boolean pending(Path original) { return pending.contains(original); }
     public boolean failed(Path original) { return failed.contains(original); }
+    /** Alguma cópia ainda sendo feita? */
+    public boolean busy() { return !pending.isEmpty(); }
 
     /** Pede a cópia (uma vez por arquivo). Ao terminar, avisa a tela. */
     public void request(Path original) {
@@ -111,15 +122,22 @@ public final class PreviewCopies {
 
     /** Comando do ffmpeg para a cópia (público para o teste). */
     public static List<String> command(Path original, Path out) {
+        return command(original, out, false);
+    }
+
+    /** Com {@code gpu}, o vídeo sai pela placa NVIDIA (h264_nvenc), bem mais rápido. */
+    public static List<String> command(Path original, Path out, boolean gpu) {
         List<String> cmd = new ArrayList<>(List.of(Exporter.ffmpeg(), "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
                 "-i", original.toString()));
         if (isAudio(original)) {
             cmd.addAll(List.of("-vn", "-map", "0:a:0"));
         } else {
-            // até 1280 de largura, quadro-chave a cada ~1 s para buscar rápido; mesmo tempo do original
-            cmd.addAll(List.of("-map", "0:v:0", "-map", "0:a:0?",
-                    "-vf", "scale='min(1280,iw)':-2,format=yuv420p",
-                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-g", "30", "-movflags", "+faststart"));
+            // até 1280×720 e 30 quadros, quadro-chave a cada 0,5 s para buscar rápido; mesmo tempo do original
+            cmd.addAll(List.of("-map", "0:v:0", "-map", "0:a:0?", "-vf",
+                    "scale='min(1280,iw)':'min(720,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,fps=30,format=yuv420p"));
+            cmd.addAll(gpu ? List.of("-c:v", "h264_nvenc", "-preset", "p2", "-rc", "vbr", "-cq", "27", "-bf", "0")
+                    : List.of("-c:v", "libx264", "-preset", "veryfast", "-crf", "25"));
+            cmd.addAll(List.of("-g", "15", "-movflags", "+faststart"));
         }
         cmd.addAll(List.of("-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", "-f", "mp4", out.toString()));
         return cmd;
@@ -129,7 +147,7 @@ public final class PreviewCopies {
         Path part = out.resolveSibling(out.getFileName() + ".part");
         try {
             Files.createDirectories(out.getParent());
-            Process p = new ProcessBuilder(command(original, part)).redirectErrorStream(true).start();
+            Process p = new ProcessBuilder(command(original, part, !isAudio(original) && Exporter.gpuAvailable())).redirectErrorStream(true).start();
             try (InputStream in = p.getInputStream()) { in.transferTo(java.io.OutputStream.nullOutputStream()); }
             if (p.waitFor() != 0 || !Files.isRegularFile(part) || Files.size(part) == 0) {
                 Files.deleteIfExists(part);

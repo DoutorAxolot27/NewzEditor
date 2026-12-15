@@ -153,7 +153,7 @@ public final class EditorApp extends Application {
     final com.emgn.newzeditor.io.PreviewCopies copies = new com.emgn.newzeditor.io.PreviewCopies(
             javafx.application.Platform::runLater, new com.emgn.newzeditor.io.PreviewCopies.Listener() {
                 @Override public void started(Path original) {
-                    setStatus(t("Preparando {0} para a prévia (formato que a prévia não toca direto)…", original.getFileName()));
+                    setStatus(t("Preparando uma cópia leve de {0} para a prévia tocar liso…", original.getFileName()));
                 }
                 @Override public void finished(Path original, boolean ok) {
                     setStatus(ok ? t("{0} pronto na prévia", original.getFileName())

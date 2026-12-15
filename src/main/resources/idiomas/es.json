@@ -479,7 +479,7 @@
   "IA, JSON e Mudanças: clique de novo para esconder o painel": "IA, JSON y Cambios: haz clic de nuevo para ocultar el panel",
   "A faixa {0} está muda: este trecho não toca.": "La pista {0} está silenciada: este clip no suena.",
   "Com o volume da faixa {0} ({1}%), fica {2}% no total.": "Con el volumen de la pista {0} ({1}%), queda {2}% en total.",
-  "Preparando {0} para a prévia (formato que a prévia não toca direto)…": "Preparando {0} para la vista previa (formato que la vista previa no reproduce directamente)…",
+  "Preparando uma cópia leve de {0} para a prévia tocar liso…": "Preparando una copia ligera de {0} para que la vista previa se reproduzca fluida…",
   "{0} pronto na prévia": "{0} listo en la vista previa",
   "A prévia não consegue tocar {0} (o MP4 usa o arquivo original)": "La vista previa no puede reproducir {0} (el MP4 usa el archivo original)",
   "Animação": "Animación",

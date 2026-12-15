@@ -479,7 +479,7 @@
   "IA, JSON e Mudanças: clique de novo para esconder o painel": "AI, JSON and Changes: click again to hide the panel",
   "A faixa {0} está muda: este trecho não toca.": "Track {0} is muted: this clip doesn't play.",
   "Com o volume da faixa {0} ({1}%), fica {2}% no total.": "With track {0} volume ({1}%), it's {2}% in total.",
-  "Preparando {0} para a prévia (formato que a prévia não toca direto)…": "Preparing {0} for the preview (a format the preview can't play directly)…",
+  "Preparando uma cópia leve de {0} para a prévia tocar liso…": "Preparing a light copy of {0} so the preview plays smoothly…",
   "{0} pronto na prévia": "{0} ready in the preview",
   "A prévia não consegue tocar {0} (o MP4 usa o arquivo original)": "The preview can't play {0} (the MP4 uses the original file)",
   "Animação": "Animation",
