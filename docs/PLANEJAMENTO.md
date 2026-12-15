@@ -1,5 +1,3 @@
-| **M15** ✅ | Desempenho para PC fraco e forte (pronto em 09/12/2026) | `io/PerfProfile` (Automático/Leve/Normal/Máximo nas Configurações); agulha da timeline numa camada própria; checagem de arquivos guardada; JSON só com a aba aberta; lista de mídia sem piscar; Prévia em 540/720/1080p, 1 ou 2 pedaços ao mesmo tempo, ganho estável e erro do player refeito sozinho | — |
-| **M16** ✅ | Prévia na janela, filtros e programa .exe (pronto em 14/12/2026) | Volume acima de 100 %; miniaturas 18× mais rápidas; Prévia do vídeo inteiro dentro do editor; Claude → IA; formato v10 (filtros e marcadores pessoais); logo nova; `gradlew instalador` + `instalador/instalar.ps1` | Animador e gravador de tela: projetos separados |
 # NewzEditor: planejamento
 
 **Objetivo:** abrir e revisar uma edição de vídeo preparada pelo Claude ou pelo GPT, conferir cada corte e legenda na timeline, ajustar e exportar.
@@ -180,6 +178,9 @@ Salvar itens escolhidos (imagem, texto animado, vídeo, música) como **modelo**
 | **M12** ✅ | Aba Fade e biblioteca por tipo (pronto em 09/12/2026) | Fade de entrada e saída em qualquer item (imagem e som, prévia e MP4); Música e Por cima filtram a biblioteca, com ouvir antes de pôr | — |
 | **M13** ✅ | Posição e tamanho na tela (pronto em 09/12/2026) | Formato v8 com transform; alças na prévia (mover, tamanho, girar), painel Posição (girar 90°, espelhar, de cabeça para baixo), MP4 igual | — |
 | **M14** ✅ | Prévia inteira, som nivelado, pasta dos exportados e perspectiva (pronto em 09/12/2026) | Botão Prévia com pedaços em segundo plano e cache; nivelar −16 LUFS; pasta configurável com aviso de espaço; formato v9 com transform.corners | — |
+| **M15** ✅ | Desempenho para PC fraco e forte (pronto em 09/12/2026) | `io/PerfProfile` (Automático/Leve/Normal/Máximo nas Configurações); agulha da timeline numa camada própria; checagem de arquivos guardada; JSON só com a aba aberta; lista de mídia sem piscar; Prévia em 540/720/1080p, 1 ou 2 pedaços ao mesmo tempo, ganho estável e erro do player refeito sozinho | — |
+| **M16** ✅ | Prévia na janela, filtros e programa .exe (pronto em 14/12/2026) | Volume acima de 100 %; miniaturas 18× mais rápidas; Prévia do vídeo inteiro dentro do editor; Claude → IA; formato v10 (filtros e marcadores pessoais); logo nova; `gradlew instalador` + `instalador/instalar.ps1` | Animador e gravador de tela: projetos separados |
+| **M17** ✅ | Áudio junto e texto colorido (pronto em 15/12/2026) | Áudio separado e vídeo agem como um só (liga também pela duração; apagar ou dividir um faz o mesmo no outro); sem aviso de caminho completo; formato v11: texto colorido (`text.colorCycle`: arco-íris ou 2–3 cores, velocidade, por letra) | Janela montável (ideia) |
 
 Ordem: M1 → M2 → M3 → M4 → M5. Os blocos só valem nas faixas extras (a faixa principal continua magnética).
 

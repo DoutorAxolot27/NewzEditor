@@ -75,6 +75,36 @@ public final class TextRenderer {
         return n.getLayoutBounds().getWidth();
     }
 
+    /** Quanto a fase anda de uma letra para a seguinte no modo "por letra" (uma volta a cada ~12 letras). */
+    static final double LETTER_PHASE = 1 / 12.0;
+
+    /**
+     * Cor do texto colorido no instante t (ms no trecho), para a letra de número {@code letter} (0 = o texto todo).
+     * A mesma conta serve para a prévia e para o MP4.
+     */
+    static Color cycleColor(Project.ColorCycle cc, long t, int letter, double opacity) {
+        double phase = t / 1000.0 * cc.speedOrDefault() - letter * LETTER_PHASE;
+        phase -= Math.floor(phase);
+        if (cc.isRainbow() || cc.colors == null || cc.colors.size() < 2)
+            return Color.hsb(phase * 360, 0.85, 1, opacity);
+        int n = cc.colors.size();
+        double pos = phase * n;
+        int a = (int) Math.floor(pos) % n;
+        double mix = pos - Math.floor(pos);
+        mix = mix * mix * (3 - 2 * mix); // passa devagar por cada cor
+        Color ca = color(cc.colors.get(a), Color.WHITE), cb = color(cc.colors.get((a + 1) % n), Color.WHITE);
+        // mistura pela roda de cores (o caminho mais curto): azul → amarelo passa por cores vivas, não pelo cinza
+        double ha = ca.getHue(), hb = cb.getHue(), dh = hb - ha;
+        if (dh > 180) dh -= 360;
+        if (dh < -180) dh += 360;
+        if (ca.getSaturation() < 0.05) ha = hb; // branco, preto e cinza não têm matiz: só muda o brilho
+        if (cb.getSaturation() < 0.05) { hb = ha; dh = 0; } else if (ca.getSaturation() < 0.05) dh = 0;
+        double hue = ha + dh * mix;
+        double sat = ca.getSaturation() + (cb.getSaturation() - ca.getSaturation()) * mix;
+        double bri = ca.getBrightness() + (cb.getBrightness() - ca.getBrightness()) * mix;
+        return Color.hsb((hue % 360 + 360) % 360, sat, bri, opacity);
+    }
+
     /** Desenha o texto do trecho c no instante t (ms no trecho) num quadro de w × h. */
     public static void draw(GraphicsContext g, double w, double h, Project.Clip c, long t) {
         Project.Text tx = c.text;
@@ -120,6 +150,7 @@ public final class TextRenderer {
         g.setTextAlign(TextAlignment.LEFT);
         Color fill = color(tx.color, Color.WHITE);
         Color outline = color(tx.outlineColor, null);
+        int letter = 0; // conta as letras de todas as linhas (a onda continua na linha de baixo)
         for (int i = 0; i < lines.length; i++) {
             double fullW = width(full[i], f);
             double x = switch (align) {
@@ -134,8 +165,25 @@ public final class TextRenderer {
                 g.setLineJoin(StrokeLineJoin.ROUND);
                 g.strokeText(lines[i], x, y);
             }
-            g.setFill(fill);
-            g.fillText(lines[i], x, y);
+            if (tx.colorCycle == null) {
+                g.setFill(fill);
+                g.fillText(lines[i], x, y);
+            } else if (!Boolean.TRUE.equals(tx.colorCycle.perLetter)) {
+                g.setFill(cycleColor(tx.colorCycle, t, 0, fill.getOpacity()));
+                g.fillText(lines[i], x, y);
+            } else { // cada letra na sua fase: a onda de cor passa pelo texto
+                String ln = lines[i];
+                int k = 0;
+                for (int j = 0; j < ln.length(); ) {
+                    int next = ln.offsetByCodePoints(j, 1);
+                    double cxl = x + width(ln.substring(0, j), f);
+                    g.setFill(cycleColor(tx.colorCycle, t, letter + k, fill.getOpacity()));
+                    g.fillText(ln.substring(j, next), cxl, y);
+                    j = next;
+                    k++;
+                }
+            }
+            letter += lines[i].codePointCount(0, lines[i].length());
         }
         g.restore();
     }

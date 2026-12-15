@@ -1,4 +1,4 @@
-# Formato de projeto NewzEditor, versão 10
+# Formato de projeto NewzEditor, versão 11
 
 Um projeto é **um arquivo `.newz.json`** dentro de uma pasta, com as mídias ao lado (normalmente em `midia/`).
 
@@ -9,7 +9,7 @@ meu-video/
     └── clipe.mp4
 ```
 
-Esquema: `formato/newzeditor-projeto.v10.schema.json`. A v10 é a v9 com os **filtros** em `color` (`blur` desfoque, `sepia` amarelar, `hue` girar a cor) e os **marcadores pessoais** (`personal`: anotação só para o usuário; veja [Filtros e marcadores pessoais](#filtros-e-marcadores-pessoais-v10)). A v9 é a v8 com a **perspectiva e os 4 cantos** da imagem (`transform.corners`: "deixar de lado" e distorcer livre; veja [Perspectiva e 4 cantos](#perspectiva-e-4-cantos-v9)). A v8 trouxe a **posição e o tamanho** da imagem (`transform`: mover, redimensionar, girar e espelhar; veja [Posição e tamanho](#posição-e-tamanho-v8)). A v7 trouxe o **fade** do trecho (`fadeInMs`, `fadeOutMs`: som e imagem, em vídeo, imagem, som e texto; veja [Fade](#fade-v7)). A v6 trouxe a **velocidade do trecho** (`speed`; veja [Velocidade](#velocidade-v6)). A v5 trouxe os **marcadores** (pedidos deixados na timeline para a IA; veja [Marcadores](#marcadores-v5)). A v4 trouxe as **faixas livres** (qualquer item em qualquer faixa extra) e **Ajustar cores** nos trechos (veja [Faixas livres e cores](#faixas-livres-e-cores-v4)). As versões 1 a 9 (`newzeditor-projeto.v1.schema.json` … `v9`) continuam abrindo; ao salvar, o editor grava na v10 e guarda o original como `.v9.bak` (ou `.v1.bak` … `.v8.bak`).
+Esquema: `formato/newzeditor-projeto.v11.schema.json`. A v11 é a v10 com o **texto colorido** (`text.colorCycle`: o texto troca de cor sozinho; veja [Texto colorido](#texto-colorido-v11)). A v10 é a v9 com os **filtros** em `color` (`blur` desfoque, `sepia` amarelar, `hue` girar a cor) e os **marcadores pessoais** (`personal`: anotação só para o usuário; veja [Filtros e marcadores pessoais](#filtros-e-marcadores-pessoais-v10)). A v9 é a v8 com a **perspectiva e os 4 cantos** da imagem (`transform.corners`: "deixar de lado" e distorcer livre; veja [Perspectiva e 4 cantos](#perspectiva-e-4-cantos-v9)). A v8 trouxe a **posição e o tamanho** da imagem (`transform`: mover, redimensionar, girar e espelhar; veja [Posição e tamanho](#posição-e-tamanho-v8)). A v7 trouxe o **fade** do trecho (`fadeInMs`, `fadeOutMs`: som e imagem, em vídeo, imagem, som e texto; veja [Fade](#fade-v7)). A v6 trouxe a **velocidade do trecho** (`speed`; veja [Velocidade](#velocidade-v6)). A v5 trouxe os **marcadores** (pedidos deixados na timeline para a IA; veja [Marcadores](#marcadores-v5)). A v4 trouxe as **faixas livres** (qualquer item em qualquer faixa extra) e **Ajustar cores** nos trechos (veja [Faixas livres e cores](#faixas-livres-e-cores-v4)). As versões 1 a 10 (`newzeditor-projeto.v1.schema.json` … `v10`) continuam abrindo; ao salvar, o editor grava na v11 e guarda o original como `.v10.bak` (ou `.v1.bak` … `.v9.bak`).
 
 ## Regras principais
 
@@ -49,6 +49,21 @@ Trecho de vídeo ou imagem (principal ou por cima) pode mudar de lugar, de taman
 - Campos que faltam valem o normal (`x` e `y` 0,5, `scale` 1, sem giro, sem espelho). Sem `transform` = normal.
 - Na faixa principal, o que sobra em volta fica **preto**; por cima, aparece o que está embaixo. Primeiro a escala e o espelho, depois o giro em volta do meio (igual na prévia e no MP4).
 - Só vídeo e imagem (som com `transform` é erro). Texto usa os próprios `text.x`, `text.y` e `text.sizePct`.
+
+## Texto colorido (v11)
+
+Dentro do `text` de um trecho de texto, `"colorCycle"` faz o texto trocar de cor sozinho durante todo o tempo em que está na tela (separado de `animIn`/`animOut`). O contorno continua com a cor dele.
+
+```json
+"text": { "content": "Sneaky Snitch - Kevin MacLeod", "outlineColor": "#000000",
+          "colorCycle": { "mode": "rainbow", "speed": 0.5, "perLetter": true } }
+```
+
+- `mode`: `"rainbow"` (padrão: passa por todas as cores) ou `"colors"` (vai e volta entre as cores de `colors`).
+- `colors`: só com `"mode": "colors"`, 2 ou 3 cores `#RRGGBB`.
+- `speed`: voltas por segundo, de 0,1 a 5 (padrão 0,5).
+- `perLetter`: `true` = cada letra numa fase diferente (uma onda de cor passando pelo texto); sem o campo = o texto todo da mesma cor.
+- Vale na prévia, na Prévia do vídeo inteiro e no MP4 com a mesma conta (`TextRenderer.cycleColor`). Bom para o nome da música na placa "tocando agora".
 
 ## Filtros e marcadores pessoais (v10)
 
@@ -142,7 +157,7 @@ Marcadores são **pedidos que o usuário deixa em pontos do vídeo** para a IA f
 
 ## Modelos (blocos prontos)
 
-Um modelo fica em `modelos/<nome>/modelo.newz.json`, na pasta do editor (vale para todos os projetos), com as cópias das mídias em `modelos/<nome>/midia/`. O arquivo é um **projeto comum (v10)** com a faixa principal vazia (`"clips": []`) e `title` com o nome do modelo. Os itens ficam nas faixas extras, com `timelineStartMs` contado do **começo do modelo** (o 1º item começa em 0); com 2 ou mais itens, todos ficam num bloco (`groups` com um item, `label` = nome do modelo).
+Um modelo fica em `modelos/<nome>/modelo.newz.json`, na pasta do editor (vale para todos os projetos), com as cópias das mídias em `modelos/<nome>/midia/`. O arquivo é um **projeto comum (v11)** com a faixa principal vazia (`"clips": []`) e `title` com o nome do modelo. Os itens ficam nas faixas extras, com `timelineStartMs` contado do **começo do modelo** (o 1º item começa em 0); com 2 ou mais itens, todos ficam num bloco (`groups` com um item, `label` = nome do modelo).
 
 Para pôr um modelo num projeto a partir do instante `T` (ms):
 
@@ -214,7 +229,7 @@ O trecho de 4000 a 7000 do arquivo foi removido. Uma legenda com `clipId: "c2"` 
 
 ## O que o editor confere ao abrir e ao salvar
 
-- Estrutura igual ao esquema v10 (ou v1 a v9, para arquivos antigos). Ao abrir um arquivo v1 a v3, as faixas de áudio vão para antes da principal e as de vídeo e texto para depois, todas viram `"any"` e os nomes automáticos ("Música", "Texto"…) saem.
+- Estrutura igual ao esquema v11 (ou v1 a v10, para arquivos antigos). Ao abrir um arquivo v1 a v3, as faixas de áudio vão para antes da principal e as de vídeo e texto para depois, todas viram `"any"` e os nomes automáticos ("Música", "Texto"…) saem.
 - Texto: conteúdo, tamanho, posição, cores e tipos de animação válidos; `groupId` que existe em `groups` (bloco vazio gera aviso).
 - IDs repetidos; `mediaId` e `clipId` que não existem.
 - Uma, e só uma, faixa principal de vídeo.

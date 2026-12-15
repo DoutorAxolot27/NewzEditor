@@ -55,6 +55,15 @@ final class TextPanel {
     final ToggleButton left = new ToggleButton(t("Esquerda")), center = new ToggleButton(t("Centro")), right = new ToggleButton(t("Direita"));
     final Slider x = new Slider(0, 100, 50), y = new Slider(0, 100, 50);
     final ComboBox<String> animIn = new ComboBox<>(), animOut = new ComboBox<>();
+    // colorido (v11)
+    final CheckBox cycleOn = new CheckBox(t("Colorido (troca de cor sozinho)"));
+    final ComboBox<String> cycleMode = new ComboBox<>();
+    final ColorPicker cycle1 = new ColorPicker(Color.web("#ff3b3b")), cycle2 = new ColorPicker(Color.web("#3b8bff")), cycle3 = new ColorPicker(Color.web("#ffd93b"));
+    final Slider cycleSpeed = new Slider(0.1, 3, Project.ColorCycle.DEFAULT_SPEED);
+    private final Label cycleSpeedText = new Label();
+    final CheckBox cyclePerLetter = new CheckBox(t("Por letra (uma onda de cor passa pelo texto)"));
+    private final VBox cycleBox = new VBox(8);
+    private final HBox cycleColors = new HBox(6);
     final Slider inMs = new Slider(100, 2000, 300), outMs = new Slider(100, 2000, 300);
     private final Label inText = new Label(), outText = new Label();
     private String clipId;
@@ -158,10 +167,23 @@ final class TextPanel {
         slider(inMs, inText, v -> String.format(Locale.ROOT, "%.1f s", v / 1000), t("animação de entrada"), (c, v) -> c.animIn = anim(animIn, inMs));
         slider(outMs, outText, v -> String.format(Locale.ROOT, "%.1f s", v / 1000), t("animação de saída"), (c, v) -> c.animOut = anim(animOut, outMs));
 
+        // colorido: o texto troca de cor sozinho enquanto está na tela
+        cycleMode.setItems(FXCollections.observableArrayList(t("Arco-íris"), t("Entre 2 cores"), t("Entre 3 cores")));
+        cycleMode.setMaxWidth(Double.MAX_VALUE);
+        for (ColorPicker p : List.of(cycle1, cycle2, cycle3)) { p.getStyleClass().add("button"); p.setMaxWidth(90); p.setOnAction(e -> changeCycle()); }
+        cycleColors.getChildren().addAll(cycle1, cycle2, cycle3);
+        cycleOn.setOnAction(e -> changeCycle());
+        cycleMode.setOnAction(e -> { if (!filling) changeCycle(); });
+        cyclePerLetter.setOnAction(e -> changeCycle());
+        cyclePerLetter.setWrapText(true);
+        slider(cycleSpeed, cycleSpeedText, v -> String.format(Locale.ROOT, "%.1f", v) + t(" voltas/s"), t("colorido"), (c, v) -> c.text.colorCycle = cycle());
+        cycleBox.getChildren().addAll(cycleMode, cycleColors, row(t("Velocidade"), cycleSpeedText), cycleSpeed, cyclePerLetter);
+
         body.getChildren().addAll(
                 group(t("Texto"), content),
                 group(t("Fonte"), fontRow, row(t("Tamanho"), sizeText), size),
                 group(t("Cores"), colorRow, outlineRow, bgRow),
+                group(t("Colorido"), cycleOn, cycleBox),
                 group(t("Posição"), alignRow, quickRow, row(t("Horizontal"), xText), x, row(t("Vertical"), yText), y),
                 group(t("Animação"), row(t("Entrada"), inText), animIn, inMs, row(t("Saída"), outText), animOut, outMs));
         empty.setWrapText(true);
@@ -211,6 +233,15 @@ final class TextPanel {
         if (tx.outlineColor != null) outline.setValue(TextRenderer.color(tx.outlineColor, Color.BLACK));
         bgOn.setSelected(tx.background != null);
         if (tx.background != null) bg.setValue(TextRenderer.color(tx.background, Color.color(0, 0, 0, 0.6)));
+        Project.ColorCycle cc = tx.colorCycle;
+        cycleOn.setSelected(cc != null);
+        int nColors = cc == null || cc.isRainbow() || cc.colors == null ? 0 : cc.colors.size();
+        cycleMode.getSelectionModel().select(nColors == 3 ? 2 : nColors == 2 ? 1 : 0);
+        if (nColors >= 2) { cycle1.setValue(TextRenderer.color(cc.colors.get(0), Color.RED)); cycle2.setValue(TextRenderer.color(cc.colors.get(1), Color.BLUE)); }
+        if (nColors == 3) cycle3.setValue(TextRenderer.color(cc.colors.get(2), Color.YELLOW));
+        cycleSpeed.setValue(cc == null ? Project.ColorCycle.DEFAULT_SPEED : cc.speedOrDefault());
+        cyclePerLetter.setSelected(cc != null && Boolean.TRUE.equals(cc.perLetter));
+        showCycleOptions();
         bold.setSelected(Boolean.TRUE.equals(tx.bold));
         italic.setSelected(Boolean.TRUE.equals(tx.italic));
         alignGroup.selectToggle("left".equals(tx.align) ? left : "right".equals(tx.align) ? right : center);
@@ -279,6 +310,43 @@ final class TextPanel {
             change(t("posição"), c -> c.text.y = pos(yv * 100));
         });
         return b;
+    }
+
+    /** O colorido como está nos controles (null = desligado). */
+    Project.ColorCycle cycle() {
+        if (!cycleOn.isSelected()) return null;
+        Project.ColorCycle cc = new Project.ColorCycle();
+        int i = Math.max(0, cycleMode.getSelectionModel().getSelectedIndex());
+        if (i == 0) cc.mode = Project.ColorCycle.RAINBOW;
+        else {
+            cc.mode = Project.ColorCycle.COLORS;
+            cc.colors = new java.util.ArrayList<>(List.of(hex6(cycle1.getValue()), hex6(cycle2.getValue())));
+            if (i == 2) cc.colors.add(hex6(cycle3.getValue()));
+        }
+        double sp = Math.round(cycleSpeed.getValue() * 10) / 10.0;
+        cc.speed = Math.abs(sp - Project.ColorCycle.DEFAULT_SPEED) < 1e-9 ? null : sp;
+        cc.perLetter = cyclePerLetter.isSelected() ? Boolean.TRUE : null;
+        return cc;
+    }
+
+    private void changeCycle() {
+        if (filling) return;
+        showCycleOptions();
+        Project.ColorCycle cc = cycle();
+        change(t("colorido"), c -> c.text.colorCycle = cc);
+    }
+
+    /** As opções só aparecem com o colorido ligado; as cores, só no modo "entre cores". */
+    private void showCycleOptions() {
+        boolean on = cycleOn.isSelected();
+        cycleBox.setVisible(on); cycleBox.setManaged(on);
+        int i = Math.max(0, cycleMode.getSelectionModel().getSelectedIndex());
+        cycleColors.setVisible(i > 0); cycleColors.setManaged(i > 0);
+        cycle3.setVisible(i == 2); cycle3.setManaged(i == 2);
+    }
+
+    private static String hex6(Color c) {
+        return String.format(Locale.ROOT, "#%02x%02x%02x", Math.round(c.getRed() * 255), Math.round(c.getGreen() * 255), Math.round(c.getBlue() * 255));
     }
 
     private static Double pos(double pct) {

@@ -51,6 +51,14 @@ public final class TextFramesFx implements Exporter.TextFrames {
     /** Quais quadros desenhar: cada quadro das animações e um só para o meio parado. */
     static List<Frame> plan(Project.Clip c, double fps) {
         long dur = c.durationMs();
+        if (c.text != null && c.text.colorCycle != null) {
+            // colorido: a cor muda o tempo todo, então todo quadro é desenhado (até 30 por segundo basta para a cor)
+            double cf = Math.min(fps, 30);
+            int m = Math.max(1, (int) Math.round(dur * cf / 1000.0));
+            List<Frame> all = new ArrayList<>();
+            for (int j = 0; j < m; j++) all.add(new Frame(Math.min(dur - 1, Math.round(j * 1000 / cf)), 1.0 / cf));
+            return all;
+        }
         int n = Math.max(1, (int) Math.round(dur * fps / 1000.0));
         double step = 1.0 / fps;
         // animação ou fade (aba Fade), o que for mais longo de cada lado

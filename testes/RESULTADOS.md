@@ -1,5 +1,12 @@
 # Resultados dos testes
 
+## 15/12/2026 (31): texto colorido (formato v11)
+
+- Formato v11: `text.colorCycle` = `{mode: rainbow | colors, colors: 2 ou 3 #RRGGBB, speed: voltas/s de 0,1 a 5 (padrão 0,5), perLetter}`. O texto troca de cor sozinho o tempo todo na tela; o contorno fica com a cor dele. Painel Texto: grupo "Colorido" (Arco-íris / Entre 2 cores / Entre 3 cores, Velocidade, Por letra).
+- A mesma conta (`TextRenderer.cycleColor`) na prévia e no MP4; no MP4 o texto colorido tem todos os quadros desenhados (até 30 por segundo). As cores escolhidas se misturam pela roda de cores (azul → amarelo não passa pelo cinza).
+- Conferido: "Sneaky Snitch - Kevin MacLeod" num `exportar --teste --cpu` (arco-íris por letra e 3 cores) e na prévia (`prova-texto-colorido.png`; cor média do texto amarela → azul em 1 s).
+- `gradlew test` OK (teste novo `FormatV11Test`); autoteste completo PASSOU.
+
 ## 15/12/2026 (30): áudio separado e vídeo como uma coisa só, sem aviso de caminho completo
 
 - Áudio separado com outro nome (o vídeo veio de outro arquivo, como "Video carro1 1.mp4" com "video modia 1 (1) (áudio 2).m4a") não andava com o vídeo. Agora também liga pelo tamanho: arquivo só de som com a mesma duração do vídeo (até 0,2 s de diferença) e alinhado com até 0,1 s.

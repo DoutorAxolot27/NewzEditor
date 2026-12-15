@@ -1980,10 +1980,37 @@ final class AutoTest {
                 Timeline tl = new Timeline(app.project);
                 Project.Caption c1 = caps.get(caps.size() - 2), c2 = caps.get(caps.size() - 1);
                 check(tl.captionStartMs(c2) >= tl.captionStartMs(c1) + (c1.endMs - c1.startMs), "legenda nova em cima de outra: entra logo depois dela");
-                for (int i = 0; i < 20 && !ProjectFile.toJson(app.project).equals(start); i++) app.undo();
-                check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z volta o projeto ao começo da fase");
-                app.timelineView.requestFocus(); // tira o foco da caixa do texto (o Ctrl+Z dela é o da caixa)
-                then.run();
+                // texto colorido (v11): a cor troca sozinha com o tempo, na prévia
+                app.selectClip(a.id);
+                app.showDetails(EditorApp.TEXT_TAB);
+                app.textPanel.content.setText("Sneaky Snitch - Kevin MacLeod");
+                app.textPanel.cycleOn.fire();
+                Project.Clip ac = app.project.clip(a.id);
+                check(ac != null && ac.text.colorCycle != null && ac.text.colorCycle.isRainbow(), "painel Texto: Colorido ligado (arco-íris)");
+                check(ProjectFile.toJson(app.project).contains("\"colorCycle\""), "o JSON guarda o colorido (v" + Project.FORMAT_VERSION + ")");
+                app.player.seek(1300);
+                after(600, () -> {
+                    double[] first = textColor();
+                    app.player.seek(2300); // 1 s depois: meia volta no arco-íris
+                    after(600, () -> {
+                        double[] second = textColor();
+                        double diff = Math.abs(first[0] - second[0]) + Math.abs(first[1] - second[1]) + Math.abs(first[2] - second[2]);
+                        line(String.format(java.util.Locale.ROOT, "   cor média do texto: %.2f %.2f %.2f → %.2f %.2f %.2f (%d e %d pontos)",
+                                first[0], first[1], first[2], second[0], second[1], second[2], (int) first[3], (int) second[3]));
+                        check(first[3] > 50 && second[3] > 50 && diff > 0.15, "a cor do texto colorido muda sozinha na prévia");
+                        app.textPanel.cyclePerLetter.fire();
+                        Project.Clip ap = app.project.clip(a.id);
+                        check(ap != null && ap.text.colorCycle != null && Boolean.TRUE.equals(ap.text.colorCycle.perLetter), "Por letra: uma onda de cor passa pelo texto");
+                        app.textLayer.redraw();
+                        shot("prova-texto-colorido.png");
+                        after(500, () -> { // o print sai na próxima volta da tela: só depois desfaz
+                            for (int i = 0; i < 20 && !ProjectFile.toJson(app.project).equals(start); i++) app.undo();
+                            check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z volta o projeto ao começo da fase");
+                            app.timelineView.requestFocus(); // tira o foco da caixa do texto (o Ctrl+Z dela é o da caixa)
+                            then.run();
+                        });
+                    });
+                });
             });
         });
     }
@@ -2646,6 +2673,24 @@ final class AutoTest {
     }
 
     private void shot(String name) { shotOf(app.stage, name); }
+
+    /** Cor média (r, g, b, quantos pontos) do miolo das letras na camada de texto da prévia (sem o contorno escuro). */
+    private double[] textColor() {
+        javafx.scene.SnapshotParameters sp = new javafx.scene.SnapshotParameters();
+        sp.setFill(javafx.scene.paint.Color.TRANSPARENT);
+        WritableImage img = app.textLayer.canvas.snapshot(sp, null);
+        var pr = img.getPixelReader();
+        double r = 0, g = 0, b = 0;
+        int n = 0;
+        for (int y = 0; y < (int) img.getHeight(); y++)
+            for (int x = 0; x < (int) img.getWidth(); x++) {
+                javafx.scene.paint.Color c = pr.getColor(x, y);
+                if (c.getOpacity() < 0.9 || c.getBrightness() < 0.6) continue;
+                r += c.getRed(); g += c.getGreen(); b += c.getBlue();
+                n++;
+            }
+        return n == 0 ? new double[] {0, 0, 0, 0} : new double[] {r / n, g / n, b / n, n};
+    }
 
 
     private void shotOf(javafx.stage.Window st, String name) {

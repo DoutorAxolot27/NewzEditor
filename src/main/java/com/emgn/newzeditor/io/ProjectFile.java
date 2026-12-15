@@ -41,6 +41,8 @@ public final class ProjectFile {
     private static final Set<String> MARKER_KEYS_V10 = Set.of("id", "atMs", "durationMs", "note", "done", "reply", "personal");
     /** Versão do arquivo sendo lido é 10 ou mais (filtros e marcadores pessoais). */
     private static final ThreadLocal<Boolean> V10 = ThreadLocal.withInitial(() -> false);
+    /** Versão do arquivo sendo lido é 11 ou mais (texto colorido). */
+    private static final ThreadLocal<Boolean> V11 = ThreadLocal.withInitial(() -> false);
     private static final Set<String> OUTPUT_KEYS = Set.of("width", "height", "fps");
     private static final Set<String> MEDIA_KEYS = Set.of("id", "path", "durationMs", "sizeBytes", "label");
     private static final Set<String> TRACK_KEYS = Set.of("id", "kind", "main", "label", "muted", "hidden", "locked", "volume", "clips");
@@ -66,6 +68,8 @@ public final class ProjectFile {
     private static final Set<String> TEXT_CLIP_KEYS = Set.of("id", "timelineStartMs", "durationMs", "text", "animIn", "animOut", "groupId", "label");
     private static final Set<String> TEXT_CLIP_KEYS_V7 = Set.of("id", "timelineStartMs", "durationMs", "text", "animIn", "animOut", "groupId", "label", "fadeInMs", "fadeOutMs");
     private static final Set<String> TEXT_KEYS = Set.of("content", "font", "sizePct", "color", "bold", "italic", "x", "y", "align", "outlineColor", "background");
+    private static final Set<String> TEXT_KEYS_V11 = Set.of("content", "font", "sizePct", "color", "bold", "italic", "x", "y", "align", "outlineColor", "background", "colorCycle");
+    private static final Set<String> CYCLE_KEYS = Set.of("mode", "colors", "speed", "perLetter");
     private static final Set<String> ANIM_KEYS = Set.of("type", "durationMs");
     private static final Set<String> GROUP_KEYS = Set.of("id", "label");
     private static final Set<String> CAPTION_KEYS = Set.of("id", "clipId", "startMs", "endMs", "text");
@@ -125,6 +129,7 @@ public final class ProjectFile {
         boolean v8 = version != null && version >= 8;
         boolean v9 = version != null && version >= 9;
         V10.set(version != null && version >= 10);
+        V11.set(version != null && version >= 11);
         f.unknown(root, v1 ? ROOT_KEYS_V1 : v5 ? ROOT_KEYS_V5 : v3 ? ROOT_KEYS_V3 : ROOT_KEYS_V2, "raiz");
         if (unit != null && !Project.TIME_UNIT.equals(unit))
             problems.add(Problem.error(Kind.STRUCTURE, "raiz", "timeUnit deve ser \"ms\" (milissegundos inteiros)"));
@@ -459,7 +464,7 @@ public final class ProjectFile {
 
     private static Project.Text readText(Fields f, JsonObject o, String w) {
         if (o == null) return null;
-        f.unknown(o, TEXT_KEYS, w);
+        f.unknown(o, V11.get() ? TEXT_KEYS_V11 : TEXT_KEYS, w);
         Project.Text t = new Project.Text();
         t.content = f.str(o, "content", w, true);
         t.font = f.str(o, "font", w, false);
@@ -472,7 +477,28 @@ public final class ProjectFile {
         t.align = f.str(o, "align", w, false);
         t.outlineColor = f.str(o, "outlineColor", w, false);
         t.background = f.str(o, "background", w, false);
+        if (V11.get() && o.has("colorCycle") && !o.get("colorCycle").isJsonNull()) t.colorCycle = readCycle(f, f.object(o.get("colorCycle"), w + ".colorCycle"), w + ".colorCycle");
         return t.content == null ? null : t;
+    }
+
+    private static Project.ColorCycle readCycle(Fields f, JsonObject o, String w) {
+        if (o == null) return null;
+        f.unknown(o, CYCLE_KEYS, w);
+        Project.ColorCycle c = new Project.ColorCycle();
+        c.mode = f.str(o, "mode", w, false);
+        c.speed = f.number(o, "speed", w, false);
+        c.perLetter = f.bool(o, "perLetter", w);
+        if (o.has("colors") && !o.get("colors").isJsonNull()) {
+            if (!o.get("colors").isJsonArray()) f.error(w + ".colors", "colors precisa ser uma lista de cores");
+            else {
+                c.colors = new ArrayList<>();
+                for (JsonElement e : o.getAsJsonArray("colors")) {
+                    if (e.isJsonPrimitive() && e.getAsJsonPrimitive().isString()) c.colors.add(e.getAsString());
+                    else f.error(w + ".colors", "cada cor precisa ser um texto \"#RRGGBB\"");
+                }
+            }
+        }
+        return c;
     }
 
     private static Project.Anim readAnim(Fields f, JsonObject clip, String key, String w) {
@@ -503,10 +529,23 @@ public final class ProjectFile {
         if (t.align != null) o.addProperty("align", t.align);
         if (t.outlineColor != null) o.addProperty("outlineColor", t.outlineColor);
         if (t.background != null) o.addProperty("background", t.background);
+        if (t.colorCycle != null) {
+            JsonObject cc = new JsonObject();
+            if (t.colorCycle.mode != null) cc.addProperty("mode", t.colorCycle.mode);
+            if (t.colorCycle.colors != null) {
+                JsonArray a = new JsonArray();
+                for (String col : t.colorCycle.colors) a.add(col);
+                cc.add("colors", a);
+            }
+            if (t.colorCycle.speed != null) cc.addProperty("speed", t.colorCycle.speed);
+            if (t.colorCycle.perLetter != null) cc.addProperty("perLetter", t.colorCycle.perLetter);
+            o.add("colorCycle", cc);
+        }
         return o;
     }
 
-    private static JsonObject writeAnim(Project.Anim a) {
+    private static JsonObject writeAnim(
+Project.Anim a) {
         JsonObject o = new JsonObject();
         o.addProperty("type", a.type);
         o.addProperty("durationMs", a.durationMs);

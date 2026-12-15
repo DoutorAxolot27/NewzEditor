@@ -12,7 +12,7 @@ import java.util.List;
  */
 public final class Project {
     public static final String FORMAT = "newzeditor-project";
-    public static final int FORMAT_VERSION = 10;
+    public static final int FORMAT_VERSION = 11;
     public static final String TIME_UNIT = "ms";
 
     public String title;
@@ -267,7 +267,36 @@ public final class Project {
         public String outlineColor;
         public String background;
 
+        /** Colorido (v11): o texto troca de cor sozinho enquanto está na tela (o contorno fica com a cor dele). */
+        public ColorCycle colorCycle;
+
         public static final java.util.Set<String> ALIGNS = java.util.Set.of("left", "center", "right");
+    }
+
+    /**
+     * Texto colorido (v11): arco-íris (passa por todas as cores) ou entre 2 ou 3 cores, dando {@code speed} voltas por
+     * segundo; com {@code perLetter}, cada letra fica numa fase diferente (uma onda de cor passando pelo texto).
+     */
+    public static final class ColorCycle {
+        public static final String RAINBOW = "rainbow", COLORS = "colors";
+        public static final double DEFAULT_SPEED = 0.5;
+        public static final java.util.Set<String> MODES = java.util.Set.of(RAINBOW, COLORS);
+        /** rainbow (padrão) ou colors. */
+        public String mode;
+        /** Só no modo colors: 2 ou 3 cores #RRGGBB. */
+        public List<String> colors;
+        /** Voltas por segundo, de 0,1 a 5 (padrão 0,5). */
+        public Double speed;
+        public Boolean perLetter;
+
+        public double speedOrDefault() { return speed == null ? DEFAULT_SPEED : speed; }
+        public boolean isRainbow() { return !COLORS.equals(mode); }
+
+        public ColorCycle copy() {
+            ColorCycle c = new ColorCycle();
+            c.mode = mode; c.colors = colors == null ? null : new java.util.ArrayList<>(colors); c.speed = speed; c.perLetter = perLetter;
+            return c;
+        }
     }
 
     /** Animação de entrada ou saída. */

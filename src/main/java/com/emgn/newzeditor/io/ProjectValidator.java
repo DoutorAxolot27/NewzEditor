@@ -207,6 +207,22 @@ public final class ProjectValidator {
         for (String[] col : new String[][] {{"color", t.color}, {"outlineColor", t.outlineColor}, {"background", t.background}})
             if (col[1] != null && !COLOR.matcher(col[1]).matches())
                 out.add(Problem.error(Kind.STRUCTURE, w + ".text", col[0] + " precisa ser uma cor #RRGGBB ou #RRGGBBAA (veio " + col[1] + ")"));
+        Project.ColorCycle cc = t.colorCycle;
+        if (cc != null) {
+            String cw = w + ".text.colorCycle";
+            if (cc.mode != null && !Project.ColorCycle.MODES.contains(cc.mode))
+                out.add(Problem.error(Kind.STRUCTURE, cw, "mode precisa ser rainbow ou colors (veio " + cc.mode + ")"));
+            if (cc.speed != null && !(cc.speed >= 0.1 && cc.speed <= 5))
+                out.add(Problem.error(Kind.RANGE, cw, "speed (voltas por segundo) precisa ficar entre 0.1 e 5 (veio " + cc.speed + ")"));
+            if (Project.ColorCycle.COLORS.equals(cc.mode) && (cc.colors == null || cc.colors.size() < 2 || cc.colors.size() > 3))
+                out.add(Problem.error(Kind.STRUCTURE, cw, "no modo colors, colors precisa ter 2 ou 3 cores"));
+            if (!Project.ColorCycle.COLORS.equals(cc.mode) && cc.colors != null)
+                out.add(Problem.error(Kind.STRUCTURE, cw, "colors só vale com \"mode\": \"colors\""));
+            if (cc.colors != null)
+                for (String col : cc.colors)
+                    if (col == null || !col.matches("^#[0-9a-fA-F]{6}$"))
+                        out.add(Problem.error(Kind.STRUCTURE, cw, "cada cor precisa ser #RRGGBB (veio " + col + ")"));
+        }
         long anims = 0;
         for (Object[] a : new Object[][] {{"animIn", c.animIn}, {"animOut", c.animOut}}) {
             Project.Anim an = (Project.Anim) a[1];
