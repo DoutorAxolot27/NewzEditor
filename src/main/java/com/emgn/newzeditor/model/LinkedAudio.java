@@ -25,8 +25,25 @@ public final class LinkedAudio {
         Project.Media am = a.mediaId == null ? null : p.media(a.mediaId), vm = v.mediaId == null ? null : p.media(v.mediaId);
         if (am == null || vm == null || am.path == null || vm.path == null) return false;
         String an = am.path.replaceFirst("^.*/", ""), vn = vm.path.replaceFirst("^.*/", "").replaceFirst("\\.[^.]+$", "");
-        return an.startsWith(vn + " (áudio ") && an.endsWith(").m4a");
+        if (an.startsWith(vn + " (áudio ") && an.endsWith(").m4a")) return true;
+        return sameLength(am, vm);
     }
+
+    /**
+     * Áudio que veio do mesmo vídeo com outro nome (o vídeo foi renomeado ou gravado em outro arquivo): é um arquivo
+     * só de som com o mesmo tamanho do vídeo (diferença de até 0,2 s, o que a separação costuma perder no fim).
+     */
+    static boolean sameLength(Project.Media am, Project.Media vm) {
+        if (am == vm || am.durationMs == null || vm.durationMs == null || vm.durationMs < 2000) return false;
+        String ext = am.path.replaceFirst("^.*\\.", "").toLowerCase(java.util.Locale.ROOT);
+        if (!AUDIO_EXT.contains(ext)) return false;
+        return Math.abs(am.durationMs - vm.durationMs) <= 200;
+    }
+
+    static final Set<String> AUDIO_EXT = Set.of("m4a", "aac", "wav", "mp3", "ogg", "opus", "flac");
+
+    /** Diferença aceita entre o áudio e o vídeo para ainda contar como alinhados (arredondamento da separação). */
+    static final long TOLERANCE_MS = 100;
 
     /** Áudios separados deste vídeo que estão na biblioteca ("vídeo (áudio 2).m4a"...), em ordem de nome. */
     public static List<Project.Media> splitsOf(Project p, Project.Media video) {
@@ -54,7 +71,7 @@ public final class LinkedAudio {
             for (Project.Track t : p.extraTracks()) {
                 for (Project.Clip a : t.clips) {
                     if (p.kindOf(a) != Project.TrackKind.AUDIO || a.timelineStartMs == null || taken.contains(a.id) || !belongs(p, a, v)) continue;
-                    boolean aligned = a.timelineStartMs - vs == v.toTimeline(a.sourceInMs - v.sourceInMs) && Objects.equals(a.speed, v.speed);
+                    boolean aligned = Math.abs(a.timelineStartMs - vs - v.toTimeline(a.sourceInMs - v.sourceInMs)) <= TOLERANCE_MS &&Objects.equals(a.speed, v.speed);
                     boolean overlaps = a.sourceInMs < v.sourceOutMs && a.sourceOutMs > v.sourceInMs;
                     if (aligned && overlaps) { out.add(new Link(a.id, v.id)); taken.add(a.id); }
                 }
@@ -74,8 +91,8 @@ public final class LinkedAudio {
         if (links.isEmpty()) return 0;
         Set<String> beforeIds = new HashSet<>();
         for (Project.Clip c : before.allClips()) beforeIds.add(c.id);
+        int changed = reverse(before, p, links, beforeIds);
         Timeline tl = new Timeline(p);
-        int changed = 0;
         List<Project.Clip> moved = new ArrayList<>();
         for (Link l : links) {
             Project.Clip a0 = before.clip(l.audioId()), v0 = before.clip(l.videoId());
@@ -86,7 +103,8 @@ public final class LinkedAudio {
             Project.Track vt = p.trackOf(v);
             long vs = vt.main ? tl.clipStartMs(v.id) : v.timelineStartMs == null ? 0 : v.timelineStartMs;
             Long dur = p.media(a.mediaId) == null ? null : p.media(a.mediaId).durationMs;
-            boolean full = a0.sourceInMs == v0.sourceInMs && a0.sourceOutMs == cap(v0.sourceOutMs, dur);
+            boolean full = Math.abs(a0.sourceInMs - v0.sourceInMs) <= TOLERANCE_MS
+                    && Math.abs(a0.sourceOutMs - cap(v0.sourceOutMs, dur)) <= TOLERANCE_MS;
             long in = full ? v.sourceInMs : a.sourceInMs, out = full ? cap(v.sourceOutMs, dur) : a.sourceOutMs;
             long start = Math.max(0, vs + v.toTimeline(in - v.sourceInMs));
             if (in != a.sourceInMs || out != a.sourceOutMs || !Objects.equals(start, a.timelineStartMs) || !Objects.equals(a.speed, v.speed)) {
@@ -139,6 +157,39 @@ public final class LinkedAudio {
         }
         for (Project.Track t : p.extraTracks())
             t.clips.sort(Comparator.comparingLong(c -> c.timelineStartMs == null ? 0 : c.timelineStartMs));
+        return changed;
+    }
+
+    /**
+     * O que você fez só no áudio vale também para o vídeo dele: apagar o áudio apaga o trecho do vídeo (e a faixa
+     * principal fecha o buraco sozinha) e dividir o áudio divide o vídeo no mesmo ponto.
+     *
+     * @return quantos trechos do vídeo mudaram
+     */
+    private static int reverse(Project before, Project p, List<Link> links, Set<String> beforeIds) {
+        int changed = 0;
+        for (Link l : links) {
+            Project.Clip a0 = before.clip(l.audioId()), v0 = before.clip(l.videoId());
+            Project.Clip a = p.clip(l.audioId()), v = p.clip(l.videoId());
+            if (v == null || !same(v0, v) || !p.clips.contains(v) || p.main.locked) continue; // o vídeo também mudou: ele manda
+            if (a == null) { // apagou o áudio: apaga o vídeo junto
+                p.clips.remove(v);
+                p.captions.removeIf(x -> x.clipId.equals(v.id));
+                changed++;
+                continue;
+            }
+            // dividiu o áudio: a 1ª metade ficou com o ID e apareceu a 2ª, com ID novo, começando onde a 1ª acaba
+            if (a.sourceInMs != a0.sourceInMs || a.sourceOutMs >= a0.sourceOutMs) continue;
+            boolean secondHalf = false;
+            for (Project.Clip n : p.allClips())
+                if (!beforeIds.contains(n.id) && Objects.equals(n.mediaId, a.mediaId) && n.sourceInMs == a.sourceOutMs) secondHalf = true;
+            if (!secondHalf) continue;
+            // o mesmo instante do original nos dois (o áudio pode começar uns ms diferente do vídeo)
+            long cut = v.sourceInMs + (a.sourceOutMs - a0.sourceInMs) + (a0.sourceInMs - v0.sourceInMs);
+            if (cut <= v.sourceInMs || cut >= v.sourceOutMs) continue;
+            Timeline tl = new Timeline(p);
+            if (!ClipEdit.split(p, tl.clipStartMs(v.id) + v.toTimeline(cut - v.sourceInMs), v.id).isEmpty()) changed++;
+        }
         return changed;
     }
 

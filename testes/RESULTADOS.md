@@ -1,5 +1,12 @@
 # Resultados dos testes
 
+## 15/12/2026 (30): áudio separado e vídeo como uma coisa só, sem aviso de caminho completo
+
+- Áudio separado com outro nome (o vídeo veio de outro arquivo, como "Video carro1 1.mp4" com "video modia 1 (1) (áudio 2).m4a") não andava com o vídeo. Agora também liga pelo tamanho: arquivo só de som com a mesma duração do vídeo (até 0,2 s de diferença) e alinhado com até 0,1 s.
+- O que se faz no áudio vale para o vídeo: apagar o áudio apaga o trecho do vídeo e a principal fecha o buraco; dividir só o áudio divide o vídeo no mesmo ponto (`LinkedAudio.reverse`).
+- Saiu o aviso "caminho completo: só funciona neste computador".
+- `gradlew test` OK (3 testes novos em `LinkedAudioTest`). Autoteste completo: 2 rodadas falharam em itens de tempo da prévia (fim da Prévia, arrasto leve, vídeo por cima) com o editor do usuário aberto ao mesmo tempo; com ele fechado, PASSOU.
+
 ## 14/12/2026 (29): volume acima de 100 %, miniaturas rápidas, Prévia dentro da janela, IA, filtros (v10), marcadores pessoais, logo e programa .exe
 
 - Volume: o player do JavaFX para em 100 %; acima disso o equalizador sobe o resto (até +12 dB, `AudioGain`). Saíram a régua de volume das faixas e o botão Gravar.

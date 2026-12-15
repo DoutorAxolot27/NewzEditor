@@ -113,6 +113,7 @@ Cada etapa termina com testes automáticos, uma fase no autoteste com prints e u
 | --- | --- |
 | **2B** | Teste cruzado: uma IA monta, você ajusta uma legenda, a outra IA muda só o 2º corte; comparar prévia × MP4 (já com o formato v2) |
 | **3A** | Linux e macOS: caminhos, ffmpeg e fontes por sistema; mesma pasta de projeto nos três sistemas |
+| **IDEIA** | Janela montável (ideia do usuário em 15/12/2026, ainda sem decidir): poder mover e redimensionar as partes do editor como quiser, por exemplo deixar a timeline bem maior e tirar a prévia de cima para outro lugar. Combinar antes como vai ser. |
 
 ### Ordem sugerida
 

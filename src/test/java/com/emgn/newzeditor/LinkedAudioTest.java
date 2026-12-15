@@ -93,4 +93,56 @@ class LinkedAudioTest {
         assertNotNull(p.clip("s1"), "você mexeu no áudio: ele não vai embora com o vídeo");
         assertEquals(500, p.clip("s1").timelineStartMs);
     }
+
+    @Test
+    void apagarOAudioApagaOVideoEJunta() {
+        Project p = project();
+        change(p, () -> p.track("a1").clips.remove(p.clip("s1")));
+        assertNull(p.clip("c1"), "o vídeo foi junto com o áudio");
+        assertEquals(1, p.clips.size());
+        assertEquals(0, p.clip("s2").timelineStartMs, "o resto andou para fechar o buraco");
+        assertEquals(0, p.clip("s3").timelineStartMs, "a música não muda");
+    }
+
+    @Test
+    void dividirSoOAudioDivideOVideo() {
+        Project p = project();
+        change(p, () -> ClipEdit.split(p, 1500, "s1"));
+        assertEquals(3, p.clips.size(), "o vídeo também foi dividido");
+        assertEquals(1500, p.clip("c1").sourceOutMs);
+        assertEquals(3, LinkedAudio.find(p).size());
+        // e apagar a metade do áudio apaga a metade do vídeo
+        String half = p.track("a1").clips.get(1).id;
+        change(p, () -> p.track("a1").clips.remove(p.clip(half)));
+        assertEquals(2, p.clips.size());
+        assertEquals(1500, p.clip("s2").timelineStartMs);
+    }
+
+    @Test
+    void audioComOutroNomeMasMesmoTamanhoTambemAndaJunto() {
+        String json = """
+            {"format":"newzeditor-project","formatVersion":3,"timeUnit":"ms",
+             "media":[{"id":"m1","path":"G:/Videos/Video carro1 1.mp4","durationMs":552700},
+                      {"id":"m3","path":"midia/video modia 1 (1) (áudio 2).m4a","durationMs":552683},
+                      {"id":"m2","path":"G:/Videos/Video carro1 2.mp4","durationMs":221550},
+                      {"id":"m4","path":"midia/video modia 1 (2) (áudio 2).m4a","durationMs":221525}],
+             "tracks":[
+               {"id":"a1","kind":"any","clips":[
+                 {"id":"c3","mediaId":"m3","timelineStartMs":0,"sourceInMs":0,"sourceOutMs":552683},
+                 {"id":"c4","mediaId":"m4","timelineStartMs":552725,"sourceInMs":0,"sourceOutMs":221525}]},
+               {"id":"v1","kind":"video","main":true,"clips":[
+                 {"id":"c1","mediaId":"m1","sourceInMs":0,"sourceOutMs":552700},
+                 {"id":"c2","mediaId":"m2","sourceInMs":0,"sourceOutMs":221550}]}],
+             "captions":[]}
+            """;
+        List<Problem> pr = new ArrayList<>();
+        Project p = ProjectFile.parse(json, pr);
+        assertEquals(List.of(new LinkedAudio.Link("c3", "c1"), new LinkedAudio.Link("c4", "c2")), LinkedAudio.find(p));
+        change(p, () -> ClipEdit.split(p, 10000, "c1"));
+        assertEquals(3, p.track("a1").clips.size(), "dividir o vídeo divide o áudio");
+        String second = p.clips.get(1).id;
+        change(p, () -> p.clips.remove(p.clip(second)));
+        assertEquals(2, p.track("a1").clips.size(), "apagar o vídeo apaga o áudio");
+        assertEquals(10000, p.clip("c4").timelineStartMs, "e o áudio do vídeo seguinte vem junto");
+    }
 }
