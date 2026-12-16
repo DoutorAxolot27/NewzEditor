@@ -11,6 +11,12 @@ if (-not (Test-Path (Join-Path $origem 'NewzEditor.exe'))) {
     exit 1
 }
 $destino = Join-Path $env:LOCALAPPDATA 'Programs\NewzEditor'
+# com o editor instalado aberto, os arquivos estão em uso: apagar no meio deixaria o programa pela metade
+$aberto = Get-Process -Name 'NewzEditor' -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$destino*" }
+if ($aberto) {
+    Write-Host 'Feche o NewzEditor (ele está aberto) e rode de novo.' -ForegroundColor Yellow
+    exit 1
+}
 if (Test-Path $destino) { Remove-Item -Recurse -Force $destino }
 New-Item -ItemType Directory -Force (Split-Path $destino) | Out-Null
 Copy-Item -Recurse $origem $destino
