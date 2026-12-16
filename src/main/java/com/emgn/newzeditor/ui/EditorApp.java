@@ -145,6 +145,8 @@ public final class EditorApp extends Application {
     TextLayer textLayer;
     /** Faixas em solo: só na prévia, não vai para o arquivo. */
     final Set<String> soloTracks = new HashSet<>();
+    /** Som da prévia: um misturador e um relógio só (o vídeo segue ele). */
+    final com.emgn.newzeditor.io.AudioEngine audio = new com.emgn.newzeditor.io.AudioEngine();
     /** Painel que mostra quando o Claude está editando este projeto. */
     final ClaudePanel claude = new ClaudePanel(this::copyAiPrompt);
     final com.emgn.newzeditor.io.MediaCache mediaCache = new com.emgn.newzeditor.io.MediaCache(
@@ -227,6 +229,7 @@ public final class EditorApp extends Application {
         stage.focusedProperty().addListener((o, a, b) -> { if (b) { folders.refresh(); modelBrowser.refresh(); } });
         player = new PreviewPlayer(mediaView);
         player.setCopies(copies);
+        player.setAudio(audio); // todos os sons num lugar só, com um relógio só
         player.setOnPosition(this::onPosition);
         player.setOnPlayingChanged(this::updatePlayIcon);
         player.setVolumeFor(c -> mainVolume(c));
@@ -1196,6 +1199,7 @@ public final class EditorApp extends Application {
         textLayer = new TextLayer(video, mediaView);
         video.getChildren().add(1, textLayer.canvas); // textos animados: por cima dos vídeos, abaixo da legenda
         layers = new LayerPlayer(video, 1); // camadas extras entre o vídeo principal e a legenda
+        layers.setEngineSound(true);
         layers.setCopies(copies);
         layers.setFrame(frame);
         video.getStyleClass().add("video");
@@ -1598,6 +1602,7 @@ public final class EditorApp extends Application {
         timelineView.setProject(project, file.getParent(), bad, soloTracks);
         timelineView.setLinked(linkedIds());
         layers.setProject(project, file.getParent(), soloTracks);
+        audio.setProject(project, file.getParent(), soloTracks);
         textLayer.setProject(project);
         player.setProject(project, file.getParent());
         markerPanel.refresh();
@@ -3184,6 +3189,7 @@ public final class EditorApp extends Application {
         switch (what) {
             case "solo" -> {
                 if (!soloTracks.remove(t.id)) soloTracks.add(t.id);
+                if (file != null) audio.setProject(project, file.getParent(), soloTracks);
                 setStatus(soloTracks.isEmpty() ? t("Solo desligado: todas as faixas tocam")
                         : t("Solo: só toca {0} (o solo não vai para o arquivo)", String.join(", ", soloTracks.stream().map(s -> s.toUpperCase(java.util.Locale.ROOT)).sorted().toList())));
                 timelineView.redraw();
@@ -3756,6 +3762,7 @@ public final class EditorApp extends Application {
     void shutdown() {
         if (watcher != null) watcher.close();
         player.dispose();
+        audio.close();
         if (layers != null) layers.dispose();
         mediaCache.close();
         copies.close();
@@ -3765,6 +3772,7 @@ public final class EditorApp extends Application {
     private void reloadPlayers() {
         if (project == null || file == null) return;
         layers.setProject(project, file.getParent(), soloTracks);
+        audio.setProject(project, file.getParent(), soloTracks);
         player.setProject(project, file.getParent());
         layers.update(player.positionMs(), player.isPlaying());
     }

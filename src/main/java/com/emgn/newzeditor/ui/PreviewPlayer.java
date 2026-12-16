@@ -128,8 +128,48 @@ public final class PreviewPlayer {
         if (o != null && o != current) { o.pause(); view.setMediaPlayer(o); }
     }
 
-    /** Só para o autoteste: o volume do player que está tocando agora. */
-    double volumeForTest() { return current == null ? -1 : current.getVolume(); }
+    /** Só para o autoteste: o volume do trecho no ponto da agulha (do motor de som; sem ele, o do player). */
+    double volumeForTest() {
+        if (audio != null && clipIndex >= 0 && clipIndex < project.clips.size()) return audio.gainAt(project.clips.get(clipIndex).id, positionMs);
+        return current == null ? -1 : current.getVolume();
+    }
+
+    /**
+     * Motor de som (todos os sons num lugar só, um relógio só). Com ele, os players do vídeo ficam mudos e a agulha
+     * anda pelo relógio do som; o vídeo é que acompanha (e se ficar para trás ou à frente, só a imagem é recolocada).
+     */
+    private com.emgn.newzeditor.io.AudioEngine audio;
+    private long lastVideoResync;
+    /**
+     * O player do próximo trecho leva ~0,2 s para começar a andar depois do play (medido: a imagem ficava 0,19 s atrás
+     * do som depois de cada corte). Com o motor de som, ele arranca esse tempo antes do corte, escondido, e no corte
+     * só troca a imagem.
+     */
+    static final long PREROLL_MS = 200;
+    private MediaPlayer prerolled;
+    /** Última diferença entre o som e a imagem, em ms (+ = imagem atrás), para o autoteste. */
+    private long lastLagMs;
+
+    private final java.util.List<Long> lagSamples = new java.util.ArrayList<>();
+
+    /** Diferença entre o som e a imagem desde o último play: mediana, 90 % e pior (ms, + = imagem atrás). */
+    String lagStats() {
+        if (lagSamples.isEmpty()) return "sem leituras";
+        java.util.List<Long> a = new java.util.ArrayList<>();
+        for (long v : lagSamples) a.add(Math.abs(v));
+        java.util.Collections.sort(a);
+        return "mediana " + a.get(a.size() / 2) + " ms, 90 % até " + a.get(a.size() * 9 / 10) + " ms, pior " + a.get(a.size() - 1) + " ms (" + a.size() + " leituras)";
+    }
+
+    long lagForTest() { return lastLagMs; }
+
+    double rateForTest() { return current == null ? -1 : current.getRate(); }
+    /** Vezes que a imagem foi recolocada no relógio do som (para o autoteste). */
+    private int videoResyncs;
+
+    void setAudio(com.emgn.newzeditor.io.AudioEngine a) { audio = a; }
+
+    int videoResyncs() { return videoResyncs; }
 
     /** Só para o autoteste: o vídeo da prévia. */
     MediaView viewForTest() { return view; }
@@ -215,7 +255,9 @@ public final class PreviewPlayer {
         if (positionMs >= timeline.mainTotalMs() - 10) seek(0);
         playing = true;
         cuts.clear();
+        lagSamples.clear();
         startAt(positionMs);
+        if (audio != null) audio.play(positionMs);
         timer.start();
         onPlayingChanged.run();
     }
@@ -226,6 +268,8 @@ public final class PreviewPlayer {
     }
 
     private void pauseInternal() {
+        prerolled = null;
+        if (audio != null && playing) { long clock = audio.positionMs(); audio.pause(); if (positionMs < timeline.mainTotalMs() - 15) positionMs = Math.min(timeline.mainTotalMs(), clock); }
         playing = false;
         timer.stop();
         for (MediaPlayer[] pair : players.values()) for (MediaPlayer mp : pair) if (mp != null) mp.pause();
@@ -235,6 +279,7 @@ public final class PreviewPlayer {
         if (project == null || timeline == null) return;
         positionMs = Math.max(0, Math.min(timelineMs, timeline.mainTotalMs()));
         if (!project.clips.isEmpty()) startAt(positionMs);
+        if (audio != null) { if (playing) audio.play(positionMs); else audio.seekPaused(positionMs); }
         onPosition.accept(positionMs);
     }
 
@@ -251,6 +296,7 @@ public final class PreviewPlayer {
     public void scrub(long timelineMs) {
         if (project == null || timeline == null) return;
         positionMs =Math.max(0, Math.min(timelineMs, timeline.mainTotalMs()));
+        if (audio != null) { if (playing) audio.play(positionMs); else audio.seekPaused(positionMs); }
         long now = System.nanoTime();
         scrubHeld = now - lastScrubSeek < SCRUB_SEEK_NANOS;
         if (!scrubHeld && !project.clips.isEmpty()) {
@@ -268,6 +314,7 @@ public final class PreviewPlayer {
 
     /** Coloca um player no ponto do original que corresponde ao instante da timeline e prepara o próximo trecho. */
     private void startAt(long tlMs, boolean prepare) {
+        prerolled = null;
         Timeline.Position pos = timeline.locate(tlMs);
         if (pos == null) return;
         Project.Clip clip = project.clips.get(pos.clipIndex());
@@ -299,6 +346,8 @@ public final class PreviewPlayer {
 
     /** Deixa o player "reserva" parado na entrada do próximo trecho. */
     private void prepareNext() {
+        if (prerolled != null && prerolled != current) prerolled.pause();
+        prerolled = null;
         preparedClip = -1;
         preparedPlayer = null;
         int next = clipIndex + 1;
@@ -317,7 +366,23 @@ public final class PreviewPlayer {
         preparedPlayer = standby;
     }
 
+    /**
+     * Um quadro da prévia. Com o motor de som, a agulha anda pelo relógio do som em todo quadro, mesmo quando a
+     * imagem está presa esperando o player (antes ela parava junto com a imagem).
+     */
     private void tick(long now) {
+        reported = false;
+        tickVideo(now);
+        if (audio == null || !playing || reported || timeline == null) return;
+        long clock = Math.min(timeline.mainTotalMs(), audio.positionMs());
+        if (clock >= timeline.mainTotalMs() - 5) { positionMs = timeline.mainTotalMs(); pause(); onPosition.accept(positionMs); return; }
+        positionMs = clock;
+        onPosition.accept(positionMs);
+    }
+
+    private boolean reported;
+
+    private void tickVideo(long now) {
         if (!playing || clipIndex < 0 || clipIndex >= project.clips.size() || current == null) return;
         Project.Clip clip = project.clips.get(clipIndex);
         MediaPlayer mp = current;
@@ -326,7 +391,7 @@ public final class PreviewPlayer {
         long cur = Math.round(mp.getCurrentTime().toMillis());
         // volume do trecho × fade do som (v7) no ponto em que o player está
         double vol = volumeFor.applyAsDouble(clip) * clip.fadeGain(clip.toTimeline(Math.max(0, cur - clip.sourceInMs)));
-        AudioGain.apply(mp, vol); // acima de 100 % com o equalizador
+        AudioGain.apply(mp, audio != null ? 0 : vol); // com o motor de som, o vídeo só mostra a imagem
         int readClip = clipIndex; // trecho em que esta leitura foi feita
 
         if (seekTargetSourceMs >= 0) {
@@ -386,6 +451,16 @@ public final class PreviewPlayer {
             cutStartedNanos = -1;
         }
 
+        // com o motor de som: arranca o reserva escondido um pouco antes do corte
+        if (audio != null && prerolled == null && preparedPlayer != null && preparedClip == clipIndex + 1
+                && cur >= clip.sourceOutMs - Math.round(PREROLL_MS * clip.speed())
+                && preparedReady(preparedPlayer, project.clips.get(preparedClip))) {
+            Project.Clip n = project.clips.get(preparedClip);
+            prerolled = preparedPlayer;
+            AudioGain.apply(prerolled, 0);
+            prerolled.setRate(n.speed());
+            prerolled.play();
+        }
         // troca um pouco antes do fim (meio quadro), para o próximo trecho entrar no tempo certo
         if (cur >= clip.sourceOutMs - 12) {
             int next = clipIndex + 1;
@@ -405,11 +480,12 @@ public final class PreviewPlayer {
                 clipWallStart = now;
                 clipWallOffset = Math.max(0, cur - n.sourceInMs);
                 prepareNext();
-            } else if (next == preparedClip && preparedPlayer != null && preparedReady(preparedPlayer, n)) {
+            } else if (next == preparedClip && preparedPlayer != null && (preparedPlayer == prerolled || preparedReady(preparedPlayer, n))) {
                 MediaPlayer standby = preparedPlayer;
                 view.setMediaPlayer(standby);
                 standby.setRate(n.speed());
-                standby.play();
+                if (standby != prerolled) standby.play(); // o que arrancou antes já está andando
+                prerolled = null;
                 mp.pause();
                 current = standby;
                 clipIndex = next;
@@ -429,8 +505,22 @@ public final class PreviewPlayer {
             long inClip = Math.max(0, cur - clip.sourceInMs);
             positionMs = timeline.clipStartMs(clipIndex) + clip.toTimeline(inClip);
         }
+        if (audio != null && playing) {
+            // a agulha anda pelo relógio do som; se a imagem se afastou dele, só a imagem é recolocada (o som nunca volta)
+            long clock = Math.min(timeline.mainTotalMs(), audio.positionMs());
+            long lag = clock - positionMs; // + = a imagem está atrás do som
+            lastLagMs = lag;
+            if (lagSamples.size() < 20000) lagSamples.add(lag);
+            if (Math.abs(lag) > 250 && now - lastVideoResync > 1_500_000_000L) {
+                lastVideoResync = now;
+                videoResyncs++;
+                startAt(clock);
+            }
+            positionMs = clock;
+        }
         watchFrames(now);
         if (tickListener != null) tickListener.accept(new Tick(now, positionMs, readClip, cur));
+        reported = true;
         onPosition.accept(positionMs);
     }
 

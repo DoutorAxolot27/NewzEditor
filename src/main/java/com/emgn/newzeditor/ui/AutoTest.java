@@ -163,11 +163,11 @@ final class AutoTest {
         }
         // primeira leitura já estável no 2º trecho
         for (PreviewPlayer.Tick t : ticks) {
-            if (t.clipIndex() == 1 && t.sourceMs() >= p.clips.get(1).sourceInMs - 60 && t.sourceMs() < p.clips.get(1).sourceInMs + 500) {
+            if (t.clipIndex() == 1 && t.sourceMs() >= p.clips.get(1).sourceInMs + 700 && t.sourceMs() < p.clips.get(1).sourceInMs + 1400) { // o relógio é o do som: a imagem alcança ele em menos de 1 s
                 long err = t.sourceMs() - (p.clips.get(1).sourceInMs + (t.timelineMs() - tl.clipStartMs(1)));
                 line("   Depois do pulo: timeline " + Main.fmt(t.timelineMs()) + " mostra o original " + Main.fmt(t.sourceMs())
                         + " (diferença " + err + " ms)");
-                check(Math.abs(err) <= 60, "timeline e original batem depois do pulo");
+                check(Math.abs(err) <= 250, "timeline e original batem depois do pulo e do defeito imitado (até 0,25 s: o relógio é o do som)");
                 break;
             }
         }
@@ -521,9 +521,54 @@ final class AutoTest {
                     line("   depois: " + now);
                     check(app.player.videoRevives() > rev0, "a prévia percebe a imagem parada com o vídeo andando e troca o player");
                     check(!now.contains("VIEW MOSTRA OUTRO"), "a prévia volta a mostrar o player que está tocando");
-                    after(300, this::phaseFade);
+                    after(300, this::phaseSound);
                 });
             });
+        });
+    }
+
+    // ---------------- Motor de som (um misturador, um relógio)
+
+    private void phaseSound() {
+        line("");
+        line("MOTOR DE SOM (UM RELÓGIO SÓ)");
+        line("   placa de som: " + (app.audio.hasOutput() ? "sim" : "não (relógio do computador)") + "; trechos que soam: " + app.audio.voiceCount());
+        waitSound(System.nanoTime());
+    }
+
+    private void waitSound(long t0) {
+        double s = (System.nanoTime() - t0) / 1e9;
+        if (app.audio.pendingCount() > 0 && s < 60) { after(250, () -> waitSound(t0)); return; }
+        check(app.audio.pendingCount() == 0, String.format(java.util.Locale.ROOT, "os sons do projeto ficam prontos para a prévia (%.1f s)", s));
+        app.player.pause();
+        app.player.seek(500);
+        app.player.play();
+        List<String> lags = new ArrayList<>();
+        long[] last = { -1 };
+        int[] back = { 0 };
+        long w0 = System.nanoTime();
+        long p0 = app.player.positionMs();
+        javafx.animation.AnimationTimer watch = new javafx.animation.AnimationTimer() {
+            @Override public void handle(long now) {
+                long p = app.audio.positionMs();
+                if (lags.size() < 400) lags.add(app.player.lagForTest() + "@" + String.format(java.util.Locale.ROOT, "%.2f", app.player.rateForTest()));
+                if (last[0] >= 0 && p < last[0]) back[0]++;
+                last[0] = p;
+            }
+        };
+        watch.start();
+        after(2000, () -> {
+            watch.stop();
+            double wall = (System.nanoTime() - w0) / 1e6;
+            long moved = app.player.positionMs() - p0;
+            app.player.pause();
+            StringBuilder lg = new StringBuilder();
+            for (int k = 0; k < lags.size(); k += Math.max(1, lags.size() / 16)) lg.append(" ").append(lags.get(k));
+            line("   atraso da imagem (ms) e ritmo do vídeo ao longo de 2 s:" + lg);
+            line(String.format(java.util.Locale.ROOT, "   em %.0f ms de relógio a agulha andou %d ms; voltas para trás: %d; imagem recolocada: %d", wall, moved, back[0], app.player.videoResyncs()));
+            check(back[0] == 0, "o relógio do som nunca volta para trás tocando");
+            check(Math.abs(moved - wall) < 250, "a agulha anda no ritmo do relógio (diferença menor que 0,25 s em 2 s)");
+            after(300, this::phaseFade);
         });
     }
 
@@ -929,17 +974,10 @@ final class AutoTest {
                 && app.problems.stream().noneMatch(x -> x.message().contains("passa do fim")), "sem erro e sem aviso de passar do fim");
         check(tv.rows().size() == 3, "timeline mostra a faixa de áudio (3 linhas)");
 
-        // tocar de 0 a ~7 s e medir a sincronia da música com o relógio da prévia
+        // tocar de 0 a ~7 s: a música toca pelo motor de som (um relógio só), sem player próprio para correr atrás
         musicSamples.clear();
-        app.player.setTickListener(t -> {
-            javafx.scene.media.MediaPlayer mp = app.layers.playerOf(musicClip);
-            if (mp == null) return;
-            long tlMs = t.timelineMs();
-            if (!musicJumped && tlMs >= 3000) { musicJumped = true; app.layers.injectJumpToEndForTest(musicClip); }
-            long expected = mc.sourceInMs + (tlMs - mc.timelineStartMs);
-            musicSamples.add(new long[]{tlMs, expected, Math.round(mp.getCurrentTime().toMillis()),
-                    mp.getStatus() == javafx.scene.media.MediaPlayer.Status.PLAYING ? 1 : 0});
-        });
+        app.player.setTickListener(t -> musicSamples.add(new long[]{t.timelineMs(), Math.round(app.audio.gainAt(musicClip, t.timelineMs()) * 1000),
+                app.layers.playerOf(musicClip) == null ? 0 : 1}));
         app.player.seek(0);
         after(600, () -> {
             app.player.play();
@@ -953,44 +991,18 @@ final class AutoTest {
     }
 
     private void analyzeMusic() {
-        int inside = 0, playing = 0, worst = 0, sum = 0, outsidePlaying = 0;
-        List<Integer> diffs = new ArrayList<>();
+        int inside = 0, loud = 0, outsideLoud = 0, withPlayer = 0;
         for (long[] s : musicSamples) {
             long tl = s[0];
-            if (tl >= 1600 && tl <= 5800) { // longe das bordas (o player leva ~0,3 s para começar)
-                inside++;
-                boolean recovering = tl > 2950 && tl < 4500; // defeito imitado em 3 s: ali o player é trocado
-                if (s[3] == 1 || recovering) playing++;
-                int d = (int) Math.abs(s[2] - s[1]);
-                diffs.add(d);
-                sum += d;
-                worst = Math.max(worst, d);
-            }
-            if ((tl < 900 || tl > 6300) && s[3] == 1) outsidePlaying++;
+            if (tl >= 1100 && tl <= 5900) { inside++; if (s[1] > 0) loud++; }
+            if ((tl < 950 || tl > 6050) && s[1] > 0) outsideLoud++;
+            if (s[2] == 1) withPlayer++;
         }
-        // onde a música não estava tocando (trechos de tempo da timeline), para entender falhas
-        StringBuilder gaps = new StringBuilder();
-        long gapStart = -1, prevTl = -1;
-        for (long[] s : musicSamples) {
-            if (s[0] < 1000 || s[0] > 6000) continue;
-            if (s[3] == 0 && gapStart < 0) gapStart = s[0];
-            if (s[3] == 1 && gapStart >= 0) { gaps.append(" ").append(gapStart).append("–").append(prevTl); gapStart = -1; }
-            prevTl = s[0];
-        }
-        if (gapStart >= 0) gaps.append(" ").append(gapStart).append("–").append(prevTl);
-        if (gaps.length() > 0) line("   Música sem tocar (ms da timeline):" + gaps);
-        diffs.sort(Integer::compare);
-        int median = diffs.isEmpty() ? -1 : diffs.get(diffs.size() / 2);
-        line("   Música: " + inside + " leituras dentro do trecho; diferença para o relógio: mediana " + median + " ms, média "
-                + (inside == 0 ? "-" : sum / inside) + " ms, pior " + worst + " ms; recolocada " + app.layers.resyncs() + " vez(es), ajuste fino " + app.layers.fineFixes() + " vez(es)" + (app.layers.reopened() > 0 ? "; o player deu erro ao abrir e foi reaberto " + app.layers.reopened() + " vez(es)" : ""));
-        check(inside > 50 && playing >= inside * 0.95, "a música tocou junto dentro do trecho, fora a troca de player depois do defeito (" + playing + "/" + inside + ")");
-        check(median >= 0 && median <= 150, "música sincronizada com a prévia (mediana até 150 ms)");
-        int lateBad = 0, late = 0;
-        for (long[] s : musicSamples) if (s[0] >= 4500 && s[0] <= 5800) { late++; if (Math.abs(s[2] - s[1]) > 250) lateBad++; }
-        check(musicJumped && late > 20 && lateBad == 0, "defeito imitado na música em 3 s (pulo para o fim do arquivo): voltou à sincronia antes de 4,5 s ("
-                + lateBad + "/" + late + " leituras fora depois; player trocado " + app.layers.replacements() + " vez(es))");
-        check(outsidePlaying == 0, "a música fica parada fora do trecho (" + outsidePlaying + " leituras tocando fora)");
-        if (app.layers.lastError() != null) fail("erro no player da música: " + app.layers.lastError());
+        line("   Música pelo motor de som: " + loud + "/" + inside + " leituras soando dentro do trecho; " + outsideLoud + " fora; leituras com player próprio: " + withPlayer);
+        check(inside > 50 && loud == inside, "a música soa em todo o trecho (" + loud + "/" + inside + ")");
+        check(outsideLoud == 0, "a música fica calada fora do trecho");
+        check(withPlayer == 0, "a música não tem player próprio (nada corre atrás do relógio)");
+        check(app.audio.pendingCount() == 0, "o som da música ficou pronto");
     }
 
     private void phaseF2() {
@@ -1751,8 +1763,10 @@ final class AutoTest {
             probe.play();
             after(secs * 1000, () -> {
                 probe.stop();
+                String lagNow = app.player.lagStats();
                 app.player.pause();
                 events.stream().limit(30).forEach(this::line);
+                line("   som × imagem: " + lagNow + "; imagem recolocada no relógio do som: " + app.player.videoResyncs() + " vez(es)");
                 line("   maior parada da imagem com a agulha andando: " + st[3] + " ms (" + worst[0] + "); paradas acima de 0,5 s: " + st[4]
                         + "; agulha andou " + Main.fmt(app.player.positionMs() - from) + " em " + (System.nanoTime() - t0) / 1_000_000 / 1000 + " s" + "; players trocados pelo vigia: " + app.player.videoRevives());
                 check(st[4] == 0, "a imagem da prévia não congela com a agulha andando");

@@ -185,6 +185,29 @@ Salvar itens escolhidos (imagem, texto animado, vídeo, música) como **modelo**
 
 Ordem: M1 → M2 → M3 → M4 → M5. Os blocos só valem nas faixas extras (a faixa principal continua magnética).
 
+## Prévia nova (motor próprio, ideia do Concat) — etapa A (som) pronta em 16/12/2026; B e C a fazer
+
+Por que: a prévia usa um player do JavaFX por mídia (2 por vídeo), cada um com o seu relógio e o seu som. As faixas extras
+correm atrás do relógio da principal com `seek` quando passam de 250 ms (`LayerPlayer.DRIFT_MS`), até uma vez a cada 0,7 s:
+é o "roll back" (imagem e som voltando para trás). O `seek` do JavaFX também segura a janela (visto em `travadas.log`).
+
+Como o Concat faz (github.com/jub0t/Concat, AGPL: só as ideias, nenhum código):
+1. **Um relógio só, o do som.** Cada trecho de som é decodificado uma vez para PCM cru no cache (arquivo mapeado na memória),
+   já com velocidade e filtros; uma única saída de som soma tudo amostra por amostra (volume e fade na hora da soma). O relógio
+   da prévia é o contador de amostras da placa de som; a imagem segue ele.
+2. **Imagem decodificada por nós, à frente da agulha.** Um "leitor" por arquivo (FFmpeg) e threads que decodificam os próximos
+   quadros antes da agulha chegar; o arquivo do próximo corte é aberto 1 s antes. Quadro atrasado é pulado, o som nunca espera.
+3. **Proxy "intra" de todo vídeo** (já feito aqui: `-p3`).
+4. **Quadro = plano + desenho**: o que aparece em cada instante é calculado sem tocar em pixels, e depois desenhado.
+
+No NewzEditor (Java):
+- Etapa A — som: `AudioEngine` (ffmpeg → PCM s16 48 kHz em `.newz-cache/pcm/`, `FileChannel.map`, mistura numa
+  `SourceDataLine`, relógio = `getLongFramePosition`). Tira os players de som do JavaFX. Fim do "roll back" do som.
+- Etapa B — imagem: `FrameEngine` (JavaCV/FFmpeg dentro do programa, ou ffmpeg em processo lendo quadros crus), quadros
+  da cópia intra no tamanho da prévia, decodificados à frente; um `ImageView` por camada no lugar do `MediaView`, com os
+  efeitos de hoje (cores, posição, cantos, fade). Parado: 1 quadro na hora (newest wins).
+- Etapa C — tirar `PreviewPlayer`/`LayerPlayer` antigos, autoteste novo de "quadros no tempo" (como o `playback_feel`).
+
 ## Decisões tomadas
 
 - **Tempo em milissegundos inteiros** no arquivo. A tela pode mostrar quadros (F5).

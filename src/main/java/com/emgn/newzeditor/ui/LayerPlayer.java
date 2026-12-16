@@ -123,6 +123,16 @@ final class LayerPlayer {
     }
     String lastError() { return lastError; }
 
+    /** Com o motor de som, os sons tocam por ele: aqui só a imagem (sons sem imagem nem abrem player). */
+    private boolean engineSound;
+
+    void setEngineSound(boolean on) { engineSound = on; }
+
+    /** Trecho que só tem som na prévia (arquivo de som, ou faixa atrás da principal). */
+    private boolean soundOnly(Project.Track t, Project.Clip c) {
+        return project.isBelowMain(t) || project.kindOf(c) == Project.TrackKind.AUDIO;
+    }
+
     void setProject(Project p, Path dir, Set<String> solo) {
         this.project = p;
         this.dir = dir;
@@ -181,6 +191,10 @@ final class LayerPlayer {
                 if (c.timelineStartMs == null || c.isText()) continue; // texto: quem desenha é o TextLayer
                 long s = c.timelineStartMs, e = s + c.durationMs();
                 ClipPlayer cp = players.get(c.id);
+                if (engineSound && soundOnly(t, c)) { // o motor de som toca este: player nenhum
+                    if (cp != null && cp.mp != null) { cp.mp.dispose(); players.remove(c.id); }
+                    continue;
+                }
                 if (ms >= s && ms < e) {
                     active = c;
                     drive(t, c, ms - s, playing, now);
@@ -238,7 +252,7 @@ final class LayerPlayer {
         if (cp == null || cp.mp == null) return;
         MediaPlayer mp = cp.mp;
         double vol = volumeOf(t, c) * c.fadeGain(inClip); // com o fade do som (v7)
-        AudioGain.apply(mp, vol); // acima de 100 % com o equalizador
+        AudioGain.apply(mp, engineSound ? 0 : vol); // com o motor de som, aqui só a imagem
         long expected = c.sourceInMs + c.toSource(inClip); // com a velocidade do trecho (v6)
         double rate = c.speed();
         if (Math.abs(mp.getRate() - rate) > 0.001) mp.setRate(rate);

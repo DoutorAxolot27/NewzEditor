@@ -1,5 +1,15 @@
 # Resultados dos testes
 
+## 16/12/2026 (38): motor de som da prévia (etapa A da prévia nova)
+
+- `io/AudioEngine`: cada arquivo com som vira PCM 48 kHz estéreo em `.newz-cache/pcm/` (trecho com velocidade: pedaço próprio com `atempo`), mapeado na memória; uma `SourceDataLine` soma tudo (volume da faixa e do trecho, fade, mudo, solo na hora da soma); o relógio é `getLongFramePosition` (folga medida da placa: ~100–120 ms, já fora do relógio).
+- Os players do JavaFX ficam mudos; sons sem imagem (música, voz, som do jogo) nem abrem player (`LayerPlayer.setEngineSound`). A agulha anda pelo relógio do som em todo quadro.
+- Tentativa descartada: acelerar a imagem com `setRate` para alcançar o som deixou o tempo do vídeo aos trancos (diferença subindo e descendo 70–100 ms). Sem ela, tocando direto a imagem fica 20–30 ms atrás do som.
+- Depois de cada corte a imagem ficava ~0,19 s atrás: o reserva agora arranca 200 ms antes do corte (`PREROLL_MS`). Imagem a mais de 0,25 s do som é recolocada (no máx. a cada 1,5 s).
+- Defeito achado e corrigido no caminho: com a imagem presa num corte, a agulha parava junto (andou 2 s em 40 s); agora anda sempre pelo relógio do som.
+- Fase "congela" numa cópia do virei-muie (40 s a partir de 0:15): agulha 39,97 s em 40 s; som × imagem mediana 50 ms, 90 % até 190 ms, pior 350 ms; 1 parada de imagem de 1,1 s na passagem da intro para o vídeo (já existia antes); 4 recolocações.
+- Autoteste: fase nova "MOTOR DE SOM" (relógio nunca volta, anda no ritmo) e música pelo motor (soa no trecho todo, calada fora, sem player próprio); a prova do pulo agora aceita até 0,25 s (vem logo após um defeito imitado). Completo PASSOU; `gradlew test` OK.
+
 ## 16/12/2026 (37): cópia "intra" para todo vídeo, clicar no texto da prévia e diário da prévia
 
 - Pesquisa: Kdenlive (prévia renderizada em pedaços, proxies) e o Concat (github.com/jub0t/Concat, AGPL; só a ideia, nenhum código): proxy de **todo** vídeo com todo quadro como quadro-chave, e um único relógio de som. Seguido aqui: `PreviewCopies.heavy` vale para todo vídeo, `-g 1`, até 720p 30 quadros, `COPY_TAG` "-p3" (as cópias "" e "-p2" são apagadas). Teste de 60 s do vídeo do usuário: 5,8 Mbps a 540p.
