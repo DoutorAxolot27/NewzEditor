@@ -40,9 +40,9 @@ class FormatV11Test {
         assertEquals(1.5, cc.speed);
         assertTrue(cc.perLetter);
         String out = ProjectFile.toJson(p);
-        assertTrue(out.contains("\"colorCycle\"") && out.contains("\"formatVersion\": 11"), out);
+        assertTrue(out.contains("\"colorCycle\"") && out.contains("\"formatVersion\": 12"), out);
         assertEquals(out, ProjectFile.toJson(ProjectFile.parse(out, new ArrayList<>())));
-        assertTrue(FormatV2Test.schema(SCHEMA).validate(new ObjectMapper().readTree(out)).isEmpty());
+        assertTrue(FormatV2Test.schema(FormatV12Test.SCHEMA).validate(new ObjectMapper().readTree(out)).isEmpty());
         // arco-íris com tudo padrão
         assertFalse(FormatV2Test.problems(v11("{}")).toString().contains("colorCycle"));
     }

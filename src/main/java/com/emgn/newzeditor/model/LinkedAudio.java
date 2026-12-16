@@ -62,8 +62,22 @@ public final class LinkedAudio {
         return out;
     }
 
-    /** Pares áudio → trecho da faixa principal que estão ligados agora. */
-    public static List<Link> find(Project p) {
+    /** Pares áudio → trecho da faixa principal que estão ligados agora (sem os desvinculados). */
+    public static List<Link> find(Project p) { return find(p, false); }
+
+    /**
+     * Áudios ligados ao item (se ele é um vídeo da principal) ou o vídeo e os outros áudios ligados ao mesmo vídeo
+     * (se ele é um áudio). Com {@code includeUnlinked}, conta também os que você desvinculou (para vincular de novo).
+     */
+    public static List<Link> linksOf(Project p, String clipId, boolean includeUnlinked) {
+        List<Link> all = find(p, includeUnlinked), out = new ArrayList<>();
+        String video = null;
+        for (Link l : all) if (l.audioId().equals(clipId) || l.videoId().equals(clipId)) video = l.videoId();
+        for (Link l : all) if (l.videoId().equals(video)) out.add(l);
+        return out;
+    }
+
+    private static List<Link> find(Project p, boolean includeUnlinked) {
         List<Link> out = new ArrayList<>();
         if (p.clips.isEmpty()) return out;
         Timeline tl = new Timeline(p);
@@ -74,6 +88,7 @@ public final class LinkedAudio {
             for (Project.Track t : p.extraTracks()) {
                 for (Project.Clip a : t.clips) {
                     if (p.kindOf(a) != Project.TrackKind.AUDIO || a.timelineStartMs == null || taken.contains(a.id) || !belongs(p, a, v)) continue;
+                    if (!includeUnlinked && Boolean.TRUE.equals(a.unlinked)) continue; // desvinculado (v12): anda sozinho
                     boolean aligned = Math.abs(a.timelineStartMs - vs - v.toTimeline(a.sourceInMs - v.sourceInMs)) <= TOLERANCE_MS &&Objects.equals(a.speed, v.speed);
                     boolean overlaps = a.sourceInMs < v.sourceOutMs && a.sourceOutMs > v.sourceInMs;
                     if (aligned && overlaps) { out.add(new Link(a.id, v.id)); taken.add(a.id); }

@@ -1353,6 +1353,22 @@ final class AutoTest {
         check(java.util.Arrays.stream(ids).allMatch(id -> app.project.clip(id).volume == null), "um Ctrl+Z volta o volume dos 3");
         press(KeyCode.Z, "ctrl");
         check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z tira os 3 itens");
+        // Apagar tudo neste pedaço (Shift+Delete): sai o 1º trecho da principal e o texto depois dele anda junto
+        String first = app.project.clips.get(0).id;
+        long d = app.project.clips.get(0).durationMs();
+        String tx = nextFreeId("x");
+        app.edit("teste: texto depois do 1º trecho", () -> com.emgn.newzeditor.model.ClipEdit.placeOnFreeTrack(app.project,
+                TextRenderer.newTextClip(tx, d + 500, 1000, "depois"), Project.TrackKind.TEXT));
+        String withText = ProjectFile.toJson(app.project);
+        app.selectClip(first);
+        app.timelineView.requestFocus();
+        press(KeyCode.DELETE, "shift");
+        check(app.project.clip(first) == null && Long.valueOf(500).equals(app.project.clip(tx).timelineStartMs),
+                "Shift+Delete apaga o pedaço do " + first + " em todas as faixas e o texto de depois anda junto (agora em " + app.project.clip(tx).timelineStartMs + " ms)");
+        press(KeyCode.Z, "ctrl");
+        check(ProjectFile.toJson(app.project).equals(withText), "Ctrl+Z volta o pedaço apagado");
+        press(KeyCode.Z, "ctrl");
+        check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z tira o texto do teste");
         // muitas faixas bem altas: aparece a barra de subir e descer, e arrastar ela rola as faixas
         String before = ProjectFile.toJson(app.project);
         app.edit("teste: 8 textos um em cima do outro", () -> {

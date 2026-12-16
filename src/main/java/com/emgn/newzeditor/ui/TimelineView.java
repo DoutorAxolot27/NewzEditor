@@ -114,6 +114,12 @@ public final class TimelineView extends Pane {
     private String dragError;
 
     interface TrackMenu { void open(String trackId, double screenX, double screenY); }
+    /** Botão direito num item: abre o menu dele (Apagar, Apagar tudo neste pedaço, Desvincular...). */
+    private TrackMenu onClipMenu = (id, x, y) -> {};
+    void setOnClipMenu(TrackMenu m) { onClipMenu = m; }
+    /** Itens vinculados (áudio separado e o vídeo de onde saiu): ganham a correntinha. */
+    private Set<String> linkedIds = Set.of();
+    void setLinked(Set<String> ids) { linkedIds = ids; draw(); }
 
     /** Miniaturas já carregadas, por arquivo e altura (as mais usadas ficam). */
     private final Map<String, Image> images = new LinkedHashMap<>(64, 0.75f, true) {
@@ -817,6 +823,16 @@ public final class TimelineView extends Pane {
                 onSelection.accept(selection());
                 onDragInfo.accept(t("Dentro do bloco {0}: cada item anda sozinho. Clique fora do bloco para sair.", hc.groupId.toUpperCase(java.util.Locale.ROOT)));
                 draw();
+                return;
+            }
+            if (e.getButton() == MouseButton.SECONDARY && hitClip != null) {
+                // botão direito num item: escolhe ele (se não estava escolhido) e abre o menu
+                if (!selection.contains(hitClip)) { selection.clear(); selection.addAll(members(hitClip)); }
+                anchorClip = hitClip;
+                onClipClicked.accept(hitClip);
+                onSelection.accept(selection());
+                draw();
+                onClipMenu.open(hitClip, e.getScreenX(), e.getScreenY());
                 return;
             }
             if (primary && hitClip != null && e.isShiftDown() && anchorClip != null && project.clip(anchorClip) != null && !anchorClip.equals(hitClip)) {
@@ -1709,7 +1725,17 @@ public final class TimelineView extends Pane {
         g.setFill(Color.color(0, 0, 0, thumbH > 0 ? 0.45 : 0));
         if (thumbH > 0) g.fillRect(x0 + 1, top, Math.min(cw, name.length() * 6.6 + 10), 16);
         g.setFill(thumbH > 0 ? Color.WHITE : theme.clipText());
-        fitText(g, name, x0 + 6, top + 2, cw - 10, 11);
+        double nameX = x0 + 6;
+        if (linkedIds.contains(c.id) && cw > 30) {
+            // correntinha: este item anda junto com o vídeo (ou o áudio) dele
+            g.setStroke(thumbH > 0 ? Color.WHITE : theme.clipText());
+            g.setLineWidth(1.4);
+            g.strokeRoundRect(nameX, top + 5, 7, 5, 4, 4);
+            g.strokeRoundRect(nameX + 4.5, top + 5, 7, 5, 4, 4);
+            g.setLineWidth(1);
+            nameX += 15;
+        }
+        fitText(g, name, nameX, top + 2, cw - 10 - (nameX - x0 - 6), 11);
         if (kind == Project.TrackKind.VIDEO && thumbH > 0) {
             g.setFill(theme.clipSubtext());
             fitText(g, t("orig. {0} → {1}", Main.fmt(c.sourceInMs), Main.fmt(c.sourceOutMs)), x0 + 6, top + hgt - 15, cw - 10, 11);

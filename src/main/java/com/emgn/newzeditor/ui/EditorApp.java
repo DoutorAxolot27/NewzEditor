@@ -1211,6 +1211,7 @@ public final class EditorApp extends Application {
         timelineView.setOnMarkerMoved((id, ms) -> changeMarker(id, t("instante {0}", Main.fmt(ms)), m -> m.atMs = ms));
         timelineView.setOnTrackToggle(this::toggleTrack);
         timelineView.setOnTrackMenu(this::trackMenu);
+        timelineView.setOnClipMenu(this::clipMenu);
         timelineView.setOnEdit(this::dragEdit);
         timelineView.setOnDragInfo(this::setStatus);
         setupTimelineDrop();
@@ -1587,6 +1588,7 @@ public final class EditorApp extends Application {
         folders.refresh(); // o Claude (ou outra janela) pode ter vinculado pastas
         modelBrowser.refresh();
         timelineView.setProject(project, file.getParent(), bad, soloTracks);
+        timelineView.setLinked(linkedIds());
         layers.setProject(project, file.getParent(), soloTracks);
         textLayer.setProject(project);
         player.setProject(project, file.getParent());
@@ -1697,7 +1699,7 @@ public final class EditorApp extends Application {
         Project before = ProjectFile.copy(project);
         java.util.Set<String> hadClips = ClipEdit.withClips(project);
         change.run();
-        if (audioFollows()) com.emgn.newzeditor.model.LinkedAudio.follow(before, project); // áudios separados andam junto com o vídeo
+        if (audioFollows() && !noFollow) com.emgn.newzeditor.model.LinkedAudio.follow(before, project); // áudios separados andam junto com o vídeo
         ClipEdit.removeEmptied(project, hadClips); // faixa que ficou sem nada some sozinha
         if (!project.groups.isEmpty()) ClipEdit.pruneGroups(project); // bloco que ficou com 1 item se desfaz
         dirty = true;
@@ -2070,6 +2072,73 @@ public final class EditorApp extends Application {
                 () -> made.addAll(ClipEdit.split(project, ms, onlyId)));
         if (!made.isEmpty()) selectClip(made.get(0));
         setStatus((made.size() == 1 ? t("Dividido em {0}", Main.fmt(ms)) : t("{0} faixas divididas em {1} (para não cortar uma faixa, trave com o cadeado)", made.size(), Main.fmt(ms))) + undoHint());
+    }
+
+    /** Durante uma edição que já cuida de todas as faixas (Apagar tudo neste pedaço): os áudios não seguem o vídeo sozinhos. */
+    private boolean noFollow;
+
+    /** Itens vinculados agora (áudio separado e o vídeo de onde saiu), para a correntinha na timeline. */
+    private Set<String> linkedIds() {
+        Set<String> out = new HashSet<>();
+        if (project == null || !audioFollows()) return out;
+        for (var l : com.emgn.newzeditor.model.LinkedAudio.find(project)) { out.add(l.audioId()); out.add(l.videoId()); }
+        return out;
+    }
+
+    /**
+     * Apagar tudo neste pedaço (Shift+Delete): em todas as faixas destravadas, tira o que está no tempo do item
+     * escolhido e puxa para trás o que vem depois (textos, música e efeitos continuam no lugar certo).
+     */
+    void deleteRangeSelected() {
+        Project.Clip c = selectedClip();
+        if (c == null || project == null) return;
+        Project.Track t = project.trackOf(c);
+        Timeline tl = new Timeline(project);
+        long s = t.main ? tl.clipStartMs(c.id) : (c.timelineStartMs == null ? 0 : c.timelineStartMs), e = s + c.durationMs();
+        if (project.main.locked) { setStatus(t("A faixa principal está travada: destrave para apagar o pedaço")); return; }
+        int[] n = {0};
+        noFollow = true;
+        try {
+            edit(t("apagou tudo de {0} a {1}", Main.fmt(s), Main.fmt(e)), () -> n[0] = ClipEdit.deleteRange(project, s, e));
+        } finally {
+            noFollow = false;
+        }
+        setStatus(t("Apagado tudo de {0} a {1} ({2} itens); o resto andou junto", Main.fmt(s), Main.fmt(e), n[0]) + undoHint());
+    }
+
+    /** Desvincular (ou vincular de novo) o áudio separado do vídeo de onde saiu. */
+    void toggleLinkSelected() {
+        Project.Clip c = selectedClip();
+        if (c == null || project == null) return;
+        var links = com.emgn.newzeditor.model.LinkedAudio.linksOf(project, c.id, true);
+        if (links.isEmpty()) { setStatus(t("Este item não tem áudio vinculado a um vídeo")); return; }
+        // escolheu um áudio: só ele; escolheu o vídeo: todos os áudios dele
+        List<String> audios = new ArrayList<>();
+        for (var l : links) if (l.audioId().equals(c.id) || l.videoId().equals(c.id)) audios.add(l.audioId());
+        boolean anyLinked = audios.stream().anyMatch(id -> !Boolean.TRUE.equals(project.clip(id).unlinked));
+        edit(anyLinked ? t("desvinculou o áudio do vídeo ({0})", String.join(", ", audios)) : t("vinculou o áudio ao vídeo ({0})", String.join(", ", audios)),
+                () -> { for (String id : audios) project.clip(id).unlinked = anyLinked ? Boolean.TRUE : null; });
+        setStatus((anyLinked ? t("Desvinculado: agora o áudio e o vídeo andam separados") : t("Vinculado: o áudio volta a andar junto com o vídeo")) + undoHint());
+    }
+
+    /** Botão direito num item da timeline. */
+    void clipMenu(String clipId, double sx, double sy) {
+        Project.Clip c = project == null ? null : project.clip(clipId);
+        if (c == null) return;
+        javafx.scene.control.ContextMenu menu = new javafx.scene.control.ContextMenu();
+        menu.getItems().add(Shortcuts.menuItem(t("Apagar (com o que está vinculado)"), keys.find("Apagar o selecionado").keys(), this::deleteSelected));
+        menu.getItems().add(Shortcuts.menuItem(t("Apagar tudo neste pedaço (todas as faixas)"), keys.find("Apagar tudo neste pedaço").keys(), this::deleteRangeSelected));
+        var links = com.emgn.newzeditor.model.LinkedAudio.linksOf(project, c.id, true);
+        if (!links.isEmpty()) {
+            boolean anyLinked = links.stream().anyMatch(l -> (l.audioId().equals(c.id) || l.videoId().equals(c.id)) && !Boolean.TRUE.equals(project.clip(l.audioId()).unlinked));
+            menu.getItems().add(new javafx.scene.control.SeparatorMenuItem());
+            menu.getItems().add(Shortcuts.menuItem(anyLinked ? t("Desvincular áudio e vídeo") : t("Vincular áudio e vídeo"),
+                    keys.find("Desvincular / vincular áudio e vídeo").keys(), this::toggleLinkSelected));
+        }
+        menu.getItems().add(new javafx.scene.control.SeparatorMenuItem());
+        menu.getItems().add(Shortcuts.menuItem(t("Dividir no cursor"), keys.find("Dividir no cursor").keys(), this::splitAtCursor));
+        menu.setOnShown(ev -> { if (menu.getScene() != null) theme.apply(menu.getScene().getRoot()); });
+        menu.show(stage, sx, sy);
     }
 
     private void deleteClip() {
@@ -2976,6 +3045,8 @@ public final class EditorApp extends Application {
         keys.add(edit, k("Novo texto no cursor"), false, ed, this::addTextAtCursor, "Shift+T");
         keys.add(edit, k("Novo marcador no cursor"), false, ed, this::addMarkerAtCursor, "B");
         keys.add(edit, k("Apagar o selecionado"), false, ed, this::deleteSelected, "Delete", "Backspace");
+        keys.add(edit, k("Apagar tudo neste pedaço"), false, ed, this::deleteRangeSelected, "Shift+Delete");
+        keys.add(edit, k("Desvincular / vincular áudio e vídeo"), false, ed, this::toggleLinkSelected, "Shortcut+L");
         keys.add(edit, k("Agrupar em bloco"), true, ed, this::groupSelected, "Shortcut+G");
         keys.add(edit, k("Desfazer o bloco"), true, ed, this::ungroupSelected, "Shortcut+Shift+G");
         keys.add(edit, k("Salvar como modelo"), false, ed, this::saveAsModel);

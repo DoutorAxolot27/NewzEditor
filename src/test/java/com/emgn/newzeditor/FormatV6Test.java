@@ -47,7 +47,7 @@ class FormatV6Test {
         String out = ProjectFile.toJson(p);
         assertEquals(out, ProjectFile.toJson(ProjectFile.parse(out, new ArrayList<>())));
         assertTrue(out.contains("\"speed\": 2.0") || out.contains("\"speed\": 2"), out);
-        assertTrue(FormatV2Test.schema(FormatV11Test.SCHEMA).validate(new ObjectMapper().readTree(out)).isEmpty());
+        assertTrue(FormatV2Test.schema(FormatV12Test.SCHEMA).validate(new ObjectMapper().readTree(out)).isEmpty());
         // velocidade 1 não vai para o arquivo
         c1.speed = 1.0;
         assertFalse(ProjectFile.toJson(p).contains("\"speed\": 1"), "1× não aparece");

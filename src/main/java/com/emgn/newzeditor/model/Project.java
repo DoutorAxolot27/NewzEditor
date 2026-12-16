@@ -12,7 +12,7 @@ import java.util.List;
  */
 public final class Project {
     public static final String FORMAT = "newzeditor-project";
-    public static final int FORMAT_VERSION = 11;
+    public static final int FORMAT_VERSION = 12;
     public static final String TIME_UNIT = "ms";
 
     public String title;
@@ -200,6 +200,11 @@ public final class Project {
 
         /** Fade do som (v7), em ms da timeline: o som sobe do zero no começo / desce até o zero no fim. null = sem fade. */
         public Long fadeInMs, fadeOutMs;
+        /**
+         * Desvinculado (v12, áudio separado de um vídeo): este som não anda mais junto com o vídeo de onde saiu
+         * (mexer, cortar ou apagar um não muda o outro). null = vinculado, como sempre foi.
+         */
+        public Boolean unlinked;
         /** Posição, tamanho, giro e espelho da imagem (v8, vídeo e imagem); null = no meio, inteira, sem giro. */
         public Transform transform;
 
@@ -271,6 +276,14 @@ public final class Project {
         public ColorCycle colorCycle;
 
         public static final java.util.Set<String> ALIGNS = java.util.Set.of("left", "center", "right");
+
+        public Text copy() {
+            Text t = new Text();
+            t.content = content; t.font = font; t.sizePct = sizePct; t.color = color; t.bold = bold; t.italic = italic;
+            t.x = x; t.y = y; t.align = align; t.outlineColor = outlineColor; t.background = background;
+            t.colorCycle = colorCycle == null ? null : colorCycle.copy();
+            return t;
+        }
     }
 
     /**

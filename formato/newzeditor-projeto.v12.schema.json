@@ -1,0 +1,312 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://emgngroup.com/newzeditor/projeto.v12.schema.json",
+  "title": "Projeto NewzEditor v12",
+  "description": "Montagem de vídeo com faixas. A faixa principal (main) é uma sequência de trechos sem buracos; as outras faixas têm posição explícita na timeline. Legendas presas aos trechos. v3: texto animado e blocos (groups). v4: faixas livres (kind any: vídeo, imagem, som e texto na mesma faixa) e ajuste de cores do trecho (color). v5: marcadores (markers) com pedidos para a IA. v6: velocidade do trecho (speed). v7: fade de entrada e saída do trecho, som e imagem (fadeInMs, fadeOutMs), também no texto. v8: posição, tamanho, giro e espelho da imagem (transform). v9: perspectiva e 4 cantos da imagem (transform.corners). Todos os tempos são milissegundos inteiros.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "formatVersion", "timeUnit", "media", "tracks", "captions"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "format": { "const": "newzeditor-project" },
+    "formatVersion": { "const": 12 },
+    "timeUnit": { "const": "ms" },
+    "title": { "type": "string" },
+    "createdBy": {
+      "description": "Quem escreveu a última versão: claude, gpt, editor ou humano.",
+      "type": "string"
+    },
+    "notes": { "type": "string" },
+    "output": {
+      "description": "Tamanho e fps do vídeo final (opcional; sem ele, vale o da 1ª mídia de vídeo). Ex.: vertical 1080×1920 a 30 fps.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width", "height", "fps"],
+      "properties": {
+        "width": { "type": "integer", "minimum": 16, "maximum": 7680, "multipleOf": 2 },
+        "height": { "type": "integer", "minimum": 16, "maximum": 7680, "multipleOf": 2 },
+        "fps": { "type": "number", "minimum": 1, "maximum": 120 }
+      }
+    },
+    "media": {
+      "description": "Arquivos de mídia usados. Nunca são alterados pelo editor. Pode ficar vazia num projeto novo.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "path"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "path": {
+            "description": "Caminho com barras '/'. Recomendado: relativo à pasta do projeto (ex.: midia/clipe.mp4). Aceito: caminho completo (ex.: E:/videos/clipe.mp4), que só funciona neste computador.",
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\\\]+$"
+          },
+          "durationMs": {
+            "description": "Duração da mídia (opcional; o editor confere com o ffprobe).",
+            "type": "integer",
+            "minimum": 1
+          },
+          "sizeBytes": {
+            "description": "Tamanho do arquivo (opcional; ajuda a confirmar a mídia ao relocalizar).",
+            "type": "integer",
+            "minimum": 0
+          },
+          "label": { "type": "string" }
+        }
+      }
+    },
+    "tracks": {
+      "description": "Faixas na ordem das camadas: as que vêm depois ficam por cima. Exatamente uma é a principal (main: true, kind video). As outras são livres (kind any). As que vêm antes da principal ficam atrás dela: só o som delas aparece (use para música).",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "kind", "clips"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "kind": {
+            "description": "video na principal; any (faixa livre: vídeo, imagem, som e texto) em todas as outras.",
+            "enum": ["video", "any"]
+          },
+          "main": {
+            "description": "Faixa principal: trechos em sequência, na ordem da lista, sem timelineStartMs.",
+            "type": "boolean"
+          },
+          "label": { "type": "string" },
+          "muted": { "type": "boolean" },
+          "hidden": { "type": "boolean" },
+          "locked": { "type": "boolean" },
+          "volume": { "$ref": "#/$defs/volume" },
+          "clips": {
+            "type": "array",
+            "items": { "oneOf": [ { "$ref": "#/$defs/clip" }, { "$ref": "#/$defs/textClip" } ] }
+          }
+        }
+      }
+    },
+    "groups": {
+      "description": "Blocos: itens das faixas extras que andam juntos (vêm de um modelo ou de agrupar). Cada trecho do bloco tem groupId.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "label": { "type": "string" }
+        }
+      }
+    },
+    "markers": {
+      "description": "Marcadores: pedidos deixados na timeline para a IA (ex.: \"põe um efeito aqui\"). A IA faz o pedido, põe done: true e escreve em reply o que fez. Não aparecem no vídeo final.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "atMs", "note"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "atMs": {
+            "description": "Instante na timeline (ms desde o começo do vídeo final).",
+            "type": "integer",
+            "minimum": 0
+          },
+          "durationMs": {
+            "description": "Opcional: o pedido vale de atMs até atMs + durationMs (um trecho, não um ponto).",
+            "type": "integer",
+            "minimum": 1
+          },
+          "note": { "description": "O pedido, escrito pelo usuário.", "type": "string", "minLength": 1 },
+          "done": { "description": "true quando o pedido foi feito.", "type": "boolean" },
+          "reply": { "description": "Resposta de quem fez (o que mudou).", "type": "string" },
+          "personal": { "description": "v10: anotação só para o usuário; a IA não faz nada com ela (sem o campo = pedido para a IA).", "type": "boolean" }
+        }
+      }
+    },
+    "captions": {
+      "description": "Legendas. O tempo é contado a partir do início do trecho clipId na timeline.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "clipId", "startMs", "endMs", "text"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "clipId": { "$ref": "#/$defs/id" },
+          "startMs": {
+            "description": "Início, em ms depois do começo do trecho na timeline.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "endMs": {
+            "description": "Fim, em ms depois do começo do trecho na timeline (maior que startMs).",
+            "type": "integer",
+            "minimum": 1
+          },
+          "text": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+    },
+    "volume": {
+      "description": "0 = mudo, 1 = original, 2 = dobro.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 2
+    },
+    "clip": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "mediaId", "sourceInMs", "sourceOutMs"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "mediaId": { "$ref": "#/$defs/id" },
+        "timelineStartMs": {
+          "description": "Só fora da faixa principal: onde o trecho começa na timeline.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "sourceInMs": {
+          "description": "Ponto de entrada DENTRO do arquivo original.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "sourceOutMs": {
+          "description": "Ponto de saída DENTRO do arquivo original (exclusivo, maior que sourceInMs). Para imagem: a duração na tela.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "volume": { "$ref": "#/$defs/volume" },
+        "label": { "type": "string" },
+        "groupId": { "$ref": "#/$defs/groupId" },
+        "color": { "$ref": "#/$defs/colorAdjust" },
+        "speed": {
+          "description": "Velocidade do trecho de vídeo ou som (não vale para imagem): 0.5 = metade (dura o dobro na timeline), 2 = o dobro (dura a metade). O som acompanha sem mudar o tom. Ausente = 1. Na timeline o trecho dura (sourceOutMs - sourceInMs) / speed.",
+          "type": "number",
+          "minimum": 0.25,
+          "maximum": 4
+        },
+        "fadeInMs": {
+          "description": "Fade de entrada (v7), em ms da timeline: o som sobe do zero e a imagem aparece aos poucos (na faixa principal, vem do preto; por cima, deixa ver o que está embaixo). Vale para vídeo, imagem e som. fadeInMs + fadeOutMs no máximo a duração do trecho na timeline.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "fadeOutMs": {
+          "description": "Fade de saída (v7), em ms da timeline: o som desce até o zero e a imagem some aos poucos no fim do trecho.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "transform": { "$ref": "#/$defs/transform" },
+        "unlinked": {
+          "description": "Desvinculado (v12): áudio separado de um vídeo (\"… (áudio N).m4a\") que NÃO anda mais junto com ele: mexer, cortar ou apagar um não muda o outro. Ausente = vinculado (anda junto quando está alinhado com o vídeo).",
+          "const": true
+        }
+      }
+    },
+    "transform": {
+      "description": "Posição e tamanho da imagem no quadro (v8, só vídeo e imagem). Campos ausentes valem o padrão: no meio, inteira, sem giro.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "x": { "description": "Centro da imagem, de 0 (esquerda) a 1 (direita); 0.5 = meio. Pode passar um pouco da borda (-0.5 a 1.5).", "type": "number", "minimum": -0.5, "maximum": 1.5 },
+        "y": { "description": "Centro da imagem, de 0 (topo) a 1 (baixo); 0.5 = meio.", "type": "number", "minimum": -0.5, "maximum": 1.5 },
+        "scale": { "description": "Tamanho sobre o que cabe inteiro no quadro (1 = cabe inteira; 0.5 = metade; 2 = o dobro).", "type": "number", "minimum": 0.05, "maximum": 10 },
+        "rotation": { "description": "Giro em graus, no sentido do relógio (90 = deitada para a direita).", "type": "number", "minimum": -360, "maximum": 360 },
+        "flipH": { "description": "Espelhar (esquerda vira direita).", "type": "boolean" },
+        "flipV": { "description": "Virar de cabeça para baixo.", "type": "boolean" },
+        "corners": {
+          "description": "v9: perspectiva e distorção. Onde fica cada canto da imagem, em fração do tamanho dela (antes do giro e do espelho): em cima à esquerda, em cima à direita, embaixo à direita, embaixo à esquerda. Sem distorção = [[0,0],[1,0],[1,1],[0,1]]. \"De lado\" (direita mais longe): [[0,0],[1,0.15],[1,0.85],[0,1]]. Os cantos não podem se cruzar.",
+          "type": "array", "minItems": 4, "maxItems": 4,
+          "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": -1, "maximum": 2 } }
+        }
+      }
+    },
+    "colorAdjust": {
+      "description": "Ajustar cores (vídeo e imagem): cada valor de -100 a 100 (0 = sem mudança); transparência de 0 a 100 (na principal, escurece até o preto). Campos ausentes valem 0.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "exposure": { "type": "number", "minimum": -100, "maximum": 100 },
+        "contrast": { "type": "number", "minimum": -100, "maximum": 100 },
+        "saturation": { "type": "number", "minimum": -100, "maximum": 100 },
+        "temperature": { "description": "Negativo = mais frio (azulado), positivo = mais quente (alaranjado).", "type": "number", "minimum": -100, "maximum": 100 },
+        "transparency": { "type": "number", "minimum": 0, "maximum": 100 },
+        "blur": { "description": "v10: desfoque, 0 a 100 (100 = borrão de 2 % da altura).", "type": "number", "minimum": 0, "maximum": 100 },
+        "sepia": { "description": "v10: amarelar (foto antiga), 0 a 100.", "type": "number", "minimum": 0, "maximum": 100 },
+        "hue": { "description": "v10: girar a cor, em graus.", "type": "number", "minimum": -180, "maximum": 180 }
+      }
+    },
+    "groupId": {
+      "description": "Bloco (groups[].id) a que o trecho pertence. Proibido na faixa principal.",
+      "$ref": "#/$defs/id"
+    },
+    "color": {
+      "type": "string",
+      "pattern": "^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"
+    },
+    "anim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "durationMs"],
+      "properties": {
+        "type": { "enum": ["fade", "slide-up", "slide-down", "slide-left", "slide-right", "zoom", "pop", "typewriter"] },
+        "durationMs": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "textClip": {
+      "description": "Trecho de texto (em qualquer faixa extra): não tem mídia; fica de timelineStartMs até timelineStartMs + durationMs.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "timelineStartMs", "durationMs", "text"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "timelineStartMs": { "type": "integer", "minimum": 0 },
+        "durationMs": { "type": "integer", "minimum": 1 },
+        "text": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["content"],
+          "properties": {
+            "content": { "description": "O texto. Uma quebra de linha no texto vira uma linha nova na tela.", "type": "string", "minLength": 1 },
+            "font": { "description": "Nome da fonte (ex.: Segoe UI, Arial). Padrão: Segoe UI.", "type": "string" },
+            "sizePct": { "description": "Altura da letra em % da altura do vídeo. Padrão 8.", "type": "number", "minimum": 1, "maximum": 50 },
+            "color": { "$ref": "#/$defs/color" },
+            "bold": { "type": "boolean" },
+            "italic": { "type": "boolean" },
+            "x": { "description": "Centro do texto, de 0 (esquerda) a 1 (direita). Padrão 0.5.", "type": "number", "minimum": 0, "maximum": 1 },
+            "y": { "description": "Centro do texto, de 0 (topo) a 1 (baixo). Padrão 0.5.", "type": "number", "minimum": 0, "maximum": 1 },
+            "align": { "enum": ["left", "center", "right"] },
+            "outlineColor": { "$ref": "#/$defs/color" },
+            "background": { "description": "Caixa atrás do texto (cor com transparência, ex.: #00000099).", "$ref": "#/$defs/color" },
+            "colorCycle": {
+              "description": "v11: texto colorido, troca de cor sozinho durante todo o tempo na tela (o contorno fica com a cor dele).",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "mode": { "description": "rainbow (padrão: passa por todas as cores) ou colors (entre as cores de colors).", "enum": ["rainbow", "colors"] },
+                "colors": { "description": "Só com mode colors: 2 ou 3 cores #RRGGBB.", "type": "array", "minItems": 2, "maxItems": 3, "items": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" } },
+                "speed": { "description": "Voltas por segundo. Padrão 0.5.", "type": "number", "minimum": 0.1, "maximum": 5 },
+                "perLetter": { "description": "true = cada letra numa fase diferente (uma onda de cor passando); sem o campo = o texto todo da mesma cor.", "type": "boolean" }
+              }
+            }
+
+          }
+        },
+        "animIn": { "description": "Animação de entrada (começa no início do trecho).", "$ref": "#/$defs/anim" },
+        "animOut": { "description": "Animação de saída (termina no fim do trecho).", "$ref": "#/$defs/anim" },
+        "fadeInMs": { "description": "Fade de entrada do texto (v7), em ms: aparece aos poucos. Prefira isto à animação \"fade\" (o editor converte). fadeInMs + fadeOutMs no máximo durationMs.", "type": "integer", "minimum": 0 },
+        "fadeOutMs": { "description": "Fade de saída do texto (v7), em ms: some aos poucos no fim.", "type": "integer", "minimum": 0 },
+        "groupId": { "$ref": "#/$defs/groupId" },
+        "label": { "type": "string" }
+      }
+    }
+  }
+}

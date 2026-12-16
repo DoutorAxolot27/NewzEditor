@@ -59,6 +59,9 @@ public final class ProjectFile {
     private static final Set<String> TRANSFORM_KEYS_V9 = Set.of("x", "y", "scale", "rotation", "flipH", "flipV", "corners");
     /** v9: mesmas chaves do trecho, mas o transform aceita "corners" (comparado pela identidade do conjunto). */
     private static final Set<String> CLIP_KEYS_V9 = new java.util.HashSet<>(CLIP_KEYS_V8);
+    /** v12: "unlinked" (áudio separado que não anda mais junto com o vídeo). */
+    private static final Set<String> CLIP_KEYS_V12 = new java.util.HashSet<>(CLIP_KEYS_V8);
+    static { CLIP_KEYS_V12.add("unlinked"); }
     private static final Set<String> COLOR_KEYS = Set.of("exposure", "contrast", "saturation", "temperature", "transparency");
     private static final Set<String> COLOR_KEYS_V10 = Set.of("exposure", "contrast", "saturation", "temperature", "transparency", "blur", "sepia", "hue");
     /** Nomes que o editor punha sozinho nas faixas (até a v3); na v4 as faixas não têm tipo nem nome automático. */
@@ -128,6 +131,7 @@ public final class ProjectFile {
         boolean v7 = version != null && version >= 7;
         boolean v8 = version != null && version >= 8;
         boolean v9 = version != null && version >= 9;
+        boolean v12 = version != null && version >= 12;
         V10.set(version != null && version >= 10);
         V11.set(version != null && version >= 11);
         f.unknown(root, v1 ? ROOT_KEYS_V1 : v5 ? ROOT_KEYS_V5 : v3 ? ROOT_KEYS_V3 : ROOT_KEYS_V2, "raiz");
@@ -213,7 +217,7 @@ public final class ProjectFile {
                 t.hidden = Boolean.TRUE.equals(f.bool(o, "hidden", w));
                 t.locked = Boolean.TRUE.equals(f.bool(o, "locked", w));
                 t.volume = f.number(o, "volume", w, false);
-                if (v4) readClips(f, f.array(o, "clips", w), w + ".clips", v9 ? CLIP_KEYS_V9 : v8 ? CLIP_KEYS_V8 : v7 ? CLIP_KEYS_V7 : v6 ? CLIP_KEYS_V6 : CLIP_KEYS_V4, t.clips, main ? ClipMode.MEDIA : ClipMode.MIXED);
+                if (v4) readClips(f, f.array(o, "clips", w), w + ".clips", v12 ? CLIP_KEYS_V12 : v9 ? CLIP_KEYS_V9 : v8 ? CLIP_KEYS_V8 : v7 ? CLIP_KEYS_V7 : v6 ? CLIP_KEYS_V6 : CLIP_KEYS_V4, t.clips, main ? ClipMode.MEDIA : ClipMode.MIXED);
                 else {
                     boolean textTrack = t.kind == Project.TrackKind.TEXT;
                     readClips(f, f.array(o, "clips", w), w + ".clips", textTrack ? TEXT_CLIP_KEYS : v3 ? CLIP_KEYS_V3 : CLIP_KEYS_V2, t.clips,
@@ -350,7 +354,8 @@ public final class ProjectFile {
                 c.volume = f.number(o, "volume", w, false);
             }
             if (keys.contains("color")) c.color = readColor(f, o, w);
-            if (keys.contains("transform")) c.transform = readTransform(f, o, w, keys == CLIP_KEYS_V9);
+            if (keys.contains("transform")) c.transform = readTransform(f, o, w, keys == CLIP_KEYS_V9 || keys == CLIP_KEYS_V12);
+            if (keys.contains("unlinked") && Boolean.TRUE.equals(f.bool(o, "unlinked", w))) c.unlinked = true;
             if (keys.contains("speed")) c.speed = f.number(o, "speed", w, false);
             if (keys.contains("fadeInMs")) { c.fadeInMs = f.integer(o, "fadeInMs", w, false); c.fadeOutMs = f.integer(o, "fadeOutMs", w, false); }
             c.label = f.str(o, "label", w, false);
@@ -678,6 +683,7 @@ Project.Anim a) {
                 if (c.fadeIn() > 0) co.addProperty("fadeInMs", c.fadeIn());
                 if (c.fadeOut() > 0) co.addProperty("fadeOutMs", c.fadeOut());
                 if (c.groupId != null) co.addProperty("groupId", c.groupId);
+                if (Boolean.TRUE.equals(c.unlinked)) co.addProperty("unlinked", true);
                 clips.add(co);
             }
             o.add("clips", clips);

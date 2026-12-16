@@ -1,5 +1,12 @@
 # Resultados dos testes
 
+## 15/12/2026 (35): desvincular áudio e vídeo (formato v12), Apagar tudo neste pedaço e corte de texto
+
+- Formato v12: `"unlinked": true` no trecho de um áudio separado ("… (áudio N).m4a") faz ele andar sozinho. No editor: botão direito no item > Desvincular / Vincular áudio e vídeo (atalho Ctrl+L). Os itens vinculados ganham uma correntinha na timeline.
+- Dois jeitos de apagar (botão direito no item): Apagar (Delete: o item e o que está vinculado a ele) e Apagar tudo neste pedaço (Shift+Delete: tudo no tempo do item, em todas as faixas destravadas; o que vem depois, como textos, música, efeitos e marcadores, anda para trás junto).
+- Defeito antigo: dividir no cursor em cima de um texto deixava a 2ª metade sem o texto. Agora as duas metades ficam com o texto (a animação de saída vai com o fim).
+- `gradlew test` OK (teste novo `FormatV12Test`); autoteste completo PASSOU (Shift+Delete com o texto de depois andando junto, e Ctrl+Z); o projeto "virei-muie" valida OK.
+
 ## 15/12/2026 (34): a dublagem não vai junto, Shift+clique, volume de vários e barra das faixas
 
 - Apagar o som do jogo apagava também a Voz (dublagem do usuário, "voz.m4a"): ela tem o mesmo tamanho do vídeo e a regra da mesma duração ligava qualquer som. Agora só liga o áudio com nome "… (áudio N).m4a" (o que o separador cria) e mesmo tamanho; um som seu anda sozinho. Teste novo `dublagemComOMesmoTamanhoNaoAndaJunto`.

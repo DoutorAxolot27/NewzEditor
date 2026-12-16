@@ -100,6 +100,12 @@ public final class ClipEdit {
                 b.groupId = c.groupId; // as duas metades continuam no bloco
                 b.color = c.color == null ? null : c.color.copy(); // a 2ª metade continua com as cores ajustadas
                 b.transform = c.transform == null ? null : c.transform.copy(); // e na mesma posição e tamanho
+                b.unlinked = c.unlinked; // desvinculado do vídeo (v12) continua desvinculado
+                if (c.text != null) { // texto: a 2ª metade continua com o mesmo texto; a animação de saída vai com o fim
+                    b.text = c.text.copy();
+                    b.animOut = c.animOut;
+                    c.animOut = null;
+                }
                 // fade do som (v7): a entrada fica na 1ª metade e a saída vai para a 2ª
                 b.fadeOutMs = c.fadeOutMs;
                 c.fadeOutMs = null;
@@ -117,6 +123,48 @@ public final class ClipEdit {
             }
         }
         return created;
+    }
+
+    /**
+     * Apagar tudo neste pedaço: tira, de todas as faixas destravadas, o que está entre {@code s} e {@code e} da timeline
+     * (o que passa da borda é cortado nela) e puxa para trás tudo o que vem depois, em todas essas faixas, para nada
+     * sair de sincronia. Marcadores depois do pedaço andam junto. Faixa travada não muda.
+     *
+     * @return quantos itens saíram
+     */
+    public static int deleteRange(Project p, long s, long e) {
+        if (e <= s) return 0;
+        long len = e - s;
+        split(p, s, null);
+        split(p, e, null);
+        int removed = 0;
+        java.util.Set<String> gone = new java.util.HashSet<>();
+        Timeline tl = new Timeline(p);
+        // principal: os trechos dentro do pedaço saem (ela é magnética: o resto encosta sozinho)
+        if (!p.main.locked) {
+            java.util.List<Project.Clip> out = new java.util.ArrayList<>();
+            for (int i = 0; i < p.clips.size(); i++) {
+                long cs = tl.clipStartMs(i);
+                if (cs >= s - 1 && cs + p.clips.get(i).durationMs() <= e + 1) out.add(p.clips.get(i)); // 1 ms de folga (arredondamento da velocidade)
+            }
+            for (Project.Clip c : out) { p.clips.remove(c); gone.add(c.id); removed++; }
+        }
+        for (Project.Track t : p.extraTracks()) {
+            if (t.locked) continue;
+            java.util.Iterator<Project.Clip> it = t.clips.iterator();
+            while (it.hasNext()) {
+                Project.Clip c = it.next();
+                long cs = c.timelineStartMs == null ? 0 : c.timelineStartMs;
+                if (cs >= s - 1 && cs + c.durationMs() <= e + 1) { it.remove(); gone.add(c.id); removed++; }
+                else if (cs >= e - 1) c.timelineStartMs = Math.max(0, cs - len);
+            }
+        }
+        p.captions.removeIf(x -> gone.contains(x.clipId));
+        for (Project.Marker m : p.markers) {
+            if (m.atMs >= e) m.atMs -= len;
+            else if (m.atMs > s) m.atMs = s;
+        }
+        return removed;
     }
 
     /** Aplica a edição. Devolve null se deu certo ou o motivo de não dar (e aí nada muda). */
