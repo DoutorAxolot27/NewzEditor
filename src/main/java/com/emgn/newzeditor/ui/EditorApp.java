@@ -1179,6 +1179,14 @@ public final class EditorApp extends Application {
         // clicar numa imagem da prévia escolhe o trecho dela (a de cima primeiro) e abre o painel Posição
         video.addEventHandler(javafx.scene.input.MouseEvent.MOUSE_PRESSED, e -> {
             if (e.isConsumed() || e.getButton() != javafx.scene.input.MouseButton.PRIMARY) return;
+            // texto fica por cima das imagens: clicar nele escolhe o texto e abre o painel Texto
+            String txt = textLayer == null ? null : textLayer.textAt(e.getSceneX(), e.getSceneY());
+            if (txt != null) {
+                selectClip(txt);
+                fillClipForm();
+                showDetails(TEXT_TAB);
+                return;
+            }
             String id = visualClipAt(e.getSceneX(), e.getSceneY());
             if (id == null) return;
             selectClip(id);

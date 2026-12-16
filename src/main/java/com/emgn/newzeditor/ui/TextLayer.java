@@ -83,6 +83,28 @@ final class TextLayer {
         draws++;
     }
 
+    /** O texto na tela no ponto (o de cima primeiro: faixa de depois, item de depois), ou null. */
+    String textAt(double sceneX, double sceneY) {
+        if (project == null || lastMs < 0 || !canvas.isVisible()) return null;
+        javafx.geometry.Point2D p = canvas.sceneToLocal(sceneX, sceneY);
+        if (p == null) return null;
+        double w = canvas.getWidth(), h = canvas.getHeight();
+        java.util.List<Project.Track> tracks = new java.util.ArrayList<>(project.extraTracks());
+        java.util.Collections.reverse(tracks);
+        for (Project.Track t : tracks) {
+            if (t.hidden || project.isBelowMain(t)) continue;
+            for (int i = t.clips.size() - 1; i >= 0; i--) {
+                Project.Clip c = t.clips.get(i);
+                if (c.timelineStartMs == null || !c.isText()) continue;
+                long s = c.timelineStartMs;
+                if (lastMs < s || lastMs >= s + c.durationMs()) continue;
+                double[] b = TextRenderer.bounds(w, h, c, lastMs - s);
+                if (b != null && p.getX() >= b[0] && p.getX() <= b[0] + b[2] && p.getY() >= b[1] && p.getY() <= b[1] + b[3]) return c.id;
+            }
+        }
+        return null;
+    }
+
     int lastDrawn() { return lastDrawn; }
     long draws() { return draws; }
 }

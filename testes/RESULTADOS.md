@@ -1,5 +1,14 @@
 # Resultados dos testes
 
+## 16/12/2026 (37): cópia "intra" para todo vídeo, clicar no texto da prévia e diário da prévia
+
+- Pesquisa: Kdenlive (prévia renderizada em pedaços, proxies) e o Concat (github.com/jub0t/Concat, AGPL; só a ideia, nenhum código): proxy de **todo** vídeo com todo quadro como quadro-chave, e um único relógio de som. Seguido aqui: `PreviewCopies.heavy` vale para todo vídeo, `-g 1`, até 720p 30 quadros, `COPY_TAG` "-p3" (as cópias "" e "-p2" são apagadas). Teste de 60 s do vídeo do usuário: 5,8 Mbps a 540p.
+- `travadas.log` do PC do usuário: depois da instalação só travadas na abertura (a janela não trava tocando); a trava é da imagem do player.
+- Diário da prévia: imagem parada ≥ 0,5 s tocando vai para `previa-travadas.log` (hora, instante, trecho, mídia), sem o usuário precisar gravar.
+- Clicar num texto da prévia escolhe ele e abre o painel Texto (`TextRenderer.bounds`, `TextLayer.textAt`); vídeo e imagem já eram escolhidos pelo clique.
+- Mão "bugada" (print): comparada no original e na cópia: o borrado já está na gravação; a cópia fica só um pouco mais macia. O MP4 sai do original.
+- Autoteste completo: 1ª rodada falhou só em "tocar de novo no fim volta do começo" (oscila); 2ª com a cópia nova PASSOU. Fase "congela" numa cópia do virei-muie, 40 s a partir de 0:15: uma parada de 895 ms na passagem da intro para o vídeo (0:15,8); depois disso 0 paradas acima de 0,5 s.
+
 ## 16/12/2026 (36): cópia leve antiga refeita e painéis valendo para vários itens
 
 - Gravação do usuário (27 s, "virei-muie"): tocou liso de 0:34,8 a 0:43,9 (o usuário pausou); ao clicar em 0:17 a prévia mostrou por ~0,25 s a imagem antiga e depois a certa; tocou até 0:28,8 com 2 paradas de imagem de ~0,5 s (0:26 e 0:28) no meio do trecho c5. Causa: o projeto usava uma cópia leve feita antes da correção (1280×720, **60 quadros**); a cópia existente é reaproveitada.

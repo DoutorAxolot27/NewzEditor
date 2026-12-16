@@ -449,12 +449,40 @@ public final class PreviewPlayer {
         javafx.scene.image.PixelReader pr = img.getPixelReader();
         long h = 1125899906842597L;
         if (pr != null) for (int y = 0; y < (int) img.getHeight(); y++) for (int x = 0; x < (int) img.getWidth(); x++) h = 31 * h + pr.getArgb(x, y);
-        if (h != frameHash || frameSinceNs == 0) { frameHash = h; frameSinceNs = now; frameSincePos = positionMs; return; }
+        if (h != frameHash || frameSinceNs == 0) {
+            // a imagem voltou a andar depois de ficar parada com a agulha andando: anota no diário da prévia
+            long stillMs = (now - frameSinceNs) / 1_000_000L;
+            if (frameSinceNs != 0 && stillMs >= 500 && positionMs - frameSincePos >= 400) logStill(stillMs, frameSincePos);
+            frameHash = h; frameSinceNs = now; frameSincePos = positionMs; return;
+        }
         if (now - frameSinceNs < FROZEN_NS || positionMs - frameSincePos < 800 || frozenFixedClip == clipIndex) return;
         frozenFixedClip = clipIndex;
         videoRevives++;
         frameSinceNs = 0;
         revive(current);
+    }
+
+    /** Diário da prévia: cada vez que a imagem fica parada tocando, uma linha em {@code previa-travadas.log} (pasta do editor). */
+    private static final java.util.concurrent.ExecutorService LOG = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "diario-previa");
+        t.setDaemon(true);
+        return t;
+    });
+
+    private void logStill(long stillMs, long atMs) {
+        if (AutoTest.running || project == null) return;
+        Project.Clip c = clipIndex >= 0 && clipIndex < project.clips.size() ? project.clips.get(clipIndex) : null;
+        Project.Media m = c == null ? null : project.media(c.mediaId);
+        String line = String.format(java.util.Locale.ROOT, "%s · imagem parada %d ms tocando, a partir de %s na timeline · trecho %s · %s%n",
+                java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss")),
+                stillMs, com.emgn.newzeditor.Main.fmt(atMs), c == null ? "?" : c.id, m == null ? "?" : m.path);
+        LOG.execute(() -> {
+            try {
+                java.nio.file.Files.writeString(java.nio.file.Path.of("previa-travadas.log").toAbsolutePath(), line,
+                        java.nio.charset.StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+            } catch (java.io.IOException ignored) {
+            }
+        });
     }
 
     /** Joga fora o player que parou de mostrar a imagem e continua do mesmo ponto com outro (o par da mídia é recriado). */

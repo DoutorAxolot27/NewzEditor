@@ -2075,6 +2075,14 @@ final class AutoTest {
         app.player.seek(1150);
         after(700, () -> {
             check(app.textLayer.lastDrawn() == 2, "a prévia desenha os 2 textos no instante 1,15 s (" + app.textLayer.lastDrawn() + ")");
+            // clicar no texto da prévia escolhe ele (o de cima primeiro)
+            if (b != null) {
+                double[] r = TextRenderer.bounds(app.textLayer.canvas.getWidth(), app.textLayer.canvas.getHeight(), b, 1150 - b.timelineStartMs);
+                javafx.geometry.Point2D sc = r == null ? null : app.textLayer.canvas.localToScene(r[0] + r[2] / 2, r[1] + r[3] / 2);
+                check(sc != null && b.id.equals(app.textLayer.textAt(sc.getX(), sc.getY())), "clicar no texto da prévia acha o texto (" + b.id + ")");
+                javafx.geometry.Point2D corner = app.textLayer.canvas.localToScene(2, 2);
+                check(app.textLayer.textAt(corner.getX(), corner.getY()) == null, "clicar fora do texto não escolhe texto");
+            }
             shot("prova-texto-previa.png");
             after(500, () -> app.player.seek(4200));
             after(900, () -> {

@@ -105,6 +105,27 @@ public final class TextRenderer {
         return Color.hsb((hue % 360 + 360) % 360, sat, bri, opacity);
     }
 
+    /**
+     * Retângulo que o texto do trecho c ocupa no instante t num quadro de w × h ({x, y, largura, altura}), ou null se
+     * ele não aparece. Mesma conta do {@link #draw}: serve para clicar no texto da prévia e escolher ele.
+     */
+    public static double[] bounds(double w, double h, Project.Clip c, long t) {
+        Project.Text tx = c.text;
+        if (tx == null || tx.content == null || tx.content.isEmpty() || w <= 0 || h <= 0) return null;
+        State st = state(c, t, c.durationMs());
+        if (st.alpha() <= 0.001) return null;
+        double size = Math.max(4, (tx.sizePct == null ? DEFAULT_SIZE : tx.sizePct) / 100.0 * h);
+        Font f = font(tx, size);
+        String[] full = tx.content.split("\n", -1);
+        double blockW = 0;
+        for (String l : full) blockW = Math.max(blockW, width(l, f));
+        double blockH = size * 1.2 * full.length, pad = size * 0.3;
+        double cx = (tx.x == null ? 0.5 : tx.x) * w + st.dx() * w;
+        double cy = (tx.y == null ? 0.5 : tx.y) * h + st.dy() * h;
+        double bw = (blockW + 2 * pad) * st.scale(), bh = (blockH + 1.2 * pad) * st.scale();
+        return new double[] { cx - bw / 2, cy - bh / 2, bw, bh };
+    }
+
     /** Desenha o texto do trecho c no instante t (ms no trecho) num quadro de w × h. */
     public static void draw(GraphicsContext g, double w, double h, Project.Clip c, long t) {
         Project.Text tx = c.text;

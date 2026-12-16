@@ -63,12 +63,13 @@ public final class PreviewCopies {
     }
 
     /**
-     * Vídeo pesado demais para a prévia tocar liso (maior que 1280×720, ex.: 1080p 60 quadros, chave a cada 4 s):
-     * a cada corte o player do JavaFX lê desde o último quadro-chave, e a imagem ficava parada com o som e a agulha
-     * andando. A prévia usa uma cópia leve (até 720p, 30 quadros, chave a cada 0,5 s).
+     * Todo vídeo ganha uma cópia para a prévia: a cada corte o player do JavaFX lê desde o último quadro-chave (a cada
+     * 2 a 4 s num vídeo gravado), e a imagem ficava parada com o som e a agulha andando, num 1080p e também num 720p.
+     * A cópia tem todo quadro como quadro-chave (buscar qualquer ponto = ler 1 quadro), até 720p e 30 quadros. É o que
+     * os editores abertos fazem (proxy "intra"). O MP4 exportado usa sempre o original.
      */
     public static boolean heavy(double width, double height) {
-        return width * height > 1280 * 720 + 1;
+        return width >= 2 && height >= 2;
     }
 
     public static boolean isAudio(Path original) {
@@ -111,7 +112,7 @@ public final class PreviewCopies {
     public void close() { worker.shutdownNow(); }
 
     /** Muda quando o jeito de fazer a cópia de vídeo muda: a cópia antiga é refeita e apagada. */
-    static final String COPY_TAG = "-p2";
+    static final String COPY_TAG = "-p3";
 
     private Path target(Path original) {
         Path dir = cacheDir;
@@ -136,12 +137,12 @@ public final class PreviewCopies {
         if (isAudio(original)) {
             cmd.addAll(List.of("-vn", "-map", "0:a:0"));
         } else {
-            // até 1280×720 e 30 quadros, quadro-chave a cada 0,5 s para buscar rápido; mesmo tempo do original
+            // até 1280×720 e 30 quadros, todo quadro é quadro-chave para buscar na hora; mesmo tempo do original
             cmd.addAll(List.of("-map", "0:v:0", "-map", "0:a:0?", "-vf",
                     "scale='min(1280,iw)':'min(720,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,fps=30,format=yuv420p"));
-            cmd.addAll(gpu ? List.of("-c:v", "h264_nvenc", "-preset", "p2", "-rc", "vbr", "-cq", "27", "-bf", "0")
+            cmd.addAll(gpu ? List.of("-c:v", "h264_nvenc", "-preset", "p2", "-rc", "vbr", "-cq", "26", "-bf", "0")
                     : List.of("-c:v", "libx264", "-preset", "veryfast", "-crf", "25"));
-            cmd.addAll(List.of("-g", "15", "-movflags", "+faststart"));
+            cmd.addAll(List.of("-g", "1", "-movflags", "+faststart"));
         }
         cmd.addAll(List.of("-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", "-f", "mp4", out.toString()));
         return cmd;
@@ -158,10 +159,12 @@ public final class PreviewCopies {
                 return false;
             }
             Files.move(part, out, StandardCopyOption.REPLACE_EXISTING);
-            // a cópia do jeito antigo (sem o "-p2") não serve mais: libera o espaço
+            // as cópias dos jeitos antigos (sem marca, "-p2") não servem mais: libera o espaço
             String name = out.getFileName().toString();
-            if (name.endsWith(COPY_TAG + ".mp4"))
-                Files.deleteIfExists(out.resolveSibling(name.substring(0, name.length() - COPY_TAG.length() - 4) + ".mp4"));
+            if (name.endsWith(COPY_TAG + ".mp4")) {
+                String base = name.substring(0, name.length() - COPY_TAG.length() - 4);
+                for (String old : List.of("", "-p2")) Files.deleteIfExists(out.resolveSibling(base + old + ".mp4"));
+            }
             return true;
         } catch (IOException e) {
             try { Files.deleteIfExists(part); } catch (IOException ignored) { }
