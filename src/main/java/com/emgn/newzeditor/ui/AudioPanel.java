@@ -97,7 +97,8 @@ final class AudioPanel {
         group.setVisible(has); group.setManaged(has);
         clipChip.setVisible(has);
         if (!has) return;
-        clipChip.setText(c.id);
+        int many = app.volumeTargets(c.id).size();
+        clipChip.setText(many > 1 ? com.emgn.newzeditor.Idioma.n(many, "1 item escolhido", "{0} itens escolhidos") : c.id);
         filling = true;
         double pct = Math.round((c.volume == null ? 1 : c.volume) * 100);
         volume.setValue(pct);

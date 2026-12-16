@@ -1310,8 +1310,67 @@ final class AutoTest {
                         "arrastar o vídeo por cima para a principal: entra no começo (" + app.project.clips.stream().map(c -> c.id).toList() + ")");
                 press(KeyCode.Z, "ctrl");
                 check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z volta tudo como estava");
-                linkedFoldersTest(() -> libraryDropTest(() -> blocksTest(() -> modelsTest(() -> textTrackTest(() -> textPreviewTest(() -> dragWhilePlayingTest(this::splitAudioTest)))))));
+                linkedFoldersTest(() -> libraryDropTest(() -> blocksTest(() -> shiftVolumeTest(() -> modelsTest(() -> textTrackTest(() -> textPreviewTest(() -> dragWhilePlayingTest(this::splitAudioTest))))))));
             });
+        });
+    }
+
+    /** Shift+clique escolhe do primeiro ao último, o volume muda em todos os escolhidos e a barra de rolar as faixas anda. */
+    private void shiftVolumeTest(Runnable then) {
+        line("");
+        line("SHIFT+CLIQUE, VOLUME DE VÁRIOS E BARRA DAS FAIXAS");
+        TimelineView tv = app.timelineView;
+        String start = ProjectFile.toJson(app.project);
+        String a = nextFreeId("c");
+        String[] ids = {a, "", ""};
+        app.edit("teste: 3 itens na mesma faixa", () -> {
+            Project.Clip first = null;
+            for (int i = 0; i < 3; i++) {
+                Project.Clip o = new Project.Clip();
+                o.id = i == 0 ? a : nextFreeId("c");
+                ids[i] = o.id;
+                o.mediaId = "m1"; o.timelineStartMs = 1000L + i * 1500L; o.sourceInMs = 0; o.sourceOutMs = 1000;
+                if (i == 0) { com.emgn.newzeditor.model.ClipEdit.placeOnFreeTrack(app.project, o, Project.TrackKind.VIDEO); first = o; }
+                else app.project.trackOf(first).clips.add(o);
+            }
+        });
+        String tr = app.project.trackOf(app.project.clip(a)).id;
+        tv.redraw();
+        tv.clickForTest(tv.xOf(1500), tv.yOf(tr), false, false, 1);
+        tv.clickForTest(tv.xOf(4500), tv.yOf(tr), true, false, 1);
+        // escolhe os 3 e o que mais estiver na mesma faixa entre eles
+        boolean range = tv.selection().containsAll(java.util.List.of(ids)) && tv.selection().stream().allMatch(id -> {
+            Project.Clip o = app.project.clip(id);
+            return app.project.trackOf(o).id.equals(tr) && o.timelineStartMs != null && o.timelineStartMs >= 1000 && o.timelineStartMs < 5000;
+        });
+        check(range, "clique no 1º e Shift+clique no 3º escolhe do 1º ao 3º (" + tv.selection() + ")");
+        app.previewClipVolume(ids[1], 30); // arrastando a régua do painel Áudio
+        app.setClipVolume(ids[1], 40);      // soltou
+        boolean all = java.util.Arrays.stream(ids).allMatch(id -> Double.valueOf(0.4).equals(app.project.clip(id).volume));
+        check(all, "o volume vale para os 3 escolhidos (40 %)");
+        app.timelineView.requestFocus();
+        press(KeyCode.Z, "ctrl");
+        check(java.util.Arrays.stream(ids).allMatch(id -> app.project.clip(id).volume == null), "um Ctrl+Z volta o volume dos 3");
+        press(KeyCode.Z, "ctrl");
+        check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z tira os 3 itens");
+        // muitas faixas bem altas: aparece a barra de subir e descer, e arrastar ela rola as faixas
+        String before = ProjectFile.toJson(app.project);
+        app.edit("teste: 8 textos um em cima do outro", () -> {
+            for (int i = 0; i < 8; i++) com.emgn.newzeditor.model.ClipEdit.placeOnFreeTrack(app.project,
+                    TextRenderer.newTextClip(nextFreeId("x"), 1000, 2000, "faixa " + i), Project.TrackKind.TEXT);
+        });
+        tv.setRowScale(3.0);
+        after(400, () -> {
+            javafx.scene.control.ScrollBar vb = tv.vbarForTest();
+            boolean shown = vb.isVisible() && vb.getWidth() >= 12;
+            vb.setValue(vb.getMax());
+            double y = tv.scrollYForTest();
+            tv.setRowScale(1.0);
+            app.timelineView.requestFocus();
+            press(KeyCode.Z, "ctrl");
+            check(ProjectFile.toJson(app.project).equals(before), "Ctrl+Z tira os 8 textos");
+            check(shown && y > 0, "faixas que não cabem: barra de rolar com " + Math.round(vb.getWidth()) + " px, e arrastar ela desce as faixas (" + Math.round(y) + " px)");
+            after(300, then);
         });
     }
 

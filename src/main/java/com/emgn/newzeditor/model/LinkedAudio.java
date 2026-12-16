@@ -30,17 +30,20 @@ public final class LinkedAudio {
     }
 
     /**
-     * Áudio que veio do mesmo vídeo com outro nome (o vídeo foi renomeado ou gravado em outro arquivo): é um arquivo
-     * só de som com o mesmo tamanho do vídeo (diferença de até 0,2 s, o que a separação costuma perder no fim).
+     * Áudio separado de um vídeo com outro nome (o vídeo foi renomeado depois de separar): o nome termina em
+     * "(áudio N).m4a", como o separador cria, e tem o mesmo tamanho do vídeo (diferença de até 0,2 s, o que a
+     * separação costuma perder no fim). Um som seu com o mesmo tamanho (ex.: "voz.m4a", a dublagem gravada junto)
+     * NÃO conta: ele anda sozinho.
      */
     static boolean sameLength(Project.Media am, Project.Media vm) {
         if (am == vm || am.durationMs == null || vm.durationMs == null || vm.durationMs < 2000) return false;
-        String ext = am.path.replaceFirst("^.*\\.", "").toLowerCase(java.util.Locale.ROOT);
-        if (!AUDIO_EXT.contains(ext)) return false;
+        String an = am.path.replaceFirst("^.*/", "");
+        if (!SPLIT_NAME.matcher(an).matches()) return false;
         return Math.abs(am.durationMs - vm.durationMs) <= 200;
     }
 
-    static final Set<String> AUDIO_EXT = Set.of("m4a", "aac", "wav", "mp3", "ogg", "opus", "flac");
+    /** Nome que o separador de áudios dá: "… (áudio 2).m4a". */
+    static final java.util.regex.Pattern SPLIT_NAME = java.util.regex.Pattern.compile(".* \\(áudio \\d+\\)\\.m4a");
 
     /** Diferença aceita entre o áudio e o vídeo para ainda contar como alinhados (arredondamento da separação). */
     static final long TOLERANCE_MS = 100;

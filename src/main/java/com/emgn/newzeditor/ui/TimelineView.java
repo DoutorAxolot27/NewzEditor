@@ -50,7 +50,7 @@ import java.util.function.LongConsumer;
  * O arrasto gruda no cursor e no começo e fim dos outros trechos e legendas (com Alt, não gruda).
  */
 public final class TimelineView extends Pane {
-    static final double HEAD_W = 168, RULER_H = 24, CAP_H = 22, VIDEO_H = 56, AUDIO_H = 40, GAP = 3, BAR_H = 12, RIGHT = 10;
+    static final double HEAD_W = 168, RULER_H = 24, CAP_H = 22, VIDEO_H = 56, AUDIO_H = 40, GAP = 3, BAR_H = 12, RIGHT = 18, VBAR_W = 14;
     private static final double BTN = 20;
     static final double LOW_RATIO = 0.55;
 
@@ -63,6 +63,9 @@ public final class TimelineView extends Pane {
     private final Canvas cursorLayer = new Canvas();
     private double cursorDrawnX = Double.NaN;
     private final ScrollBar hbar = new ScrollBar();
+    /** Barra de subir e descer as faixas (quando há mais faixas do que cabem), à direita; dá para arrastar. */
+    private final ScrollBar vbar = new ScrollBar();
+    private boolean vbarSync;
     private Project project;
     private Timeline timeline;
     private Path projectDir;
@@ -119,12 +122,20 @@ public final class TimelineView extends Pane {
 
     public TimelineView() {
         cursorLayer.setMouseTransparent(true);
-        getChildren().addAll(canvas, cursorLayer, hbar);
+        getChildren().addAll(canvas, cursorLayer, hbar, vbar);
         setMinHeight(RULER_H + CAP_H + VIDEO_H + BAR_H + 12);
         setPrefHeight(260);
         hbar.setOrientation(Orientation.HORIZONTAL);
         hbar.getStyleClass().add("barra-timeline");
         hbar.valueProperty().addListener((o, a, b) -> { if (!fit) { scrollMs = b.doubleValue(); draw(); } });
+        vbar.setOrientation(Orientation.VERTICAL);
+        vbar.getStyleClass().add("barra-timeline");
+        vbar.setVisible(false);
+        vbar.valueProperty().addListener((o, a, b) -> {
+            if (vbarSync) return;
+            scrollY = clamp(b.doubleValue(), 0, Math.max(0, contentHeight() - rowsViewHeight()));
+            draw();
+        });
         widthProperty().addListener(o -> relayout());
         heightProperty().addListener(o -> relayout());
         canvas.setOnMousePressed(this::pressed);
@@ -676,6 +687,34 @@ public final class TimelineView extends Pane {
     public void leaveGroup() { insideGroup = null; draw(); }
 
     /** O item e, se ele está num bloco (e você não entrou nele), o bloco todo. */
+    /** Primeiro item do Shift+clique (o último clicado sem Shift). */
+    private String anchorClip;
+
+    /** Escolhe os itens entre a e b: das faixas entre as duas (inclusive) e que começam entre o começo e o fim dos dois. */
+    private void selectRange(String a, String b) {
+        Project.Clip ca = project.clip(a), cb = project.clip(b);
+        Project.Track ta = project.trackOf(ca), tb = project.trackOf(cb);
+        int ra = -1, rb = -1;
+        for (int i = 0; i < rows.size(); i++) {
+            if (rows.get(i).track() == ta) ra = i;
+            if (rows.get(i).track() == tb) rb = i;
+        }
+        if (ra < 0 || rb < 0) return;
+        long sa = clipStart(ta, ta.clips.indexOf(ca)), sb = clipStart(tb, tb.clips.indexOf(cb));
+        long lo = Math.min(sa, sb), hi = Math.max(sa + ca.durationMs(), sb + cb.durationMs());
+        selection.clear();
+        for (int r = Math.min(ra, rb); r <= Math.max(ra, rb); r++) {
+            Project.Track t = rows.get(r).track();
+            if (t == null) continue;
+            for (int i = 0; i < t.clips.size(); i++) {
+                long s = clipStart(t, i);
+                if (s >= lo && s < hi) selection.addAll(members(t.clips.get(i).id));
+            }
+        }
+        selection.add(a);
+        selection.add(b);
+    }
+
     private List<String> members(String clipId) {
         Project.Clip c = project.clip(clipId);
         if (c == null || c.groupId == null || c.groupId.equals(insideGroup)) return List.of(clipId);
@@ -780,6 +819,14 @@ public final class TimelineView extends Pane {
                 draw();
                 return;
             }
+            if (primary && hitClip != null && e.isShiftDown() && anchorClip != null && project.clip(anchorClip) != null && !anchorClip.equals(hitClip)) {
+                // Shift+clique: escolhe tudo do primeiro item clicado até este (na mesma faixa ou nas faixas entre os dois)
+                selectRange(anchorClip, hitClip);
+                onSelection.accept(selection());
+                onDragInfo.accept(n(selection.size(), "1 item escolhido", "{0} itens escolhidos"));
+                draw();
+                return;
+            }
             if (primary && hitClip == null && e.isShiftDown()) {
                 // Shift + arrastar no vazio: caixa de seleção
                 boxing = true;
@@ -793,6 +840,7 @@ public final class TimelineView extends Pane {
                 }
                 if (hitClip == null) { if (!selection.isEmpty()) { selection.clear(); onSelection.accept(selection()); } }
                 else if (!selection.contains(hitClip)) { selection.clear(); selection.addAll(members(hitClip)); onSelection.accept(selection()); }
+                if (hitClip != null) anchorClip = hitClip;
             }
             if (r != null && r.track() == null) {
                 String cap = captionAt(ms);
@@ -1240,6 +1288,9 @@ public final class TimelineView extends Pane {
 
     private void fire(javafx.event.EventType<MouseEvent> type, double x, double y, boolean alt) { fire(type, x, y, false, false, alt, 1); }
 
+    javafx.scene.control.ScrollBar vbarForTest() { return vbar; }
+    double scrollYForTest() { return scrollY; }
+
     /** Clique (apertar e soltar), com Shift, Ctrl e quantos cliques. */
     void clickForTest(double x, double y, boolean shift, boolean ctrl, int clicks) {
         fire(MouseEvent.MOUSE_PRESSED, x, y, shift, ctrl, false, clicks);
@@ -1341,10 +1392,17 @@ public final class TimelineView extends Pane {
         // mais faixas do que cabem: barrinha à direita (role com a roda do mouse)
         double view = rowsViewHeight(), content = contentHeight();
         if (content > view + 1) {
-            double barH = Math.max(20, view * view / content), barY = RULER_H + (view - barH) * scrollY / (content - view);
-            g.setFill(theme.rulerTick());
-            g.fillRoundRect(w - 6, barY, 4, barH, 4, 4);
+            vbarSync = true;
+            vbar.resizeRelocate(w - VBAR_W - 1, RULER_H, VBAR_W, view);
+            vbar.setMin(0);
+            vbar.setMax(content - view);
+            vbar.setVisibleAmount(view * (content - view) / content);
+            vbar.setUnitIncrement(30);
+            vbar.setBlockIncrement(view * 0.8);
+            vbar.setValue(scrollY);
+            vbarSync = false;
         }
+        vbar.setVisible(content > view + 1);
 
         cursorDrawnX = Double.NaN; // a camada da agulha é limpa inteira
         drawCursor();

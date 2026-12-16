@@ -1214,7 +1214,7 @@ public final class EditorApp extends Application {
         timelineView.setOnEdit(this::dragEdit);
         timelineView.setOnDragInfo(this::setStatus);
         setupTimelineDrop();
-        timelineView.setOnSelection(s -> { if (!s.isEmpty()) lastSelection = "clip"; });
+        timelineView.setOnSelection(s -> { if (!s.isEmpty()) lastSelection = "clip"; if (selectedClip() != null) audioPanel.show(selectedClip()); });
 
         // a prévia fica solta no fundo, como nos editores de vídeo do Windows; os controles ficam na barra da timeline
         StackPane center = new StackPane(video);
@@ -1801,17 +1801,32 @@ public final class EditorApp extends Application {
 
     /** Volume do trecho em % (0 a 200), pelo painel Áudio. 100 % volta a ser o padrão (sem campo no arquivo). */
     // enquanto arrasta a régua de volume, o som muda na hora (sem passo do desfazer); ao soltar, vira um passo só
-    private String liveClipId;
-    private Double liveClipBefore;
+    /** Volume sendo arrastado: o de antes de cada item (para o passo do desfazer guardar a mudança inteira). */
+    private final java.util.Map<String, Double> liveVolumeBefore = new java.util.LinkedHashMap<>();
+
+    /** O item e, se ele está entre os escolhidos na timeline, todos os escolhidos (sem os travados e sem texto). */
+    List<Project.Clip> volumeTargets(String clipId) {
+        Project.Clip c = project == null ? null : project.clip(clipId);
+        if (c == null) return List.of();
+        java.util.Set<String> sel = timelineView.selection();
+        if (sel.size() < 2 || !sel.contains(clipId)) return List.of(c);
+        List<Project.Clip> out = new ArrayList<>();
+        for (String id : sel) {
+            Project.Clip o = project.clip(id);
+            if (o != null && o.text == null && !locked(o)) out.add(o);
+        }
+        return out.isEmpty() ? List.of(c) : out;
+    }
     private Project.Track liveTrack;
     private Double liveTrackBefore;
 
     /** Régua de volume do trecho sendo arrastada: aplica já na prévia, sem gravar. */
     void previewClipVolume(String clipId, double pct) {
-        Project.Clip c = project == null ? null : project.clip(clipId);
-        if (c == null || locked(c)) return;
-        if (!clipId.equals(liveClipId)) { liveClipId = clipId; liveClipBefore = c.volume; }
-        c.volume = Math.max(0, Math.min(200, pct)) / 100.0;
+        for (Project.Clip c : volumeTargets(clipId)) {
+            if (locked(c)) continue;
+            if (!liveVolumeBefore.containsKey(c.id)) liveVolumeBefore.put(c.id, c.volume);
+            c.volume = Math.max(0, Math.min(200, pct)) / 100.0;
+        }
         layers.update(player.positionMs(), player.isPlaying());
     }
 
@@ -1898,12 +1913,21 @@ public final class EditorApp extends Application {
     void setClipVolume(String clipId, long pct) {
         Project.Clip c = project == null ? null : project.clip(clipId);
         if (c == null) return;
-        if (clipId.equals(liveClipId)) { c.volume = liveClipBefore; liveClipId = null; } // volta ao de antes: o passo do desfazer guarda a mudança inteira
+        // volta ao de antes: o passo do desfazer guarda a mudança inteira
+        for (var e : liveVolumeBefore.entrySet()) { Project.Clip o = project.clip(e.getKey()); if (o != null) o.volume = e.getValue(); }
+        liveVolumeBefore.clear();
         Double vol = pct == 100 ? null : Math.max(0, Math.min(200, pct)) / 100.0;
-        if (Objects.equals(vol, c.volume)) return;
-        if (locked(c)) { fillClipForm(); return; }
-        edit(pct == 0 ? t("deixou o trecho {0} mudo", c.id) : t("volume do trecho {0}: {1}%", c.id, pct), () -> c.volume = vol);
-        setStatus(t("Volume do {0}: {1}%", c.id, pct) + undoHint());
+        List<Project.Clip> all = new ArrayList<>(volumeTargets(clipId));
+        all.removeIf(o -> locked(o) || Objects.equals(vol, o.volume));
+        if (all.isEmpty()) { if (locked(c)) fillClipForm(); return; }
+        if (all.size() == 1) {
+            Project.Clip one = all.get(0);
+            edit(pct == 0 ? t("deixou o trecho {0} mudo", one.id) : t("volume do trecho {0}: {1}%", one.id, pct), () -> one.volume = vol);
+            setStatus(t("Volume do {0}: {1}%", one.id, pct) + undoHint());
+            return;
+        }
+        edit(t("volume de {0} itens: {1}%", all.size(), pct), () -> { for (Project.Clip o : all) o.volume = vol; });
+        setStatus(t("Volume de {0} itens: {1}%", all.size(), pct) + undoHint());
     }
 
     // Ajustar cores: enquanto arrasta, muda só a prévia; ao soltar, um passo do desfazer com a mudança inteira

@@ -1,5 +1,14 @@
 # Resultados dos testes
 
+## 15/12/2026 (34): a dublagem não vai junto, Shift+clique, volume de vários e barra das faixas
+
+- Apagar o som do jogo apagava também a Voz (dublagem do usuário, "voz.m4a"): ela tem o mesmo tamanho do vídeo e a regra da mesma duração ligava qualquer som. Agora só liga o áudio com nome "… (áudio N).m4a" (o que o separador cria) e mesmo tamanho; um som seu anda sozinho. Teste novo `dublagemComOMesmoTamanhoNaoAndaJunto`.
+- Shift+clique num item escolhe do último item clicado até ele (na mesma faixa, ou nas faixas entre os dois).
+- Volume no painel Áudio com vários itens escolhidos: vale para todos (um passo do desfazer); o painel mostra "N itens escolhidos".
+- A barrinha de 4 px à direita das faixas virou uma barra de verdade (14 px) que dá para arrastar.
+- Desempenho numa cópia do "virei-muie" (192 itens): 73 quadros/s tocando, timeline em 2,5 ms.
+- Autoteste: fase nova "SHIFT+CLIQUE, VOLUME DE VÁRIOS E BARRA DAS FAIXAS"; completo PASSOU (uma rodada antes falhou em 2 itens de tempo da prévia com outras janelas do editor abertas); `gradlew test` OK.
+
 ## 15/12/2026 (33): prévia travando com vídeo 1080p 60 quadros
 
 - Gravação do usuário (projeto "virei-muie"): a agulha andava e a imagem ficava parada de 1 a 2,5 s (ex.: 0:41,4 a 0:43,9 e 1:00,4 a 1:02,6) e depois pulava. O vídeo principal é 1080p 60 quadros, 18 Mbps, com quadro-chave a cada ~4 s, cortado em ~60 trechos: a cada corte o player lia desde o último quadro-chave.

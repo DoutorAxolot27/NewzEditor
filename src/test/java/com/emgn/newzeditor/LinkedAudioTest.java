@@ -145,4 +145,35 @@ class LinkedAudioTest {
         assertEquals(2, p.track("a1").clips.size(), "apagar o vídeo apaga o áudio");
         assertEquals(10000, p.clip("c4").timelineStartMs, "e o áudio do vídeo seguinte vem junto");
     }
+
+    @Test
+    void dublagemComOMesmoTamanhoNaoAndaJunto() {
+        // projeto "virei-muie": a voz (dublagem) tem o mesmo tamanho do vídeo, mas é um som do usuário
+        String json = """
+            {"format":"newzeditor-project","formatVersion":3,"timeUnit":"ms",
+             "media":[{"id":"m1","path":"G:/Videos/Virei mulher.mp4","durationMs":293000},
+                      {"id":"m5","path":"midia/Virei mulher (áudio 2).m4a","durationMs":292990},
+                      {"id":"m2","path":"midia/voz.m4a","durationMs":292990}],
+             "tracks":[
+               {"id":"jg","kind":"any","clips":[
+                 {"id":"jg0","mediaId":"m5","timelineStartMs":0,"sourceInMs":0,"sourceOutMs":1750},
+                 {"id":"jg1","mediaId":"m5","timelineStartMs":1750,"sourceInMs":5000,"sourceOutMs":8000}]},
+               {"id":"vz","kind":"any","clips":[
+                 {"id":"vz0","mediaId":"m2","timelineStartMs":0,"sourceInMs":0,"sourceOutMs":1750},
+                 {"id":"vz1","mediaId":"m2","timelineStartMs":1750,"sourceInMs":5000,"sourceOutMs":8000}]},
+               {"id":"v1","kind":"video","main":true,"clips":[
+                 {"id":"c1","mediaId":"m1","sourceInMs":0,"sourceOutMs":1750},
+                 {"id":"c2","mediaId":"m1","sourceInMs":5000,"sourceOutMs":8000}]}],
+             "captions":[]}
+            """;
+        List<Problem> pr = new ArrayList<>();
+        Project p = ProjectFile.parse(json, pr);
+        assertEquals(List.of(new LinkedAudio.Link("jg0", "c1"), new LinkedAudio.Link("jg1", "c2")), LinkedAudio.find(p),
+                "só o som do jogo é ligado ao vídeo; a voz não");
+        change(p, () -> p.track("jg").clips.remove(p.clip("jg0")));
+        assertNull(p.clip("c1"), "apagar o som do jogo apaga o vídeo dele");
+        assertNotNull(p.clip("vz0"), "a voz (dublagem) fica");
+        assertEquals(0L, p.clip("vz0").timelineStartMs, "e não sai do lugar");
+        assertEquals(1750L, p.clip("vz1").timelineStartMs);
+    }
 }
