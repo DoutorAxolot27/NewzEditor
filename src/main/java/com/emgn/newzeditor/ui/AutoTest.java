@@ -642,7 +642,19 @@ final class AutoTest {
                         press(KeyCode.Z, "ctrl");
                         check(ProjectFile.toJson(app.project).equals(start), "4 × Ctrl+Z voltam a imagem ao normal");
                         check(app.mediaView.getEffect() == null, "sem distorção, a prévia fica sem efeito");
-                        after(300, this::phaseFullPreview);
+                        after(400, () -> {
+                            double off = app.handles.offsetForTest();
+                            check(off >= 0 && off < 3, String.format(java.util.Locale.ROOT, "depois do Ctrl+Z as alças voltam para cima da imagem (%.1f px fora)", off));
+                            // a janela muda de tamanho com a agulha parada: as alças vão junto
+                            double w0 = app.stage.getWidth();
+                            app.stage.setWidth(w0 - 160);
+                            after(500, () -> {
+                                double off2 = app.handles.offsetForTest();
+                                check(off2 >= 0 && off2 < 3, String.format(java.util.Locale.ROOT, "a janela muda de tamanho e as alças acompanham a imagem (%.1f px fora)", off2));
+                                app.stage.setWidth(w0);
+                                after(400, this::phaseFullPreview);
+                            });
+                        });
                     });
                 });
                 });
@@ -1348,6 +1360,24 @@ final class AutoTest {
         app.setClipVolume(ids[1], 40);      // soltou
         boolean all = java.util.Arrays.stream(ids).allMatch(id -> Double.valueOf(0.4).equals(app.project.clip(id).volume));
         check(all, "o volume vale para os 3 escolhidos (40 %)");
+        // fade, cores e velocidade também valem para os 3 (cada um é um passo do desfazer)
+        String afterVol = ProjectFile.toJson(app.project);
+        app.setClipFades(ids[1], 300, 200);
+        check(java.util.Arrays.stream(ids).allMatch(id -> Long.valueOf(300).equals(app.project.clip(id).fadeInMs) && Long.valueOf(200).equals(app.project.clip(id).fadeOutMs)),
+                "o fade vale para os 3 escolhidos");
+        Project.ColorAdjust warm = new Project.ColorAdjust();
+        warm.temperature = 40;
+        app.previewClipColor(ids[1], warm); // arrastando a régua
+        app.setClipColor(ids[1], warm);     // soltou
+        check(java.util.Arrays.stream(ids).allMatch(id -> app.project.clip(id).color != null && app.project.clip(id).color.temperature == 40),
+                "as cores valem para os 3 escolhidos");
+        app.setClipSpeed(ids[1], 2.0);
+        check(java.util.Arrays.stream(ids).allMatch(id -> Double.valueOf(2.0).equals(app.project.clip(id).speed)), "a velocidade vale para os 3 escolhidos");
+        app.timelineView.requestFocus();
+        press(KeyCode.Z, "ctrl");
+        press(KeyCode.Z, "ctrl");
+        press(KeyCode.Z, "ctrl");
+        check(ProjectFile.toJson(app.project).equals(afterVol), "3 Ctrl+Z tiram velocidade, cores e fade dos 3");
         app.timelineView.requestFocus();
         press(KeyCode.Z, "ctrl");
         check(java.util.Arrays.stream(ids).allMatch(id -> app.project.clip(id).volume == null), "um Ctrl+Z volta o volume dos 3");

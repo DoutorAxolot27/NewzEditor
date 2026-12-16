@@ -1,5 +1,13 @@
 # Resultados dos testes
 
+## 16/12/2026 (36): cópia leve antiga refeita e painéis valendo para vários itens
+
+- Gravação do usuário (27 s, "virei-muie"): tocou liso de 0:34,8 a 0:43,9 (o usuário pausou); ao clicar em 0:17 a prévia mostrou por ~0,25 s a imagem antiga e depois a certa; tocou até 0:28,8 com 2 paradas de imagem de ~0,5 s (0:26 e 0:28) no meio do trecho c5. Causa: o projeto usava uma cópia leve feita antes da correção (1280×720, **60 quadros**); a cópia existente é reaproveitada.
+- A cópia de vídeo agora tem nome novo (`…-p2.mp4`, `PreviewCopies.COPY_TAG`): a antiga é refeita no jeito novo (30 quadros, chave a cada 0,5 s) e apagada.
+- Fade, Cores/filtros e Velocidade valem para todos os itens escolhidos (como o volume); os painéis mostram "N itens escolhidos".
+- Autoteste: 4 itens novos (fade, cores, velocidade dos 3 escolhidos e os Ctrl+Z); completo PASSOU; `gradlew test` OK.
+- Alças roxas da prévia fora do lugar (print do usuário): só se ajustavam quando a agulha andava. Agora acompanham a imagem quando ela muda de lugar ou de tamanho (`TransformHandles.watch`). Autoteste: 2 itens novos (depois do Ctrl+Z e com a janela mudando de tamanho, 0,0 px fora). 1ª rodada falhou em 2 itens de tempo do fim do vídeo (7500 ms); a 2ª PASSOU inteira.
+
 ## 15/12/2026 (35): desvincular áudio e vídeo (formato v12), Apagar tudo neste pedaço e corte de texto
 
 - Formato v12: `"unlinked": true` no trecho de um áudio separado ("… (áudio N).m4a") faz ele andar sozinho. No editor: botão direito no item > Desvincular / Vincular áudio e vídeo (atalho Ctrl+L). Os itens vinculados ganham uma correntinha na timeline.

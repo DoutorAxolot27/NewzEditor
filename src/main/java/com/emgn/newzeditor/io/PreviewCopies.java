@@ -110,11 +110,15 @@ public final class PreviewCopies {
 
     public void close() { worker.shutdownNow(); }
 
+    /** Muda quando o jeito de fazer a cópia de vídeo muda: a cópia antiga é refeita e apagada. */
+    static final String COPY_TAG = "-p2";
+
     private Path target(Path original) {
         Path dir = cacheDir;
         if (dir == null) return null;
         try {
-            return dir.resolve(MediaCache.key(original) + (isAudio(original) ? ".m4a" : ".mp4"));
+            // "-p2": cópia de vídeo no jeito novo (até 720p, 30 quadros, chave a cada 0,5 s); a antiga é refeita
+            return dir.resolve(MediaCache.key(original) + (isAudio(original) ? ".m4a" : COPY_TAG + ".mp4"));
         } catch (IOException e) {
             return null;
         }
@@ -154,6 +158,10 @@ public final class PreviewCopies {
                 return false;
             }
             Files.move(part, out, StandardCopyOption.REPLACE_EXISTING);
+            // a cópia do jeito antigo (sem o "-p2") não serve mais: libera o espaço
+            String name = out.getFileName().toString();
+            if (name.endsWith(COPY_TAG + ".mp4"))
+                Files.deleteIfExists(out.resolveSibling(name.substring(0, name.length() - COPY_TAG.length() - 4) + ".mp4"));
             return true;
         } catch (IOException e) {
             try { Files.deleteIfExists(part); } catch (IOException ignored) { }

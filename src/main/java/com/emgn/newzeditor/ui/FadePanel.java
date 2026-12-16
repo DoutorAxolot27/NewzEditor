@@ -106,7 +106,8 @@ final class FadePanel {
         group.setVisible(has); group.setManaged(has);
         clipChip.setVisible(has);
         if (!has) return;
-        clipChip.setText(c.id);
+        int many = app.targets(c.id, o -> true).size();
+        clipChip.setText(many > 1 ? com.emgn.newzeditor.Idioma.n(many, "1 item escolhido", "{0} itens escolhidos") : c.id);
         filling = true;
         double max = Math.max(0.1, Math.min(10, c.durationMs() / 1000.0));
         fadeIn.setMax(max); fadeOut.setMax(max);

@@ -1215,7 +1215,7 @@ public final class EditorApp extends Application {
         timelineView.setOnEdit(this::dragEdit);
         timelineView.setOnDragInfo(this::setStatus);
         setupTimelineDrop();
-        timelineView.setOnSelection(s -> { if (!s.isEmpty()) lastSelection = "clip"; if (selectedClip() != null) audioPanel.show(selectedClip()); });
+        timelineView.setOnSelection(s -> { if (!s.isEmpty()) lastSelection = "clip"; if (selectedClip() != null) fillClipForm(); });
 
         // a prévia fica solta no fundo, como nos editores de vídeo do Windows; os controles ficam na barra da timeline
         StackPane center = new StackPane(video);
@@ -1807,7 +1807,13 @@ public final class EditorApp extends Application {
     private final java.util.Map<String, Double> liveVolumeBefore = new java.util.LinkedHashMap<>();
 
     /** O item e, se ele está entre os escolhidos na timeline, todos os escolhidos (sem os travados e sem texto). */
-    List<Project.Clip> volumeTargets(String clipId) {
+    List<Project.Clip> volumeTargets(String clipId) { return targets(clipId, o -> o.text == null); }
+
+    /**
+     * Mexer num painel com vários itens escolhidos (Shift+clique, Ctrl+clique, caixa): vale para todos os escolhidos
+     * que aceitam a mudança ({@code fits}) e não estão travados. Sem vários escolhidos, só o item.
+     */
+    List<Project.Clip> targets(String clipId, java.util.function.Predicate<Project.Clip> fits) {
         Project.Clip c = project == null ? null : project.clip(clipId);
         if (c == null) return List.of();
         java.util.Set<String> sel = timelineView.selection();
@@ -1815,10 +1821,13 @@ public final class EditorApp extends Application {
         List<Project.Clip> out = new ArrayList<>();
         for (String id : sel) {
             Project.Clip o = project.clip(id);
-            if (o != null && o.text == null && !locked(o)) out.add(o);
+            if (o != null && fits.test(o) && !locked(o)) out.add(o);
         }
         return out.isEmpty() ? List.of(c) : out;
     }
+
+    /** Itens com imagem (vídeo e foto), para cores e filtros. */
+    private boolean hasImage(Project.Clip o) { return o.text == null && project.kindOf(o) == Project.TrackKind.VIDEO; }
     private Project.Track liveTrack;
     private Double liveTrackBefore;
 
@@ -1902,6 +1911,25 @@ public final class EditorApp extends Application {
     void setClipFades(String clipId, long inMs, long outMs) {
         Project.Clip c = project == null ? null : project.clip(clipId);
         if (c == null) return;
+        List<Project.Clip> many = targets(clipId, o -> true);
+        if (many.size() > 1) {
+            List<Project.Clip> change = new ArrayList<>();
+            for (Project.Clip o : many) {
+                long od = o.durationMs(), oi = Math.max(0, Math.min(inMs, od)), oo = Math.max(0, Math.min(outMs, od - oi));
+                if (!Objects.equals(oi > 0 ? oi : null, o.fadeInMs) || !Objects.equals(oo > 0 ? oo : null, o.fadeOutMs)) change.add(o);
+            }
+            if (change.isEmpty()) { fadePanel.show(c); return; }
+            String in = String.format(java.util.Locale.getDefault(), "%.1f", inMs / 1000.0), out = String.format(java.util.Locale.getDefault(), "%.1f", outMs / 1000.0);
+            edit(t("fade de {0} itens: entrada {1} s, saída {2} s", change.size(), in, out), () -> {
+                for (Project.Clip o : change) {
+                    long od = o.durationMs(), oi = Math.max(0, Math.min(inMs, od)), oo = Math.max(0, Math.min(outMs, od - oi));
+                    o.fadeInMs = oi > 0 ? oi : null;
+                    o.fadeOutMs = oo > 0 ? oo : null;
+                }
+            });
+            setStatus(t("Fade de {0} itens: entrada {1} s, saída {2} s", change.size(), in, out) + undoHint());
+            return;
+        }
         long d = c.durationMs();
         long fi = Math.max(0, Math.min(inMs, d)), fo = Math.max(0, Math.min(outMs, d - fi));
         Long nIn = fi > 0 ? fi : null, nOut = fo > 0 ? fo : null;
@@ -1933,14 +1961,15 @@ public final class EditorApp extends Application {
     }
 
     // Ajustar cores: enquanto arrasta, muda só a prévia; ao soltar, um passo do desfazer com a mudança inteira
-    private String liveColorId;
-    private Project.ColorAdjust liveColorBefore;
+    /** Cores sendo arrastadas: as de antes de cada item (o passo do desfazer guarda a mudança inteira). */
+    private final java.util.Map<String, Project.ColorAdjust> liveColorBefore = new java.util.LinkedHashMap<>();
 
     void previewClipColor(String clipId, Project.ColorAdjust c) {
-        Project.Clip clip = project == null ? null : project.clip(clipId);
-        if (clip == null || locked(clip)) return;
-        if (!clipId.equals(liveColorId)) { liveColorId = clipId; liveColorBefore = clip.color; }
-        clip.color = c;
+        for (Project.Clip clip : targets(clipId, this::hasImage)) {
+            if (locked(clip)) continue;
+            if (!liveColorBefore.containsKey(clip.id)) liveColorBefore.put(clip.id, clip.color);
+            clip.color = c;
+        }
         player.refreshColor();
         layers.update(player.positionMs(), player.isPlaying());
     }
@@ -1949,8 +1978,17 @@ public final class EditorApp extends Application {
     void setClipColor(String clipId, Project.ColorAdjust c) {
         Project.Clip clip = project == null ? null : project.clip(clipId);
         if (clip == null) return;
-        if (clipId.equals(liveColorId)) { clip.color = liveColorBefore; liveColorId = null; }
+        for (var e : liveColorBefore.entrySet()) { Project.Clip o = project.clip(e.getKey()); if (o != null) o.color = e.getValue(); }
+        liveColorBefore.clear();
         Project.ColorAdjust v = c == null || c.isNeutral() ? null : c.copy();
+        List<Project.Clip> many = new ArrayList<>(targets(clipId, this::hasImage));
+        many.removeIf(o -> locked(o) || sameColor(v, o.color));
+        if (many.size() > 1) {
+            edit(v == null ? t("tirou o ajuste de cores de {0} itens", many.size()) : t("ajustou as cores de {0} itens", many.size()),
+                    () -> { for (Project.Clip o : many) o.color = v == null ? null : v.copy(); });
+            setStatus((v == null ? t("Cores de {0} itens voltaram ao original", many.size()) : t("Cores de {0} itens ajustadas", many.size())) + undoHint());
+            return;
+        }
         if (sameColor(v, clip.color)) return;
         if (locked(clip)) { fillClipForm(); return; }
         edit(v == null ? t("tirou o ajuste de cores do trecho {0}", clip.id) : t("ajustou as cores do trecho {0}", clip.id), () -> clip.color = v);
@@ -1966,9 +2004,24 @@ public final class EditorApp extends Application {
         if (clip == null || !SpeedPanel.accepts(project, clip)) return;
         double v = Math.max(Project.Clip.MIN_SPEED, Math.min(Project.Clip.MAX_SPEED, s));
         Double nv = Math.abs(v - 1) < 1e-9 ? null : v;
+        List<Project.Clip> many = new ArrayList<>(targets(clipId, o -> SpeedPanel.accepts(project, o)));
+        many.removeIf(o -> locked(o) || java.util.Objects.equals(nv, o.speed));
+        if (many.size() > 1) {
+            List<String> ids = many.stream().map(o -> o.id).toList();
+            edit(t("velocidade de {0} itens: {1}", ids.size(), TimelineView.speedLabel(v)), () -> { for (String id : ids) applySpeed(id, v, nv); });
+            setStatus(t("Velocidade de {0} itens: {1}", ids.size(), TimelineView.speedLabel(v)) + undoHint());
+            return;
+        }
         if (java.util.Objects.equals(nv, clip.speed)) { speedPanel.show(clip); return; }
         if (locked(clip)) { fillClipForm(); return; }
-        edit(t("velocidade do trecho {0}: {1}", clip.id, TimelineView.speedLabel(v)), () -> {
+        edit(t("velocidade do trecho {0}: {1}", clip.id, TimelineView.speedLabel(v)), () -> applySpeed(clipId, v, nv));
+        setStatus(t("Velocidade do {0}: {1} (na timeline: {2})", clipId, TimelineView.speedLabel(v),
+                Main.fmt(project.clip(clipId).durationMs())) + undoHint());
+    }
+
+    /** Muda a velocidade de um item (dentro de um edit): legendas acompanham; numa faixa extra, se encostar no próximo, vai para uma faixa livre. */
+    private void applySpeed(String clipId, double v, Double nv) {
+        {
             Project.Clip c = project.clip(clipId);
             double factor = c.speed() / v; // quanto o trecho cresce na timeline
             c.speed = nv;
@@ -1988,9 +2041,7 @@ public final class EditorApp extends Application {
                     ClipEdit.placeOnFreeTrack(project, c, project.isBelowMain(t) ? Project.TrackKind.AUDIO : Project.TrackKind.VIDEO);
                 }
             }
-        });
-        setStatus(t("Velocidade do {0}: {1} (na timeline: {2})", clipId, TimelineView.speedLabel(v),
-                Main.fmt(project.clip(clipId).durationMs())) + undoHint());
+        }
     }
 
     private static boolean sameColor(Project.ColorAdjust a, Project.ColorAdjust b) {

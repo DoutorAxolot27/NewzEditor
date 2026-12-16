@@ -25,6 +25,27 @@ final class TransformHandles {
     private final Circle rotator = new Circle(7);
     private final Line stem = new Line();
     private String clipId;
+    /** Imagem que as alças acompanham: quando ela muda de lugar ou de tamanho (janela, prévia, layout), as alças vão junto. */
+    private Node watched;
+    private boolean refreshPending;
+    private final javafx.beans.InvalidationListener follow = o -> {
+        if (refreshPending) return;
+        refreshPending = true;
+        javafx.application.Platform.runLater(() -> { refreshPending = false; refresh(); });
+    };
+
+    private void watch(Node n) {
+        if (n == watched) return;
+        if (watched != null) {
+            watched.localToSceneTransformProperty().removeListener(follow);
+            watched.layoutBoundsProperty().removeListener(follow);
+        }
+        watched = n;
+        if (n != null) {
+            n.localToSceneTransformProperty().addListener(follow);
+            n.layoutBoundsProperty().addListener(follow);
+        }
+    }
     /** Começo do arrasto: a transformação, o ponto e o meio da imagem (em coordenadas da prévia). */
     private Project.Transform start;
     private Point2D press, center;
@@ -94,6 +115,7 @@ final class TransformHandles {
     /** Põe as alças em volta da imagem do trecho (a cada quadro da prévia e depois de cada mudança). */
     void refresh() {
         Node n = clipId == null ? null : app.visualNodeFor(clipId);
+        watch(n);
         if (n == null || !n.isVisible()) { show(false); return; }
         Bounds b = n.getLayoutBounds();
         if (b.getWidth() < 1 || b.getHeight() < 1) { show(false); return; }
@@ -103,7 +125,6 @@ final class TransformHandles {
         Point2D[] p = new Point2D[4];
         for (int i = 0; i < 4; i++) p[i] = local(n, b.getMinX() + tf.cx(i) * b.getWidth(), b.getMinY() + tf.cy(i) * b.getHeight());
         if (p[0] == null || p[1] == null) { show(false); return; }
-        if (p[0] == null) { show(false); return; }
         box.getPoints().setAll(p[0].getX(), p[0].getY(), p[1].getX(), p[1].getY(), p[2].getX(), p[2].getY(), p[3].getX(), p[3].getY());
         for (int i = 0; i < 4; i++) { corners[i].setCenterX(p[i].getX()); corners[i].setCenterY(p[i].getY()); }
         // a bolinha de girar fica acima do meio da borda de cima (de cima da imagem, mesmo girada)
@@ -263,4 +284,14 @@ final class TransformHandles {
     Point2D cornerForTest(int i) { return new Point2D(corners[i].getCenterX(), corners[i].getCenterY()); }
     Point2D rotatorForTest() { return new Point2D(rotator.getCenterX(), rotator.getCenterY()); }
     boolean shownForTest() { return box.isVisible(); }
+
+    /** Distância (px) entre os cantos das alças e os cantos da imagem de verdade (0 = em cima dela). */
+    double offsetForTest() {
+        Node n = clipId == null ? null : app.visualNodeFor(clipId);
+        if (n == null) return -1;
+        Bounds b = n.getLayoutBounds();
+        Point2D a = local(n, b.getMinX(), b.getMinY()), z = local(n, b.getMaxX(), b.getMaxY());
+        if (a == null || z == null) return -1;
+        return Math.max(a.distance(cornerForTest(0)), z.distance(cornerForTest(2)));
+    }
 }

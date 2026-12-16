@@ -128,7 +128,8 @@ final class SpeedPanel {
         group.setVisible(has); group.setManaged(has);
         clipChip.setVisible(has);
         if (!has) return;
-        clipChip.setText(c.id);
+        int many = app.targets(c.id, o -> true).size();
+        clipChip.setText(many > 1 ? com.emgn.newzeditor.Idioma.n(many, "1 item escolhido", "{0} itens escolhidos") : c.id);
         filling = true;
         slider.setValue(toSlider(c.speed()));
         value.setText(TimelineView.speedLabel(c.speed()));

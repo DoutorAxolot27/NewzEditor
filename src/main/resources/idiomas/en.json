@@ -1,4 +1,12 @@
 {
+  "Cores de {0} itens ajustadas": "Colors of {0} items adjusted",
+  "Cores de {0} itens voltaram ao original": "Colors of {0} items back to original",
+  "Fade de {0} itens: entrada {1} s, saída {2} s": "Fade of {0} items: in {1} s, out {2} s",
+  "Velocidade de {0} itens: {1}": "Speed of {0} items: {1}",
+  "ajustou as cores de {0} itens": "adjusted the colors of {0} items",
+  "fade de {0} itens: entrada {1} s, saída {2} s": "fade of {0} items: in {1} s, out {2} s",
+  "tirou o ajuste de cores de {0} itens": "removed the color adjustment of {0} items",
+  "velocidade de {0} itens: {1}": "speed of {0} items: {1}",
   "A faixa principal está travada: destrave para apagar o pedaço": "The main track is locked: unlock it to delete the section",
   "Apagado tudo de {0} a {1} ({2} itens); o resto andou junto": "Deleted everything from {0} to {1} ({2} items); the rest moved along",
   "Apagar (com o que está vinculado)": "Delete (with what is linked)",

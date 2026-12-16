@@ -1,4 +1,12 @@
 {
+  "Cores de {0} itens ajustadas": "Colores de {0} elementos ajustados",
+  "Cores de {0} itens voltaram ao original": "Los colores de {0} elementos volvieron al original",
+  "Fade de {0} itens: entrada {1} s, saída {2} s": "Fundido de {0} elementos: entrada {1} s, salida {2} s",
+  "Velocidade de {0} itens: {1}": "Velocidad de {0} elementos: {1}",
+  "ajustou as cores de {0} itens": "ajustó los colores de {0} elementos",
+  "fade de {0} itens: entrada {1} s, saída {2} s": "fundido de {0} elementos: entrada {1} s, salida {2} s",
+  "tirou o ajuste de cores de {0} itens": "quitó el ajuste de color de {0} elementos",
+  "velocidade de {0} itens: {1}": "velocidad de {0} elementos: {1}",
   "A faixa principal está travada: destrave para apagar o pedaço": "La pista principal está bloqueada: desbloquéala para borrar el tramo",
   "Apagado tudo de {0} a {1} ({2} itens); o resto andou junto": "Borrado todo de {0} a {1} ({2} elementos); el resto se movió junto",
   "Apagar (com o que está vinculado)": "Borrar (con lo vinculado)",
