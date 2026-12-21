@@ -51,6 +51,15 @@ public final class FrameReader implements AutoCloseable {
      * @param maxWidth largura máxima dos quadros (a prévia é pequena; menos bytes no cano)
      */
     public FrameReader(Path file, long startMs, double speed, boolean image, int maxWidth) {
+        this(file, startMs, speed, image, maxWidth, "");
+    }
+
+    /** Filtros de cor aplicados nos quadros (começam com vírgula; "" = sem cor). */
+    public final String filters;
+
+    /** @param filters filtros de cor do ffmpeg depois do tamanho (de {@link Exporter#previewColorFilters}) */
+    public FrameReader(Path file, long startMs, double speed, boolean image, int maxWidth, String filters) {
+        this.filters = filters == null ? "" : filters;
         this.file = file;
         this.startMs = image ? 0 : Math.max(0, startMs);
         this.image = image;
@@ -60,7 +69,7 @@ public final class FrameReader implements AutoCloseable {
         if (!image) cmd.addAll(List.of("-ss", String.format(Locale.ROOT, "%.3f", this.startMs / 1000.0)));
         cmd.addAll(List.of("-threads", "2", "-i", file.toString(), "-map", "0:v:0", "-an", "-sn", "-dn"));
         String fps = String.format(Locale.ROOT, "%.4f", FPS / s);
-        cmd.addAll(List.of("-vf", image ? "scale='min(" + maxWidth + ",iw)':-2" : "scale='min(" + maxWidth + ",iw)':-2,fps=" + fps));
+        cmd.addAll(List.of("-vf", (image ? "scale='min(" + maxWidth + ",iw)':-2" : "scale='min(" + maxWidth + ",iw)':-2,fps=" + fps) + this.filters));
         if (image) cmd.addAll(List.of("-frames:v", "1"));
         cmd.addAll(List.of("-f", "rawvideo", "-pix_fmt", "bgra", "-"));
         Thread t = new Thread(() -> run(cmd), "newz-quadros");

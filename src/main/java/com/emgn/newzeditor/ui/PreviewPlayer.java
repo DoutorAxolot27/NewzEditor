@@ -216,7 +216,14 @@ public final class PreviewPlayer {
         Path f = fileOf(m);
         if (f == null) return null;
         lastReaderStartNs = System.nanoTime();
-        return new FrameReader(f, srcMs, c.speed(), MediaPaths.isImage(m.path), MAX_WIDTH);
+        return new FrameReader(f, srcMs, c.speed(), MediaPaths.isImage(m.path), MAX_WIDTH, filtersFor(index));
+    }
+
+    /** Cores do trecho em filtros do ffmpeg (os quadros já chegam coloridos; nada de efeito do JavaFX na principal). */
+    private String filtersFor(int index) {
+        if (project == null || index < 0 || index >= project.clips.size()) return "";
+        int h = image != null ? (int) image.getHeight() : 540;
+        return com.emgn.newzeditor.io.Exporter.previewColorFilters(project.clips.get(index).color, h);
     }
 
     /** Começa a ler do instante da timeline (fecha o que estava lendo, menos o próximo se for o mesmo trecho). */
@@ -283,6 +290,7 @@ public final class PreviewPlayer {
                 openAt(positionMs);
             }
         }
+        reopenIfColorChanged(now);
         // lê o próximo trecho antes do corte
         if (playing && idx + 1 < project.clips.size() && nextClip != idx + 1
                 && timeline.clipEndMs(idx) - positionMs < PREFETCH_MS) {
@@ -348,9 +356,26 @@ public final class PreviewPlayer {
     public void setImageFade(double g) { ColorEffect.setFade(view, g); }
     public void refreshColor() { applyColor(); }
 
+    /** A cor do trecho mudou e o leitor ainda é o de antes: recomeça no mesmo ponto (no máximo a cada 70 ms). */
+    private boolean colorStale;
+
     private void applyColor() {
         Project.Clip c = project == null || clipIndex < 0 || clipIndex >= project.clips.size() ? null : project.clips.get(clipIndex);
-        ColorEffect.apply(view, c == null ? null : c.color);
+        // na prévia só a transparência fica no nó (opacidade, sem efeito); o resto vem pintado nos quadros
+        Project.ColorAdjust only = null;
+        if (c != null && c.color != null && c.color.transparency != 0) {
+            only = new Project.ColorAdjust();
+            only.transparency = c.color.transparency;
+        }
+        ColorEffect.apply(view, only);
+        if (next != null && !next.filters.equals(filtersFor(nextClip))) { next.close(); next = null; nextClip = -1; }
+        colorStale = reader != null && readerClip == clipIndex && !reader.filters.equals(filtersFor(clipIndex));
+    }
+
+    private void reopenIfColorChanged(long now) {
+        if (!colorStale || now - lastReaderStartNs < SCRUB_SEEK_NANOS) return;
+        colorStale = false;
+        if (reader != null && readerClip == clipIndex && !reader.filters.equals(filtersFor(clipIndex))) openAt(positionMs);
     }
 
     // ---------- diário ----------
@@ -389,6 +414,8 @@ public final class PreviewPlayer {
         return "mediana " + a.get(a.size() / 2) + " ms, 90 % até " + a.get(a.size() * 9 / 10) + " ms, pior " + a.get(a.size() - 1) + " ms (" + a.size() + " leituras)";
     }
     long lagForTest() { return lastLagMs; }
+    /** Filtros de cor do leitor atual ("" = sem cor). */
+    String filtersForTest() { return reader == null ? "" : reader.filters; }
     double rateForTest() { return 1; }
     ImageView viewForTest() { return view; }
     /** O instante do original mostrado na prévia agora (-1 sem imagem). */

@@ -1,5 +1,11 @@
 # Resultados dos testes
 
+## 21/12/2026 (41): prévia em blocos com "Ajustar cores"
+
+- Problema: com saturação (ou outra cor) na principal, a prévia mostrava pedaços de quadros velhos misturados e cores erradas (sol rosa), até em trechos sem cor. Causa: o efeito do JavaFX por cima da imagem escrita pelo leitor não acompanhava os quadros novos.
+- Correção: na principal as cores vêm pintadas nos quadros pelo próprio ffmpeg (`Exporter.previewColorFilters`, as mesmas contas do MP4); a imagem da principal não usa mais efeito do JavaFX (só a transparência, como opacidade). Mexendo na régua, o leitor recomeça no mesmo ponto no máximo a cada 70 ms.
+- Prova (fase `cores`): quadro parado com cores R 122 G 121 B 109, igual ao ffmpeg no mesmo quadro (R 122 G 121 B 109); 75 quadros/s tocando com e sem cor; sem efeito na principal. Autoteste completo: PASSOU (360 itens OK).
+
 ## 21/12/2026 (40): lerdeza ao cortar, Delete, copiar/colar, cores na prévia e recorte (v13)
 
 - Lerdeza (pedido do usuário, `travadas.log` com paradas de 3 a 5 s ao dividir, apagar e arrastar): era o `LinkedAudio.find` refazendo contas de arquivo para cada par. Com cache por par e por arquivo: no "resenhando" (273 itens, 156 vínculos) achar os vínculos leva 3 ms e dividir + seguir, 15 ms.

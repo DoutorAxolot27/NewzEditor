@@ -1896,17 +1896,21 @@ final class AutoTest {
         Runnable[] run = new Runnable[1];
         int[] round = {0};
         long[] pokesLast = {0};
+        boolean[] colorSeen = {false};
+        double[] bright = {-1, -1};
+        java.util.List<java.util.List<Integer>> samples = new java.util.ArrayList<>(java.util.Arrays.asList(null, null));
         run[0] = () -> {
             int r = round[0];
             app.setClipColor(c.id, r == 0 ? null : heavy);
             long pokes0 = ColorEffect.pokesForTest();
             app.player.seek(from);
             after(2500, () -> {
-                app.player.play();
                 long[] st = {System.nanoTime(), app.player.positionMs(), System.nanoTime(), 0, 0, 0, 0, 0, 0, 0};
                 javafx.scene.SnapshotParameters sp = new javafx.scene.SnapshotParameters();
                 new javafx.animation.AnimationTimer() {
                     @Override public void handle(long now) {
+                        if (!app.player.isPlaying() && bright[r] < 0) { /* mede o quadro parado primeiro (o mesmo nas duas voltas) */ }
+                        else if (!app.player.isPlaying()) { app.player.play(); st[0] = now; st[1] = app.player.positionMs(); st[2] = now; }
                         if (st[5] != 0) st[6] = Math.max(st[6], now - st[5]);
                         st[5] = now;
                         st[4]++;
@@ -1922,6 +1926,26 @@ final class AutoTest {
                             if (h != st[8]) st[7]++;
                             st[8] = h;
                         }
+                        if (bright[r] < 0) {
+                            WritableImage im = app.player.viewForTest().snapshot(sp, null);
+                            PixelReader pr = im.getPixelReader();
+                            java.util.List<Integer> px = new java.util.ArrayList<>();
+                            for (int yy = 0; yy < (int) im.getHeight(); yy += 5) for (int xx = 0; xx < (int) im.getWidth(); xx += 5) px.add(pr.getArgb(xx, yy));
+                            samples.set(r, px);
+                            { double mr = 0, mg = 0, mb = 0; for (int q : px) { mr += q >> 16 & 0xff; mg += q >> 8 & 0xff; mb += q & 0xff; }
+                              int nq = Math.max(1, px.size());
+                              line(String.format(java.util.Locale.ROOT, "   quadro parado (%s): média R %.0f G %.0f B %.0f, %dx%d, filtros: %s", r == 0 ? "sem cor" : "com cores", mr / nq, mg / nq, mb / nq, (int) im.getWidth(), (int) im.getHeight(), app.player.filtersForTest().isEmpty() ? "nenhum" : "sim")); }
+                            double blue = 0;
+                            for (int q : px) blue += q & 0xff;
+                            bright[r] = blue / Math.max(1, px.size()); // média do azul: a temperatura +50 multiplica o azul por 0,85
+                        }
+                        if (r == 1 && now - st[0] > 800_000_000L && !colorSeen[0]) {
+                            colorSeen[0] = true;
+                            check(bright[1] < bright[0] * 0.92, String.format(java.util.Locale.ROOT,
+                                    "a cor aparece na imagem da prévia (azul médio %.0f sem cor, %.0f com temperatura +50)", bright[0], bright[1]));
+                            check(app.mediaView.getEffect() == null && app.player.filtersForTest().contains("hue="),
+                                    "tocando com cores: sem efeito do JavaFX na principal, cores nos quadros (" + app.player.filtersForTest() + ")");
+                        }
                         if (now - st[0] < 6_000_000_000L) return;
                         stop();
                         app.player.pause();
@@ -1934,7 +1958,6 @@ final class AutoTest {
                         check(res[1][0] >= res[0][0] * 0.8 && res[1][1] < 200, "com cores a janela fica quase tão leve quanto sem");
                         check(res[1][2] < 400, "com cores a agulha não empaca");
                         check(res[1][4] >= res[0][4] * 0.8, "com cores a imagem do vídeo anda como sem cor");
-                        check(pokesLast[0] > 200, "com cores, o vídeo é redesenhado na tela a cada quadro (" + pokesLast[0] + " vezes em 6 s)");
                         then.run();
                     }
                 }.start();
@@ -2385,8 +2408,10 @@ final class AutoTest {
         app.colorPanel.sepia.setValue(60);
         app.colorPanel.blur.setValue(30);
         got = app.project.clip(c1).color;
-        check(got != null && got.sepia == 60 && got.blur == 30 && app.mediaView.getEffect() instanceof javafx.scene.effect.GaussianBlur,
-                "filtros: amarelar e desfoque gravam no trecho e a prévia fica borrada");
+        check(got != null && got.sepia == 60 && got.blur == 30, "filtros: amarelar e desfoque gravam no trecho");
+        after(300, () -> check(app.mediaView.getEffect() == null && app.player.filtersForTest().contains("gblur")
+                        && app.player.filtersForTest().contains("colorchannelmixer"),
+                "a prévia da principal leva as cores nos quadros do ffmpeg, sem efeito do JavaFX (" + app.player.filtersForTest() + ")"));
         check(app.problems.stream().noneMatch(com.emgn.newzeditor.model.Problem::isError) && ProjectFile.toJson(app.project).contains("\"color\""),
                 "o JSON leva \"color\" e passa na validação");
         after(700, () -> {

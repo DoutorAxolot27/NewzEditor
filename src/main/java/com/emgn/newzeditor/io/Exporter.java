@@ -459,6 +459,19 @@ public final class Exporter {
      */
     static String colorFilters(Project.ColorAdjust c, boolean alpha) { return colorFilters(c, alpha, 1080); }
 
+    /**
+     * Cores da faixa principal na prévia, já nos quadros que o ffmpeg entrega (as mesmas contas do MP4). A transparência
+     * fica de fora (é a opacidade da imagem na prévia). Antes era um efeito do JavaFX por cima da imagem, que não
+     * acompanhava os quadros novos: a prévia mostrava pedaços de quadros velhos misturados ("blocos").
+     * @param h altura dos quadros da prévia (o desfoque é medido nela)
+     */
+    public static String previewColorFilters(Project.ColorAdjust c, int h) {
+        if (c == null) return "";
+        Project.ColorAdjust k = c.copy();
+        k.transparency = 0;
+        return colorFilters(k, false, Math.max(1, h));
+    }
+
     /** h = altura da imagem já no tamanho do vídeo final (o desfoque é medido nela, como na prévia). */
     static String colorFilters(Project.ColorAdjust c, boolean alpha, int h) {
         if (c == null || c.isNeutral()) return "";
