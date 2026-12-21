@@ -147,10 +147,10 @@ class LinkedAudioTest {
     }
 
     @Test
-    void dublagemComOMesmoTamanhoNaoAndaJunto() {
-        // projeto "virei-muie": a voz (dublagem) tem o mesmo tamanho do vídeo, mas é um som do usuário
+    void dublagemDesvinculadaNaoAndaJunto() {
+        // projeto "virei-muie": a voz (dublagem) tem o mesmo tamanho do vídeo e vem vinculada; desvinculada, anda sozinha
         String json = """
-            {"format":"newzeditor-project","formatVersion":3,"timeUnit":"ms",
+            {"format":"newzeditor-project","formatVersion":12,"timeUnit":"ms",
              "media":[{"id":"m1","path":"G:/Videos/Virei mulher.mp4","durationMs":293000},
                       {"id":"m5","path":"midia/Virei mulher (áudio 2).m4a","durationMs":292990},
                       {"id":"m2","path":"midia/voz.m4a","durationMs":292990}],
@@ -159,8 +159,8 @@ class LinkedAudioTest {
                  {"id":"jg0","mediaId":"m5","timelineStartMs":0,"sourceInMs":0,"sourceOutMs":1750},
                  {"id":"jg1","mediaId":"m5","timelineStartMs":1750,"sourceInMs":5000,"sourceOutMs":8000}]},
                {"id":"vz","kind":"any","clips":[
-                 {"id":"vz0","mediaId":"m2","timelineStartMs":0,"sourceInMs":0,"sourceOutMs":1750},
-                 {"id":"vz1","mediaId":"m2","timelineStartMs":1750,"sourceInMs":5000,"sourceOutMs":8000}]},
+                 {"id":"vz0","mediaId":"m2","timelineStartMs":0,"sourceInMs":0,"sourceOutMs":1750,"unlinked":true},
+                 {"id":"vz1","mediaId":"m2","timelineStartMs":1750,"sourceInMs":5000,"sourceOutMs":8000,"unlinked":true}]},
                {"id":"v1","kind":"video","main":true,"clips":[
                  {"id":"c1","mediaId":"m1","sourceInMs":0,"sourceOutMs":1750},
                  {"id":"c2","mediaId":"m1","sourceInMs":5000,"sourceOutMs":8000}]}],
@@ -169,11 +169,55 @@ class LinkedAudioTest {
         List<Problem> pr = new ArrayList<>();
         Project p = ProjectFile.parse(json, pr);
         assertEquals(List.of(new LinkedAudio.Link("jg0", "c1"), new LinkedAudio.Link("jg1", "c2")), LinkedAudio.find(p),
-                "só o som do jogo é ligado ao vídeo; a voz não");
+                "só o som do jogo fica ligado ao vídeo; a voz desvinculada não");
         change(p, () -> p.track("jg").clips.remove(p.clip("jg0")));
         assertNull(p.clip("c1"), "apagar o som do jogo apaga o vídeo dele");
         assertNotNull(p.clip("vz0"), "a voz (dublagem) fica");
         assertEquals(0L, p.clip("vz0").timelineStartMs, "e não sai do lugar");
         assertEquals(1750L, p.clip("vz1").timelineStartMs);
+    }
+
+    @Test
+    void somComOutroNomeSemAudioSeparadoAndaJunto() {
+        // projeto "resenhando": o som do vídeo foi separado como "som.m4a" (mesmo tamanho), sem "(áudio N)"
+        String json = """
+            {"format":"newzeditor-project","formatVersion":12,"timeUnit":"ms",
+             "media":[{"id":"m1","path":"G:/Videos/resenhando hehe.mp4","durationMs":990300},
+                      {"id":"m2","path":"midia/som.m4a","durationMs":990300}],
+             "tracks":[
+               {"id":"som","kind":"any","clips":[
+                 {"id":"sc0","mediaId":"m2","timelineStartMs":0,"sourceInMs":600,"sourceOutMs":8190},
+                 {"id":"sc1","mediaId":"m2","timelineStartMs":7590,"sourceInMs":9200,"sourceOutMs":10200,"unlinked":true}]},
+               {"id":"v1","kind":"video","main":true,"clips":[
+                 {"id":"c0","mediaId":"m1","sourceInMs":600,"sourceOutMs":8190},
+                 {"id":"c1","mediaId":"m1","sourceInMs":9200,"sourceOutMs":10200}]}],
+             "captions":[]}
+            """;
+        List<Problem> pr = new ArrayList<>();
+        Project p = ProjectFile.parse(json, pr);
+        assertEquals(List.of(new LinkedAudio.Link("sc0", "c0")), LinkedAudio.find(p),
+                "o som.m4a alinhado já vem vinculado; o que foi desvinculado anda sozinho");
+    }
+
+    @Test
+    void dividirOVideoDivideAsDuasTrilhas() {
+        // vídeo com 2 trilhas de som separadas (áudio 1 e áudio 2), cada uma numa faixa: as duas ganham o pedaço novo
+        String json = """
+            {"format":"newzeditor-project","formatVersion":12,"timeUnit":"ms",
+             "media":[{"id":"m1","path":"midia/jogo.mp4","durationMs":12000},
+                      {"id":"a1","path":"midia/jogo (áudio 1).m4a","durationMs":12000},
+                      {"id":"a2","path":"midia/jogo (áudio 2).m4a","durationMs":12000}],
+             "tracks":[
+               {"id":"t1","kind":"any","clips":[{"id":"s1","mediaId":"a1","timelineStartMs":0,"sourceInMs":0,"sourceOutMs":4000}]},
+               {"id":"t2","kind":"any","clips":[{"id":"z1","mediaId":"a2","timelineStartMs":0,"sourceInMs":0,"sourceOutMs":4000}]},
+               {"id":"v1","kind":"video","main":true,"clips":[{"id":"c1","mediaId":"m1","sourceInMs":0,"sourceOutMs":4000}]}],
+             "captions":[]}
+            """;
+        Project p = ProjectFile.parse(json, new ArrayList<>());
+        assertEquals(2, LinkedAudio.find(p).size());
+        change(p, () -> ClipEdit.split(p, 2000, "c1"));
+        assertEquals(2, p.track("t1").clips.size(), "a trilha 1 foi dividida");
+        assertEquals(2, p.track("t2").clips.size(), "a trilha 2 também");
+        assertEquals(4, LinkedAudio.find(p).size());
     }
 }

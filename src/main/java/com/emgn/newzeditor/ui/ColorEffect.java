@@ -58,8 +58,12 @@ final class ColorEffect {
         @Override public void handle(long now) {
             flip = !flip;
             for (Node n : WITH_EFFECT) {
-                if (!(n instanceof javafx.scene.media.MediaView mv) || mv.getMediaPlayer() == null
-                        || mv.getMediaPlayer().getStatus() != javafx.scene.media.MediaPlayer.Status.PLAYING) continue;
+                // a prévia da principal (ImageView com quadros escritos pelo leitor) também precisa: com efeito, a imagem
+                // nova não aparecia (a prévia parecia travada ou estranha com saturação e outras cores)
+                boolean playing = n instanceof javafx.scene.image.ImageView && n.isVisible()
+                        || n instanceof javafx.scene.media.MediaView mv && mv.getMediaPlayer() != null
+                        && mv.getMediaPlayer().getStatus() == javafx.scene.media.MediaPlayer.Status.PLAYING;
+                if (!playing) continue;
                 Effect e = n.getEffect();
                 if (e instanceof Blend b) b.setOpacity(flip ? 1 : 0.99999);
                 else if (e instanceof javafx.scene.effect.GaussianBlur gb) gb.setRadius(gb.getRadius() + (flip ? 1e-4 : -1e-4));

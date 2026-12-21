@@ -48,7 +48,7 @@ class FormatV7Test {
         String out = ProjectFile.toJson(p);
         assertEquals(out, ProjectFile.toJson(ProjectFile.parse(out, new ArrayList<>())));
         assertTrue(out.contains("\"fadeInMs\": 1000") && out.contains("\"fadeOutMs\": 2000"), out);
-        assertTrue(FormatV2Test.schema(FormatV12Test.SCHEMA).validate(new ObjectMapper().readTree(out)).isEmpty());
+        assertTrue(FormatV2Test.schema(FormatV13Test.SCHEMA).validate(new ObjectMapper().readTree(out)).isEmpty());
         // sem fade: o campo não vai para o arquivo
         p.clip("c1").fadeInMs = null;
         p.clip("c1").fadeOutMs = 0L;

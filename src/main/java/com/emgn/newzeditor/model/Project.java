@@ -12,7 +12,7 @@ import java.util.List;
  */
 public final class Project {
     public static final String FORMAT = "newzeditor-project";
-    public static final int FORMAT_VERSION = 12;
+    public static final int FORMAT_VERSION = 13;
     public static final String TIME_UNIT = "ms";
 
     public String title;
@@ -353,6 +353,31 @@ public final class Project {
         public double[] corners;
         public static final double[] SQUARE = {0, 0, 1, 0, 1, 1, 0, 1};
         public static final double MIN_CORNER = -1, MAX_CORNER = 2;
+        /**
+         * Recorte (v13, opcional): quanto tirar de cada lado, em fração da imagem: {esquerda, em cima, direita, embaixo}.
+         * O que sobra fica no mesmo lugar da tela; o resto fica transparente (por cima) ou preto (na principal).
+         */
+        public double[] crop;
+        /** Cada lado tira no máximo isto, e sobra pelo menos {@link #MIN_KEEP} da imagem. */
+        public static final double MAX_CROP = 0.98, MIN_KEEP = 0.02;
+
+        /** Tem recorte? */
+        public boolean hasCrop() {
+            if (crop == null || crop.length != 4) return false;
+            for (double v : crop) if (v > 1e-6) return true;
+            return false;
+        }
+        public double cropL() { return hasCrop() ? crop[0] : 0; }
+        public double cropT() { return hasCrop() ? crop[1] : 0; }
+        public double cropR() { return hasCrop() ? crop[2] : 0; }
+        public double cropB() { return hasCrop() ? crop[3] : 0; }
+        /** O recorte é possível (cada lado de 0 a 0,98 e sobra pelo menos 2 % em cada direção)? */
+        public static boolean cropOk(double[] c) {
+            if (c == null) return true;
+            if (c.length != 4) return false;
+            for (double v : c) if (!(v >= 0 && v <= MAX_CROP)) return false;
+            return c[0] + c[2] <= 1 - MIN_KEEP + 1e-9 && c[1] + c[3] <= 1 - MIN_KEEP + 1e-9;
+        }
 
         /** Tem cantos fora do lugar? */
         public boolean hasCorners() {
@@ -431,7 +456,7 @@ public final class Project {
         }
 
         public boolean isIdentity() {
-            return Math.abs(x - 0.5) < 1e-6 && Math.abs(y - 0.5) < 1e-6 && Math.abs(scale - 1) < 1e-6 && Math.abs(norm(rotation)) < 1e-6 && !flipH && !flipV && !hasCorners();
+            return Math.abs(x - 0.5) < 1e-6 && Math.abs(y - 0.5) < 1e-6 && Math.abs(scale - 1) < 1e-6 && Math.abs(norm(rotation)) < 1e-6 && !flipH && !flipV && !hasCorners() && !hasCrop();
         }
 
         /** Giro entre -180 e 180. */
@@ -446,12 +471,14 @@ public final class Project {
             Transform t = new Transform();
             t.x = x; t.y = y; t.scale = scale; t.rotation = rotation; t.flipH = flipH; t.flipV = flipV;
             t.corners = hasCorners() ? corners.clone() : null;
+            t.crop = hasCrop() ? crop.clone() : null;
             return t;
         }
 
         @Override public boolean equals(Object o) {
             return o instanceof Transform t && t.x == x && t.y == y && t.scale == scale && t.rotation == rotation && t.flipH == flipH && t.flipV == flipV
-                    && java.util.Arrays.equals(hasCorners() ? corners : null, t.hasCorners() ? t.corners : null);
+                    && java.util.Arrays.equals(hasCorners() ? corners : null, t.hasCorners() ? t.corners : null)
+                    && java.util.Arrays.equals(hasCrop() ? crop : null, t.hasCrop() ? t.crop : null);
         }
 
         @Override public int hashCode() { return java.util.Objects.hash(x, y, scale, rotation, flipH, flipV, java.util.Arrays.hashCode(hasCorners() ? corners : null)); }

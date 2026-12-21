@@ -52,7 +52,7 @@ class FormatV12Test {
         assertTrue(pr.stream().noneMatch(Problem::isError), pr.toString());
         assertEquals(Boolean.TRUE, p.clip("jg1").unlinked);
         String out = ProjectFile.toJson(p);
-        assertTrue(out.contains("\"unlinked\": true") && out.contains("\"formatVersion\": 12"), out);
+        assertTrue(out.contains("\"unlinked\": true") && out.contains("\"formatVersion\": 13"), out);
         assertEquals(out, ProjectFile.toJson(ProjectFile.parse(out, new ArrayList<>())));
         // só na v12
         String inV11 = FormatV2Test.problems(json.replace("\"formatVersion\":12", "\"formatVersion\":11")).toString();
@@ -62,7 +62,8 @@ class FormatV12Test {
     @Test
     void desvinculadoAndaSozinho() {
         Project p = ProjectFile.parse(v12(",\"unlinked\":true"), new ArrayList<>());
-        assertEquals(List.of(new LinkedAudio.Link("jg2", "c2")), LinkedAudio.find(p), "jg1 desvinculado; a voz nunca liga");
+        assertEquals(List.of(new LinkedAudio.Link("vz1", "c1"), new LinkedAudio.Link("jg2", "c2"), new LinkedAudio.Link("vz2", "c2")), LinkedAudio.find(p),
+                "jg1 desvinculado; a voz (mesmo tamanho, alinhada) já vem vinculada");
         Project before = ProjectFile.copy(p);
         p.track("jg").clips.remove(p.clip("jg1"));
         LinkedAudio.follow(before, p);

@@ -131,15 +131,15 @@ final class AutoTest {
     private void analyzePlayback(long wallMs) {
         Project p = app.project;
         Timeline tl = new Timeline(p);
-        if (app.player.recoveries() > 0) line("   (o player deu erro e foi recriado " + app.player.recoveries() + " vez(es))");
+        if (app.player.recoveries() > 0) line("   (leitor de quadros recomeçado " + app.player.recoveries() + " vez(es))");
         if (app.player.lastError() != null) fail("erro do player: " + app.player.lastError());
         line("   Leituras do relógio do player: " + ticks.size()
                 + (app.player.ignoredReadings() > 0 ? " (" + app.player.ignoredReadings() + " leitura(s) errada(s) logo após o corte, ignorada(s); a última dizia " + app.player.lastIgnoredMs() + " ms no original)" : ""));
         check(ticks.size() > 100, "a prévia tocou (" + ticks.size() + " leituras)");
         if (app.player.standbyFixes() > 0)
             line("   (o player reserva saiu do lugar antes do corte e foi recolocado " + app.player.standbyFixes() + " vez(es))");
-        check(jumpInjected && app.player.ignoredReadings() > 0,
-                "defeito do player imitado (pulo para o fim do arquivo 0,3 s depois do corte): a prévia percebeu e seguiu tocando");
+        check(jumpInjected && app.player.recoveries() > 0,
+                "defeito imitado (o leitor de quadros para de mandar imagem 0,3 s depois do corte): a prévia percebeu e recomeçou a leitura");
 
         // nenhuma leitura dentro do trecho removido (tolerância de 60 ms nas bordas)
         int outside = 0;
@@ -1486,6 +1486,11 @@ final class AutoTest {
             double top = Math.min(tv.yOf(tx), tv.yOf(vo)) - 15, bottom = Math.max(tv.yOf(tx), tv.yOf(vo)) + 15;
             tv.shiftBoxForTest(tv.xOf(200), top, tv.xOf(xs2 + 3000), bottom);
             check(tv.selection().equals(java.util.Set.of(xid, oid)), "Shift + arrastar faz uma caixa que escolhe os dois (" + tv.selection() + ")");
+            // sem tecla: clicar no vazio tira a escolha; arrastar no vazio faz a caixa
+            tv.clickForTest(tv.xOf(200), top, false, false, 1);
+            check(tv.selection().isEmpty(), "clicar no vazio da faixa tira a escolha (" + tv.selection() + ")");
+            tv.boxForTest(tv.xOf(200), top, tv.xOf(xs2 + 3000), bottom);
+            check(tv.selection().equals(java.util.Set.of(xid, oid)), "arrastar no vazio (sem tecla) faz a caixa que escolhe os dois (" + tv.selection() + ")");
             app.deleteSelected();
             check(app.project.clip(xid) == null && app.project.clip(oid) == null, "Delete apaga os itens escolhidos");
             check(app.project.track(tx) == null && app.project.track(vo) == null, "e as faixas que ficaram vazias somem");
@@ -1731,7 +1736,7 @@ final class AutoTest {
         long from = Long.parseLong(System.getenv().getOrDefault("NEWZ_AUTOTESTE_DE", "100000"));
         long secs = Long.parseLong(System.getenv().getOrDefault("NEWZ_AUTOTESTE_SEG", "30"));
         line("W) PRÉVIA CONGELANDO? toca " + secs + " s a partir de " + Main.fmt(from));
-        javafx.scene.media.MediaView mv = app.player.viewForTest();
+        javafx.scene.image.ImageView mv = app.player.viewForTest();
         app.player.seek(from);
         after(2500, () -> {
             javafx.scene.SnapshotParameters sp = new javafx.scene.SnapshotParameters();
@@ -1744,10 +1749,8 @@ final class AutoTest {
             app.player.play();
             javafx.animation.Timeline probe = new javafx.animation.Timeline(new javafx.animation.KeyFrame(javafx.util.Duration.millis(100), e -> {
                 long now = System.nanoTime();
-                javafx.scene.image.WritableImage img = mv.snapshot(sp, null);
-                long h = 1125899906842597L;
-                javafx.scene.image.PixelReader pr = img.getPixelReader();
-                for (int y = 0; y < (int) img.getHeight(); y++) for (int x = 0; x < (int) img.getWidth(); x++) h = 31 * h + pr.getArgb(x, y);
+                // quadro novo = o instante do original mostrado mudou (comparar a imagem dava parada falsa em gravação de tela parada)
+                long h = app.player.mediaMsForTest() * 31 + app.player.viewForTest().getImage().hashCode();
                 long pos = app.player.positionMs();
                 if (h != st[0] || st[1] < 0) {
                     if (st[1] >= 0) {

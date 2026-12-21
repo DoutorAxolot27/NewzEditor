@@ -43,6 +43,9 @@ public final class ProjectFile {
     private static final ThreadLocal<Boolean> V10 = ThreadLocal.withInitial(() -> false);
     /** Versão do arquivo sendo lido é 11 ou mais (texto colorido). */
     private static final ThreadLocal<Boolean> V11 = ThreadLocal.withInitial(() -> false);
+    /** v13: o transform aceita "crop" (recorte). */
+    private static final ThreadLocal<Boolean> V13 = ThreadLocal.withInitial(() -> false);
+    private static final Set<String> TRANSFORM_KEYS_V13 = Set.of("x", "y", "scale", "rotation", "flipH", "flipV", "corners", "crop");
     private static final Set<String> OUTPUT_KEYS = Set.of("width", "height", "fps");
     private static final Set<String> MEDIA_KEYS = Set.of("id", "path", "durationMs", "sizeBytes", "label");
     private static final Set<String> TRACK_KEYS = Set.of("id", "kind", "main", "label", "muted", "hidden", "locked", "volume", "clips");
@@ -134,6 +137,7 @@ public final class ProjectFile {
         boolean v12 = version != null && version >= 12;
         V10.set(version != null && version >= 10);
         V11.set(version != null && version >= 11);
+        V13.set(version != null && version >= 13);
         f.unknown(root, v1 ? ROOT_KEYS_V1 : v5 ? ROOT_KEYS_V5 : v3 ? ROOT_KEYS_V3 : ROOT_KEYS_V2, "raiz");
         if (unit != null && !Project.TIME_UNIT.equals(unit))
             problems.add(Problem.error(Kind.STRUCTURE, "raiz", "timeUnit deve ser \"ms\" (milissegundos inteiros)"));
@@ -396,7 +400,7 @@ public final class ProjectFile {
         String tw = w + ".transform";
         JsonObject o = f.object(e, tw);
         if (o == null) return null;
-        f.unknown(o, v9 ? TRANSFORM_KEYS_V9 : TRANSFORM_KEYS, tw);
+        f.unknown(o, V13.get() ? TRANSFORM_KEYS_V13 : v9 ? TRANSFORM_KEYS_V9 : TRANSFORM_KEYS, tw);
         Project.Transform t = new Project.Transform();
         Double v;
         if ((v = f.number(o, "x", tw, false)) != null) t.x = v;
@@ -407,7 +411,22 @@ public final class ProjectFile {
         if ((b = f.bool(o, "flipH", tw)) != null) t.flipH = b;
         if ((b = f.bool(o, "flipV", tw)) != null) t.flipV = b;
         if (v9 && o.has("corners")) t.corners = readCorners(f, o.get("corners"), tw + ".corners");
+        if (V13.get() && o.has("crop")) t.crop = readCrop(f, o.get("crop"), tw + ".crop");
         return t;
+    }
+
+    /** [esquerda, em cima, direita, embaixo]: quanto tirar de cada lado, em fração da imagem (v13). */
+    private static double[] readCrop(Fields f, JsonElement e, String w) {
+        if (e == null || e.isJsonNull()) return null;
+        String err = "precisa ser uma lista de 4 números [esquerda, em cima, direita, embaixo] (quanto tirar de cada lado, de 0 a 0,98)";
+        if (!e.isJsonArray() || e.getAsJsonArray().size() != 4) { f.error(w, err); return null; }
+        double[] c = new double[4];
+        for (int i = 0; i < 4; i++) {
+            JsonElement n = e.getAsJsonArray().get(i);
+            if (!n.isJsonPrimitive() || !n.getAsJsonPrimitive().isNumber()) { f.error(w, err); return null; }
+            c[i] = n.getAsDouble();
+        }
+        return c;
     }
 
     /** [[x, y], [x, y], [x, y], [x, y]]: os 4 cantos (v9). */
@@ -445,6 +464,11 @@ public final class ProjectFile {
                 a.add(p);
             }
             o.add("corners", a);
+        }
+        if (t.hasCrop()) {
+            JsonArray a = new JsonArray();
+            for (double v : t.crop) a.add(round(v, 4));
+            o.add("crop", a);
         }
         return o;
     }

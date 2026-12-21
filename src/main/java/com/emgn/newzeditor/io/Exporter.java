@@ -850,6 +850,7 @@ public final class Exporter {
     public static String transformFilters(Project.Transform t) {
         if (t == null || t.isIdentity()) return "";
         StringBuilder sb = new StringBuilder(",format=rgba");
+        if (t.hasCrop()) sb.append(cropFilters(t.crop));
         if (Math.abs(t.scale - 1) > 1e-6) sb.append(",scale=trunc(iw*").append(fmt(t.scale)).append("):trunc(ih*").append(fmt(t.scale)).append(")");
         if (t.hasCorners()) sb.append(cornerFilters(t.corners));
         if (t.flipH) sb.append(",hflip");
@@ -882,6 +883,16 @@ public final class Exporter {
               .append(":y").append(i).append("=H*").append(fmt((p[1] - top) / (2 * hb[1])));
         }
         return sb.append(":sense=destination:interpolation=linear").toString();
+    }
+
+    /**
+     * Recorte (v13): corta a parte pedida e põe de volta uma borda transparente do mesmo tamanho, assim a imagem
+     * continua do tamanho e no lugar de antes (igual à prévia, que só esconde o resto).
+     */
+    static String cropFilters(double[] c) {
+        double kw = 1 - c[0] - c[2], kh = 1 - c[1] - c[3];
+        return ",crop=w=iw*" + fmt(kw) + ":h=ih*" + fmt(kh) + ":x=iw*" + fmt(c[0]) + ":y=ih*" + fmt(c[1])
+                + ",pad=w=ceil(iw/" + fmt(kw) + "):h=ceil(ih/" + fmt(kh) + "):x=ow*" + fmt(c[0]) + ":y=oh*" + fmt(c[1]) + ":color=black@0";
     }
 
     /** Onde a imagem fica no overlay: o meio dela em x/y do quadro (sem transformação, no meio). */

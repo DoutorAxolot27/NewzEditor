@@ -1,0 +1,162 @@
+package com.emgn.newzeditor.io;
+
+import java.io.BufferedReader;
+import java.io.DataInputStream;
+import java.io.EOFException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Lê os quadros de um vídeo a partir de um ponto, com o ffmpeg, um pouco à frente de quem mostra (ideia do Concat):
+ * o ffmpeg decodifica em BGRA e manda pelo cano; uma fila curta guarda os próximos quadros. Quem mostra pega o
+ * quadro da hora pelo relógio do som; quadro atrasado é pulado, nunca espera. Com a cópia leve da prévia (todo
+ * quadro é quadro-chave) começar de qualquer ponto é imediato.
+ */
+public final class FrameReader implements AutoCloseable {
+
+    /** Um quadro: instante no arquivo (ms) e os pixels BGRA. */
+    public record Frame(long srcMs, byte[] bgra) {}
+
+    /** Quadros por segundo da prévia. */
+    public static final double FPS = 30;
+    /** Quadros guardados à frente (~0,4 s). */
+    static final int AHEAD = 12;
+    private static final Pattern SIZE = Pattern.compile("Video: rawvideo.*?, (\\d{2,5})x(\\d{2,5})");
+
+    public final Path file;
+    public final long startMs;
+    public final boolean image;
+    /** De quanto em quanto tempo do arquivo vem um quadro (ms). */
+    public final double stepMs;
+    private final ArrayBlockingQueue<Frame> queue = new ArrayBlockingQueue<>(AHEAD);
+    private final CountDownLatch sized = new CountDownLatch(1);
+    private volatile int width, height;
+    private volatile boolean closed, ended;
+    private volatile Process proc;
+    private Frame head;
+    private final long openedNanos = System.nanoTime();
+    private volatile long firstFrameNanos;
+
+    /**
+     * @param speed velocidade do trecho: acima de 1 lê menos quadros do arquivo (continua 30 por segundo na tela)
+     * @param maxWidth largura máxima dos quadros (a prévia é pequena; menos bytes no cano)
+     */
+    public FrameReader(Path file, long startMs, double speed, boolean image, int maxWidth) {
+        this.file = file;
+        this.startMs = image ? 0 : Math.max(0, startMs);
+        this.image = image;
+        double s = Math.max(1, speed);
+        this.stepMs = 1000.0 * s / FPS;
+        List<String> cmd = new ArrayList<>(List.of(Exporter.ffmpeg(), "-hide_banner", "-nostdin", "-loglevel", "info"));
+        if (!image) cmd.addAll(List.of("-ss", String.format(Locale.ROOT, "%.3f", this.startMs / 1000.0)));
+        cmd.addAll(List.of("-threads", "2", "-i", file.toString(), "-map", "0:v:0", "-an", "-sn", "-dn"));
+        String fps = String.format(Locale.ROOT, "%.4f", FPS / s);
+        cmd.addAll(List.of("-vf", image ? "scale='min(" + maxWidth + ",iw)':-2" : "scale='min(" + maxWidth + ",iw)':-2,fps=" + fps));
+        if (image) cmd.addAll(List.of("-frames:v", "1"));
+        cmd.addAll(List.of("-f", "rawvideo", "-pix_fmt", "bgra", "-"));
+        Thread t = new Thread(() -> run(cmd), "newz-quadros");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void run(List<String> cmd) {
+        try {
+            Process p = new ProcessBuilder(cmd).start();
+            proc = p;
+            if (closed) { p.destroyForcibly(); return; }
+            Thread err = new Thread(() -> readErr(p), "newz-quadros-log");
+            err.setDaemon(true);
+            err.start();
+            if (!sized.await(15, TimeUnit.SECONDS) || width == 0) { ended = true; return; }
+            int n = width * height * 4;
+            DataInputStream in = new DataInputStream(new java.io.BufferedInputStream(p.getInputStream(), 1 << 20));
+            for (long k = 0; !closed; k++) {
+                byte[] buf = new byte[n];
+                try {
+                    in.readFully(buf);
+                } catch (EOFException e) {
+                    break;
+                }
+                if (firstFrameNanos == 0) firstFrameNanos = System.nanoTime();
+                long ms = startMs + Math.round(k * stepMs);
+                while (!closed && !queue.offer(new Frame(ms, buf), 100, TimeUnit.MILLISECONDS)) { /* espera quem mostra */ }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            ended = true;
+            Process p = proc;
+            if (p != null) p.destroyForcibly();
+        }
+    }
+
+    private void readErr(Process p) {
+        boolean output = false;
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getErrorStream(), StandardCharsets.UTF_8))) {
+            for (String line; (line = r.readLine()) != null; ) {
+                if (line.startsWith("Output #0")) output = true;
+                if (output && width == 0) {
+                    Matcher m = SIZE.matcher(line);
+                    if (m.find()) {
+                        width = Integer.parseInt(m.group(1));
+                        height = Integer.parseInt(m.group(2));
+                        sized.countDown();
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            sized.countDown();
+        }
+    }
+
+    public int width() { return width; }
+    public int height() { return height; }
+    /** O ffmpeg terminou (fim do arquivo ou erro) e a fila acabou. */
+    public boolean finished() { return ended && queue.isEmpty(); }
+    /** Já chegou pelo menos um quadro. */
+    public boolean started() { return head != null || !queue.isEmpty(); }
+    /** Quanto tempo o primeiro quadro levou para chegar (ms; -1 se ainda não chegou). */
+    public long firstFrameDelayMs() { return firstFrameNanos == 0 ? -1 : (firstFrameNanos - openedNanos) / 1_000_000; }
+    /** Instante do último quadro pronto na fila (ou do mostrado), em ms do arquivo; -1 sem nenhum. */
+    public long readyUntilMs() {
+        Frame last = null;
+        for (Frame f : queue) last = f;
+        if (last != null) return last.srcMs;
+        return head == null ? -1 : head.srcMs;
+    }
+
+    /**
+     * O quadro para o instante {@code srcMs} do arquivo: joga fora os que já passaram e devolve o mais novo cujo
+     * tempo chegou (null se ainda não chegou nenhum). Nunca espera.
+     */
+    public Frame frameAt(long srcMs) {
+        if (image) {
+            Frame f = queue.poll();
+            if (f != null) head = f;
+            return head;
+        }
+        for (Frame next; (next = queue.peek()) != null && next.srcMs <= srcMs + stepMs / 2; ) head = queue.poll();
+        if (head == null) {
+            // ainda antes do primeiro quadro (ex.: a agulha voltou um pouco): mostra o primeiro que tiver
+            Frame first = queue.peek();
+            if (first != null && first.srcMs - srcMs < 400) head = queue.poll();
+        }
+        return head;
+    }
+
+    @Override public void close() {
+        closed = true;
+        queue.clear();
+        Process p = proc;
+        if (p != null) p.destroyForcibly();
+    }
+}

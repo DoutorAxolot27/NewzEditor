@@ -675,6 +675,11 @@ public final class TimelineView extends Pane {
     /** Bloco em que entrou com clique duplo (cada item anda sozinho); null = fora. */
     private String insideGroup;
     private boolean boxing;
+    /** Onde foi o clique que pode virar caixa de seleção (se não arrastar, a agulha vai para lá). */
+    private long boxClickMs;
+    private String boxTrack;
+    /** Arrastar menos que isto no vazio conta como clique, não como caixa. */
+    static final double BOX_MIN_PX = 4;
     private double boxX0, boxY0, boxX1, boxY1;
     private Consumer<Set<String>> onSelection = s -> {};
 
@@ -843,10 +848,13 @@ public final class TimelineView extends Pane {
                 draw();
                 return;
             }
-            if (primary && hitClip == null && e.isShiftDown()) {
-                // Shift + arrastar no vazio: caixa de seleção
+            if (primary && hitClip == null && r != null && r.track() != null) {
+                // arrastar no vazio de uma faixa: caixa de seleção (sem tecla). Se soltar sem arrastar, é um clique:
+                // limpa a escolha e leva a agulha para lá (ver released)
                 boxing = true;
                 boxX0 = boxX1 = x; boxY0 = boxY1 = y;
+                boxClickMs = ms;
+                boxTrack = r.track().id;
                 return;
             }
             if (primary) {
@@ -931,7 +939,22 @@ public final class TimelineView extends Pane {
             draw();
             return;
         }
-        if (boxing) { boxX1 = e.getX(); boxY1 = e.getY(); finishBox(); return; }
+        if (boxing) {
+            boxX1 = e.getX(); boxY1 = e.getY();
+            if (Math.hypot(boxX1 - boxX0, boxY1 - boxY0) < BOX_MIN_PX) {
+                // foi só um clique no vazio: tira a escolha e leva a agulha para lá
+                boxing = false;
+                if (insideGroup != null) { onDragInfo.accept(t("Saiu do bloco")); insideGroup = null; }
+                if (!selection.isEmpty()) { selection.clear(); onSelection.accept(selection()); }
+                selectedTrack = boxTrack;
+                onTrackSelected.accept(selectedTrack);
+                onSeek.accept(boxClickMs);
+                draw();
+                return;
+            }
+            finishBox();
+            return;
+        }
         if (scrubbing) {
             scrubbing = false;
             scrubMs = -1;
@@ -942,6 +965,17 @@ public final class TimelineView extends Pane {
         Grab g = grab;
         if (!dragging) {
             grab = null;
+            // clique (sem arrastar) num item que estava numa escolha de vários: fica escolhido só ele (e o bloco dele).
+            // Antes a escolha antiga continuava e o Delete apagava todos.
+            if (g.id() != null && project != null && project.clip(g.id()) != null && !e.isShiftDown() && !e.isControlDown()) {
+                List<String> only = members(g.id());
+                if (selection.size() != only.size() || !selection.containsAll(only)) {
+                    selection.clear();
+                    selection.addAll(only);
+                    onSelection.accept(selection());
+                    draw();
+                }
+            }
             onSeek.accept(xToMs(g.x()));
             return;
         }
@@ -1311,6 +1345,13 @@ public final class TimelineView extends Pane {
     void clickForTest(double x, double y, boolean shift, boolean ctrl, int clicks) {
         fire(MouseEvent.MOUSE_PRESSED, x, y, shift, ctrl, false, clicks);
         fire(MouseEvent.MOUSE_RELEASED, x, y, shift, ctrl, false, clicks);
+    }
+
+    /** Arrastar no vazio sem tecla: caixa de seleção. */
+    void boxForTest(double x0, double y0, double x1, double y1) {
+        fire(MouseEvent.MOUSE_PRESSED, x0, y0, false, false, false, 1);
+        for (int i = 1; i <= 6; i++) fire(MouseEvent.MOUSE_DRAGGED, x0 + (x1 - x0) * i / 6, y0 + (y1 - y0) * i / 6, false, false, false, 1);
+        fire(MouseEvent.MOUSE_RELEASED, x1, y1, false, false, false, 1);
     }
 
     /** Shift + arrastar no vazio: caixa de seleção. */

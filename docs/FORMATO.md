@@ -1,4 +1,4 @@
-# Formato de projeto NewzEditor, versão 12
+# Formato de projeto NewzEditor, versão 13
 
 Um projeto é **um arquivo `.newz.json`** dentro de uma pasta, com as mídias ao lado (normalmente em `midia/`).
 
@@ -9,7 +9,7 @@ meu-video/
     └── clipe.mp4
 ```
 
-Esquema: `formato/newzeditor-projeto.v12.schema.json`. A v12 é a v11 com o **áudio desvinculado** (`unlinked`: o áudio separado de um vídeo não anda mais junto com ele; veja [Áudio vinculado](#áudio-vinculado-e-desvinculado-v12)). A v11 é a v10 com o **texto colorido** (`text.colorCycle`: o texto troca de cor sozinho; veja [Texto colorido](#texto-colorido-v11)). A v10 é a v9 com os **filtros** em `color` (`blur` desfoque, `sepia` amarelar, `hue` girar a cor) e os **marcadores pessoais** (`personal`: anotação só para o usuário; veja [Filtros e marcadores pessoais](#filtros-e-marcadores-pessoais-v10)). A v9 é a v8 com a **perspectiva e os 4 cantos** da imagem (`transform.corners`: "deixar de lado" e distorcer livre; veja [Perspectiva e 4 cantos](#perspectiva-e-4-cantos-v9)). A v8 trouxe a **posição e o tamanho** da imagem (`transform`: mover, redimensionar, girar e espelhar; veja [Posição e tamanho](#posição-e-tamanho-v8)). A v7 trouxe o **fade** do trecho (`fadeInMs`, `fadeOutMs`: som e imagem, em vídeo, imagem, som e texto; veja [Fade](#fade-v7)). A v6 trouxe a **velocidade do trecho** (`speed`; veja [Velocidade](#velocidade-v6)). A v5 trouxe os **marcadores** (pedidos deixados na timeline para a IA; veja [Marcadores](#marcadores-v5)). A v4 trouxe as **faixas livres** (qualquer item em qualquer faixa extra) e **Ajustar cores** nos trechos (veja [Faixas livres e cores](#faixas-livres-e-cores-v4)). As versões 1 a 11 (`newzeditor-projeto.v1.schema.json` … `v11`) continuam abrindo; ao salvar, o editor grava na v12 e guarda o original como `.v11.bak` (ou `.v1.bak` … `.v10.bak`).
+Esquema: `formato/newzeditor-projeto.v13.schema.json`. A v13 é a v12 com o **recorte** da imagem (`transform.crop`: mostrar só uma parte do vídeo ou imagem; veja [Recorte](#recorte-v13)). A v12 é a v11 com o **áudio desvinculado** (`unlinked`: o áudio separado de um vídeo não anda mais junto com ele; veja [Áudio vinculado](#áudio-vinculado-e-desvinculado-v12)). A v11 é a v10 com o **texto colorido** (`text.colorCycle`: o texto troca de cor sozinho; veja [Texto colorido](#texto-colorido-v11)). A v10 é a v9 com os **filtros** em `color` (`blur` desfoque, `sepia` amarelar, `hue` girar a cor) e os **marcadores pessoais** (`personal`: anotação só para o usuário; veja [Filtros e marcadores pessoais](#filtros-e-marcadores-pessoais-v10)). A v9 é a v8 com a **perspectiva e os 4 cantos** da imagem (`transform.corners`: "deixar de lado" e distorcer livre; veja [Perspectiva e 4 cantos](#perspectiva-e-4-cantos-v9)). A v8 trouxe a **posição e o tamanho** da imagem (`transform`: mover, redimensionar, girar e espelhar; veja [Posição e tamanho](#posição-e-tamanho-v8)). A v7 trouxe o **fade** do trecho (`fadeInMs`, `fadeOutMs`: som e imagem, em vídeo, imagem, som e texto; veja [Fade](#fade-v7)). A v6 trouxe a **velocidade do trecho** (`speed`; veja [Velocidade](#velocidade-v6)). A v5 trouxe os **marcadores** (pedidos deixados na timeline para a IA; veja [Marcadores](#marcadores-v5)). A v4 trouxe as **faixas livres** (qualquer item em qualquer faixa extra) e **Ajustar cores** nos trechos (veja [Faixas livres e cores](#faixas-livres-e-cores-v4)). As versões 1 a 12 (`newzeditor-projeto.v1.schema.json` … `v12`) continuam abrindo; ao salvar, o editor grava na v13 e guarda o original como `.v12.bak` (ou `.v1.bak` … `.v11.bak`).
 
 ## Regras principais
 
@@ -52,7 +52,7 @@ Trecho de vídeo ou imagem (principal ou por cima) pode mudar de lugar, de taman
 
 ## Áudio vinculado e desvinculado (v12)
 
-O áudio separado de um vídeo (arquivo "… (áudio N).m4a", criado ao separar os áudios, com o mesmo tamanho do vídeo) anda junto com o trecho do vídeo na principal quando os dois estão alinhados: mover, cortar ou apagar um faz o mesmo no outro. Um som seu com outro nome (ex.: a dublagem "voz.m4a") nunca é vinculado.
+O áudio separado de um vídeo (arquivo "… (áudio N).m4a", criado ao separar os áudios, com o mesmo tamanho do vídeo) anda junto com o trecho do vídeo na principal quando os dois estão alinhados: mover, cortar ou apagar um faz o mesmo no outro. Um som com outro nome e o mesmo tamanho do vídeo (ex.: "jogo.m4a" ou a dublagem "voz.m4a") também já vem vinculado quando está alinhado com o corte.
 
 Para o áudio andar sozinho, ponha `"unlinked": true` no trecho do áudio (no editor: botão direito > Desvincular áudio e vídeo). Sem o campo = vinculado.
 
@@ -93,6 +93,18 @@ Dentro do `transform`, `"corners"` diz onde fica cada canto da imagem, em **fra�
 - **Livre**: cada canto em qualquer lugar (ex.: encaixar numa tela ou placa do vídeo), sem os cantos se cruzarem e sem perspectiva forte demais (o validador avisa).
 - A distorção vem depois do tamanho e antes do espelho e do giro; o meio da imagem continua sendo o ponto `x`, `y`. O que fica fora da imagem é transparente (na principal, preto). Prévia e MP4 fazem a mesma conta.
 - No editor: painel **Posição**, "Cantos da imagem na prévia": Tamanho, **Perspectiva** ou **Livre** (ou segure Ctrl ao puxar um canto); "Tirar distorção" volta ao normal.
+
+## Recorte (v13)
+
+Dentro do `transform`, `"crop": [esquerda, em cima, direita, embaixo]` diz quanto sai de cada lado da imagem, em **fração do tamanho dela** (0 a 0.98; sobra pelo menos 2 % em cada direção). Só a parte que fica aparece, **no mesmo lugar** de antes; o resto é transparente (na principal, preto).
+
+```json
+"transform": { "crop": [0.3, 0.3, 0.3, 0.3] }
+```
+
+- Sem recorte = sem o campo (ou `[0,0,0,0]`, que o editor não grava).
+- O recorte vem antes do tamanho, da distorção, do espelho e do giro (é recortado na imagem, e o que sobra se mexe junto). Prévia e MP4 fazem a mesma conta.
+- **Desfocar só uma parte** (esconder uma informação): uma cópia muda do mesmo trecho numa faixa por cima, no mesmo instante, com `"color": {"blur": 60}` e um `crop` em volta do que esconder. No editor: painel **Posição**, "Recortar" e o botão **Desfocar uma parte** (também no botão direito do item).
 - No editor: painel **Posição** ou as alças na prévia (arrastar move, cantos mudam o tamanho, a bolinha de cima gira).
 
 ## Fade (v7)
@@ -167,7 +179,7 @@ Marcadores são **pedidos que o usuário deixa em pontos do vídeo** para a IA f
 
 ## Modelos (blocos prontos)
 
-Um modelo fica em `modelos/<nome>/modelo.newz.json`, na pasta do editor (vale para todos os projetos), com as cópias das mídias em `modelos/<nome>/midia/`. O arquivo é um **projeto comum (v12)** com a faixa principal vazia (`"clips": []`) e `title` com o nome do modelo. Os itens ficam nas faixas extras, com `timelineStartMs` contado do **começo do modelo** (o 1º item começa em 0); com 2 ou mais itens, todos ficam num bloco (`groups` com um item, `label` = nome do modelo).
+Um modelo fica em `modelos/<nome>/modelo.newz.json`, na pasta do editor (vale para todos os projetos), com as cópias das mídias em `modelos/<nome>/midia/`. O arquivo é um **projeto comum (v13)** com a faixa principal vazia (`"clips": []`) e `title` com o nome do modelo. Os itens ficam nas faixas extras, com `timelineStartMs` contado do **começo do modelo** (o 1º item começa em 0); com 2 ou mais itens, todos ficam num bloco (`groups` com um item, `label` = nome do modelo).
 
 Para pôr um modelo num projeto a partir do instante `T` (ms):
 
@@ -239,7 +251,7 @@ O trecho de 4000 a 7000 do arquivo foi removido. Uma legenda com `clipId: "c2"` 
 
 ## O que o editor confere ao abrir e ao salvar
 
-- Estrutura igual ao esquema v12 (ou v1 a v11, para arquivos antigos). Ao abrir um arquivo v1 a v3, as faixas de áudio vão para antes da principal e as de vídeo e texto para depois, todas viram `"any"` e os nomes automáticos ("Música", "Texto"…) saem.
+- Estrutura igual ao esquema v13 (ou v1 a v12, para arquivos antigos). Ao abrir um arquivo v1 a v3, as faixas de áudio vão para antes da principal e as de vídeo e texto para depois, todas viram `"any"` e os nomes automáticos ("Música", "Texto"…) saem.
 - Texto: conteúdo, tamanho, posição, cores e tipos de animação válidos; `groupId` que existe em `groups` (bloco vazio gera aviso).
 - IDs repetidos; `mediaId` e `clipId` que não existem.
 - Uma, e só uma, faixa principal de vídeo.

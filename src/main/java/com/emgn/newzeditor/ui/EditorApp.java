@@ -134,7 +134,7 @@ public final class EditorApp extends Application {
     ProjectWatcher watcher;
 
     // prévia
-    final MediaView mediaView = new MediaView();
+    final javafx.scene.image.ImageView mediaView = new javafx.scene.image.ImageView();
     /** O quadro do vídeo na prévia (posição e tamanho das imagens contam nele). */
     PreviewFrame frame;
     final Label captionOverlay = new Label();
@@ -577,7 +577,7 @@ public final class EditorApp extends Application {
                 keys.menuItem("Desfazer"), keys.menuItem("Refazer"),
                 new javafx.scene.control.SeparatorMenuItem(),
                 keys.menuItem("Dividir no cursor"), keys.menuItem("Dividir só o trecho escolhido"), keys.menuItem("Entrada do trecho = cursor"), keys.menuItem("Saída do trecho = cursor"),
-                keys.menuItem("Nova legenda no cursor"), keys.menuItem("Apagar o selecionado"),
+                keys.menuItem("Nova legenda no cursor"), keys.menuItem("Apagar o selecionado"), keys.menuItem("Copiar"), keys.menuItem("Colar no cursor"), keys.menuItem("Duplicar"),
                 keys.menuItem("Mover trecho para antes"), keys.menuItem("Mover trecho para depois"),
                 new javafx.scene.control.SeparatorMenuItem(),
                 keys.menuItem("Importar mídia"),
@@ -2186,6 +2186,94 @@ public final class EditorApp extends Application {
     }
 
     /** Botão direito num item da timeline. */
+    /** O que foi copiado com Ctrl+C: uma cópia do projeto naquela hora e os IDs escolhidos. */
+    private Project copiedFrom;
+    private List<String> copiedIds = List.of();
+
+    /** Itens escolhidos na timeline (ou o último trecho escolhido), na ordem do projeto. */
+    private List<String> chosenClipIds() {
+        java.util.Set<String> sel = timelineView.selection();
+        List<String> out = new ArrayList<>();
+        for (Project.Clip c : project.allClips()) if (sel.contains(c.id)) out.add(c.id);
+        if (out.isEmpty() && selectedClip() != null) out.add(selectedClip().id);
+        return out;
+    }
+
+    /** Ctrl+C: guarda os itens escolhidos para colar depois (Ctrl+V), quantas vezes quiser. */
+    void copySelected() {
+        if (project == null) return;
+        List<String> ids = chosenClipIds();
+        if (ids.isEmpty()) { setStatus(t("Escolha um item na timeline para copiar")); return; }
+        copiedFrom = ProjectFile.copy(project);
+        copiedIds = ids;
+        setStatus(n(ids.size(), "1 item copiado", "{0} itens copiados") + " · " + t("{0} cola no cursor", keys.find("Colar no cursor").keys()));
+    }
+
+    /** Ctrl+V: cola o que foi copiado no cursor (o que era da principal entra no corte mais perto do cursor). */
+    void pasteAtCursor() {
+        if (project == null || copiedFrom == null || copiedIds.isEmpty()) { setStatus(t("Nada copiado ainda: escolha um item e copie ({0})", keys.find("Copiar").keys())); return; }
+        int at = insertIndexAtCursor();
+        boolean hasMain = copiedIds.stream().anyMatch(id -> copiedFrom.clip(id) != null && copiedFrom.clips.contains(copiedFrom.clip(id)));
+        long atMs = hasMain ? (at >= project.clips.size() ? new Timeline(project).mainTotalMs() : new Timeline(project).clipStartMs(at)) : player.positionMs();
+        pasteCopies(copiedFrom, copiedIds, atMs, at, t("colou {0} itens", copiedIds.size()));
+    }
+
+    /** Ctrl+D: faz uma cópia dos itens escolhidos logo depois deles. */
+    void duplicateSelected() {
+        if (project == null) return;
+        List<String> ids = chosenClipIds();
+        if (ids.isEmpty()) { setStatus(t("Escolha um item na timeline para duplicar")); return; }
+        Timeline tl = new Timeline(project);
+        long end = 0;
+        int at = -1;
+        for (String id : ids) {
+            Project.Clip c = project.clip(id);
+            end = Math.max(end, tl.clipStartMs(id) + c.durationMs());
+            if (project.clips.contains(c)) at = Math.max(at, project.clips.indexOf(c) + 1);
+        }
+        if (at >= 0) end = at >= project.clips.size() ? tl.mainTotalMs() : tl.clipStartMs(at);
+        pasteCopies(ProjectFile.copy(project), ids, end, at < 0 ? project.clips.size() : at, t("duplicou {0} itens", ids.size()));
+    }
+
+    private void pasteCopies(Project snap, List<String> ids, long atMs, int mainIndex, String what) {
+        List<String> made = new ArrayList<>();
+        edit(what, () -> made.addAll(ClipEdit.paste(project, ProjectFile.copy(snap), ids, atMs, mainIndex)));
+        if (made.isEmpty()) { setStatus(t("Não deu para colar aqui (faixa travada?)")); return; }
+        timelineView.select(made);
+        seekTo(atMs);
+        setStatus(n(made.size(), "1 item novo", "{0} itens novos") + undoHint());
+    }
+
+    /**
+     * Desfocar uma parte: faz uma cópia muda do vídeo ou imagem numa faixa por cima, no mesmo instante e lugar,
+     * desfocada e recortada no meio (ajuste o recorte para cobrir o que quer esconder). A cópia fica escolhida.
+     */
+    void blurPart(String clipId) {
+        Project.Clip c = project == null ? null : project.clip(clipId);
+        if (c == null || !PositionPanel.accepts(project, c)) return;
+        String id = nextId("c", project.allClips().stream().map(x -> x.id).toList());
+        long start = new Timeline(project).clipStartMs(c.id);
+        edit(t("desfocou uma parte de {0}", c.id), () -> {
+            Project.Clip b = ProjectFile.copy(project).clip(c.id);
+            b.id = id;
+            b.timelineStartMs = start;
+            b.groupId = null;
+            b.volume = 0.0; // o som já sai do original
+            b.fadeInMs = null;
+            b.fadeOutMs = null;
+            if (b.color == null) b.color = new Project.ColorAdjust();
+            b.color.blur = 60;
+            Project.Transform tf = b.tf().copy();
+            tf.crop = new double[]{0.3, 0.3, 0.3, 0.3};
+            b.transform = tf;
+            ClipEdit.placeOnFreeTrack(project, b, Project.TrackKind.VIDEO);
+        });
+        if (project.clip(id) == null) return;
+        timelineView.select(List.of(id));
+        selectClip(id);
+        setStatus(t("Cópia desfocada {0} por cima: ajuste o recorte no painel Posição para cobrir o que quer esconder", id) + undoHint());
+    }
+
     void clipMenu(String clipId, double sx, double sy) {
         Project.Clip c = project == null ? null : project.clip(clipId);
         if (c == null) return;
@@ -2201,6 +2289,10 @@ public final class EditorApp extends Application {
         }
         menu.getItems().add(new javafx.scene.control.SeparatorMenuItem());
         menu.getItems().add(Shortcuts.menuItem(t("Dividir no cursor"), keys.find("Dividir no cursor").keys(), this::splitAtCursor));
+        if (PositionPanel.accepts(project, c)) menu.getItems().add(Shortcuts.menuItem(t("Desfocar uma parte"), "", () -> blurPart(c.id)));
+        menu.getItems().add(Shortcuts.menuItem(t("Duplicar"), keys.find("Duplicar").keys(), this::duplicateSelected));
+        menu.getItems().add(Shortcuts.menuItem(t("Copiar"), keys.find("Copiar").keys(), this::copySelected));
+        if (copiedFrom != null) menu.getItems().add(Shortcuts.menuItem(t("Colar no cursor"), keys.find("Colar no cursor").keys(), this::pasteAtCursor));
         menu.setOnShown(ev -> { if (menu.getScene() != null) theme.apply(menu.getScene().getRoot()); });
         menu.show(stage, sx, sy);
     }
@@ -2808,7 +2900,7 @@ public final class EditorApp extends Application {
         catch (IOException e) { setStatus(e.getMessage()); return; }
         if (existing == null && kind == null) { addMediaEntry(path, real, true); return; }
         if (kind == null && isAudioOnly(path)) kind = Project.TrackKind.AUDIO;
-        if (kind == null && MediaPaths.isImage(path)) kind = Project.TrackKind.VIDEO; // imagem não entra na principal
+        if (kind == null && MediaPaths.isImage(path)) kind = Project.TrackKind.VIDEO; // imagem vai por cima (dá para arrastar para a principal)
         if (existing == null) existing = addFolderMedia(real, path);
         if (existing == null) return;
         if (kind != null) { placeOnTrack(existing, kind); return; }
@@ -3110,6 +3202,9 @@ public final class EditorApp extends Application {
         keys.add(edit, k("Novo marcador no cursor"), false, ed, this::addMarkerAtCursor, "B");
         keys.add(edit, k("Apagar o selecionado"), false, ed, this::deleteSelected, "Delete", "Backspace");
         keys.add(edit, k("Apagar tudo neste pedaço"), false, ed, this::deleteRangeSelected, "Shift+Delete");
+        keys.add(edit, k("Copiar"), false, ed, this::copySelected, "Shortcut+C");
+        keys.add(edit, k("Colar no cursor"), false, ed, this::pasteAtCursor, "Shortcut+V");
+        keys.add(edit, k("Duplicar"), false, ed, this::duplicateSelected, "Shortcut+D");
         keys.add(edit, k("Desvincular / vincular áudio e vídeo"), false, ed, this::toggleLinkSelected, "Shortcut+L");
         keys.add(edit, k("Agrupar em bloco"), true, ed, this::groupSelected, "Shortcut+G");
         keys.add(edit, k("Desfazer o bloco"), true, ed, this::ungroupSelected, "Shortcut+Shift+G");

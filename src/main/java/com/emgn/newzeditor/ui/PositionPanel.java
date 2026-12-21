@@ -34,6 +34,9 @@ final class PositionPanel {
     final javafx.scene.control.ToggleButton cornerSize = new javafx.scene.control.ToggleButton(), cornerPerspective = new javafx.scene.control.ToggleButton(),
             cornerFree = new javafx.scene.control.ToggleButton();
     final Button straighten = new Button();
+    /** Recorte (v13): quanto sai de cada lado, em % da imagem. */
+    final Slider cropL = new Slider(0, 98, 0), cropT = new Slider(0, 98, 0), cropR = new Slider(0, 98, 0), cropB = new Slider(0, 98, 0);
+    final Button blurPart = new Button();
     private String clipId;
     private boolean filling;
 
@@ -79,15 +82,38 @@ final class PositionPanel {
         VBox cornersBox = new VBox(6, cornersTitle, cornerModes, straighten,
                 hint(t("Perspectiva: puxe um canto para cima ou para baixo e a imagem fica de lado; para os lados, fica deitada. Livre: cada canto vai para onde você soltar (ou segure Ctrl).")));
 
+        Label cropTitle = new Label(t("Recortar"));
+        cropTitle.getStyleClass().add("titulo-grupo");
+        blurPart.setText(t("Desfocar uma parte"));
+        blurPart.setGraphic(Icons.icon(Icons.COPY));
+        blurPart.getStyleClass().add("secundario");
+        blurPart.setFocusTraversable(false);
+        blurPart.setOnAction(e -> { if (clipId != null) app.blurPart(clipId); });
+        VBox cropBox = new VBox(6, cropTitle,
+                row(t("Esquerda"), cropL, v -> Math.round(v) + "%", (tf, v) -> crop(tf, 0, v)),
+                row(t("Em cima"), cropT, v -> Math.round(v) + "%", (tf, v) -> crop(tf, 1, v)),
+                row(t("Direita"), cropR, v -> Math.round(v) + "%", (tf, v) -> crop(tf, 2, v)),
+                row(t("Embaixo"), cropB, v -> Math.round(v) + "%", (tf, v) -> crop(tf, 3, v)),
+                blurPart,
+                hint(t("O que é cortado fica transparente (na faixa principal, preto) e a parte que fica não sai do lugar. Desfocar uma parte: faz uma cópia deste item por cima, desfocada e recortada no meio; ajuste o recorte da cópia para cobrir o que quer esconder.")));
         group.getChildren().addAll(
                 row(t("Tamanho"), size, v -> Math.round(v) + "%", (tf, v) -> tf.scale = v / 100),
                 row(t("Horizontal"), posX, v -> Math.round(v) + "%", (tf, v) -> tf.x = v / 100),
                 row(t("Vertical"), posY, v -> Math.round(v) + "%", (tf, v) -> tf.y = v / 100),
                 row(t("Giro"), rotation, v -> Math.round(v) + "°", (tf, v) -> tf.rotation = v),
-                buttons, cornersBox, hint(t("Horizontal e vertical: 50% = no meio do quadro. Na prévia: arraste a imagem para mover, um canto para o tamanho e a bolinha de cima para girar (Shift: de 15 em 15°).")));
+                buttons, cornersBox, cropBox, hint(t("Horizontal e vertical: 50% = no meio do quadro. Na prévia: arraste a imagem para mover, um canto para o tamanho e a bolinha de cima para girar (Shift: de 15 em 15°).")));
         group.getStyleClass().add("grupo-config");
         root.getChildren().addAll(head, empty, group);
         root.setPadding(new Insets(12));
+    }
+
+    /** Muda um lado do recorte, sem deixar sobrar menos de 2 % da imagem; tudo zero tira o recorte. */
+    private static void crop(Project.Transform tf, int side, double percent) {
+        double[] c = tf.hasCrop() ? tf.crop.clone() : new double[4];
+        double v = Math.max(0, Math.min(Project.Transform.MAX_CROP, percent / 100));
+        double other = c[side < 2 ? side + 2 : side - 2];
+        c[side] = Math.max(0, Math.min(v, 1 - Project.Transform.MIN_KEEP - other));
+        tf.crop = c[0] + c[1] + c[2] + c[3] < 1e-6 ? null : c;
     }
 
     private static Label hint(String s) {
@@ -172,6 +198,10 @@ final class PositionPanel {
         flipH.pseudoClassStateChanged(EditorApp.ATIVO, tf.flipH);
         flipV.pseudoClassStateChanged(EditorApp.ATIVO, tf.flipV);
         straighten.setDisable(!tf.hasCorners());
+        cropL.setValue(tf.hasCrop() ? tf.crop[0] * 100 : 0);
+        cropT.setValue(tf.hasCrop() ? tf.crop[1] * 100 : 0);
+        cropR.setValue(tf.hasCrop() ? tf.crop[2] * 100 : 0);
+        cropB.setValue(tf.hasCrop() ? tf.crop[3] * 100 : 0);
         filling = false;
     }
 }

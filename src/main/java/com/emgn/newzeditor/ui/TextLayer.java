@@ -4,7 +4,7 @@ import com.emgn.newzeditor.model.Project;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.layout.StackPane;
-import javafx.scene.media.MediaView;
+import javafx.scene.image.ImageView;
 
 /**
  * Faixas de texto na prévia: um Canvas do tamanho da imagem do vídeo principal, por cima das camadas de vídeo
@@ -13,7 +13,7 @@ import javafx.scene.media.MediaView;
 final class TextLayer {
     final Canvas canvas = new Canvas();
     private final StackPane host;
-    private final MediaView main;
+    private final ImageView main;
     private Project project;
     private long lastMs = -1;
     /** Quantos textos estavam na tela no último desenho (para o autoteste). */
@@ -21,7 +21,7 @@ final class TextLayer {
     /** Quantas vezes desenhou (para o autoteste). */
     private long draws;
 
-    TextLayer(StackPane host, MediaView main) {
+    TextLayer(StackPane host, ImageView main) {
         this.host = host;
         this.main = main;
         canvas.setMouseTransparent(true);

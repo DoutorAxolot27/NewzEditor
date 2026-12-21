@@ -231,7 +231,6 @@ public final class ClipEdit {
 
     /** Mover: na mesma faixa, para qualquer outra faixa extra (são livres), para dentro ou para fora da principal, ou para uma faixa nova. */
     private static String move(Project p, Project.Clip c, Project.Track from, Op op) {
-        boolean image = isImage(p, c);
         boolean newBelow = NEW_TRACK_BELOW.equals(op.toTrack());
         boolean newTrack = newBelow || NEW_TRACK.equals(op.toTrack());
         Project.Track to = op.toTrack() == null ? from : newTrack ? null : p.track(op.toTrack());
@@ -243,7 +242,6 @@ public final class ClipEdit {
 
         // para a faixa principal: entra na posição (a principal não tem buracos)
         if (to != null && to.main) {
-            if (image) return t("imagem não entra na faixa principal (use uma faixa de vídeo por cima)");
             int j = Math.max(0, Math.min(op.toIndex() < 0 ? p.clips.size() : op.toIndex(), p.clips.size() - (from.main ? 1 : 0)));
             if (from.main && p.clips.indexOf(c) == j) return null;
             from.clips.remove(c);
@@ -324,6 +322,115 @@ public final class ClipEdit {
         to.clips.add(c);
         to.clips.sort((a, b) -> Long.compare(a.timelineStartMs, b.timelineStartMs));
         return to;
+    }
+
+    /**
+     * Colar (Ctrl+V) e duplicar (Ctrl+D): põe no projeto cópias novas (IDs novos) dos itens "ids" de "snap" (uma cópia
+     * do projeto feita ao copiar). O que era da faixa principal entra nela, na ordem, na posição "mainIndex"; o resto
+     * começa em "atMs" mais a distância que tinha do primeiro item copiado, na mesma faixa se estiver livre, senão numa
+     * faixa livre do mesmo lado (ou nova). O áudio vinculado de um vídeo da principal não é copiado: o editor refaz o
+     * pedaço sozinho (LinkedAudio.follow), a não ser que o vídeo original já não exista. Vão junto as legendas e os blocos.
+     *
+     * @return os IDs dos itens novos
+     */
+    public static java.util.List<String> paste(Project p, Project snap, java.util.Collection<String> ids, long atMs, int mainIndex) {
+        java.util.Set<String> want = new java.util.LinkedHashSet<>(ids);
+        java.util.Set<String> mainVideos = new java.util.HashSet<>();
+        for (String id : want) { Project.Clip c = snap.clip(id); if (c != null && snap.clips.contains(c)) mainVideos.add(id); }
+        for (LinkedAudio.Link l : LinkedAudio.find(snap)) {
+            Project.Clip v = snap.clip(l.videoId());
+            if (v == null || !want.contains(v.id)) continue;
+            // vídeo por cima: o som dele vai junto; vídeo da principal: o editor refaz o som se o original ainda existe
+            if (!mainVideos.contains(v.id)) want.add(l.audioId());
+            else if (p.clip(v.id) != null) want.remove(l.audioId());
+            else want.add(l.audioId());
+        }
+        Timeline st = new Timeline(snap);
+        long first = Long.MAX_VALUE;
+        java.util.List<Project.Clip> mains = new java.util.ArrayList<>(), extras = new java.util.ArrayList<>();
+        java.util.Map<Project.Clip, Project.Track> from = new java.util.HashMap<>();
+        java.util.Map<Project.Clip, Long> startOf = new java.util.HashMap<>();
+        for (Project.Track t : snap.tracks)
+            for (Project.Clip c : t.clips) {
+                if (!want.contains(c.id)) continue;
+                long s = st.clipStartMs(c.id);
+                first = Math.min(first, s);
+                startOf.put(c, s);
+                from.put(c, t);
+                (t.main ? mains : extras).add(c);
+            }
+        java.util.List<String> made = new java.util.ArrayList<>();
+        if (mains.isEmpty() && extras.isEmpty()) return made;
+        java.util.Set<String> used = new java.util.HashSet<>();
+        for (Project.Clip c : p.allClips()) used.add(c.id);
+        java.util.Map<String, String> newId = new java.util.HashMap<>(), newGroup = new java.util.HashMap<>();
+        java.util.function.Function<Project.Clip, String> fresh = c -> {
+            String id = c.id.replaceAll("\\d+$", "");
+            if (id.isEmpty()) id = "c";
+            int n = 1;
+            while (used.contains(id + n)) n++;
+            used.add(id + n);
+            newId.put(c.id, id + n);
+            return id + n;
+        };
+        int at = Math.max(0, Math.min(mainIndex, p.clips.size()));
+        if (!mains.isEmpty() && p.main.locked) mains.clear();
+        for (Project.Clip c : mains) {
+            c.id = fresh.apply(c);
+            c.timelineStartMs = null;
+            c.groupId = null;
+            p.clips.add(at++, c);
+            made.add(c.id);
+        }
+        for (Project.Clip c : extras) {
+            Project.Track t0 = from.get(c);
+            String old = c.id;
+            c.id = fresh.apply(c);
+            newId.put(old, c.id);
+            c.timelineStartMs = Math.max(0, atMs + startOf.get(c) - first);
+            if (c.groupId != null) {
+                Project.Group g0 = snap.group(c.groupId);
+                if (g0 == null) c.groupId = null;
+                else c.groupId = newGroup.computeIfAbsent(c.groupId, k -> {
+                    int n = 1;
+                    while (p.group("g" + n) != null) n++;
+                    Project.Group g = new Project.Group();
+                    g.id = "g" + n;
+                    g.label = g0.label;
+                    p.groups.add(g);
+                    return g.id;
+                });
+            }
+            long s = c.timelineStartMs, e = s + c.durationMs();
+            Project.Track to = p.track(t0.id);
+            if (to == null || to.main || to.locked || overlap(to, c, s, e) != null) {
+                boolean below = p.track(t0.id) != null ? p.isBelowMain(p.track(t0.id)) : snap.isBelowMain(t0);
+                to = null;
+                for (Project.Track o : p.extraTracks())
+                    if (p.isBelowMain(o) == below && !o.locked && overlap(o, c, s, e) == null) { to = o; break; }
+                if (to == null) {
+                    to = newTrack(p, below ? Project.TrackKind.AUDIO : Project.TrackKind.VIDEO, null);
+                    to.label = t0.label;
+                }
+            }
+            to.clips.add(c);
+            to.clips.sort((a, b) -> Long.compare(a.timelineStartMs, b.timelineStartMs));
+            made.add(c.id);
+        }
+        // legendas dos trechos copiados (contadas do início do trecho: valem igual na cópia)
+        java.util.Set<String> capIds = new java.util.HashSet<>();
+        for (Project.Caption x : p.captions) capIds.add(x.id);
+        for (Project.Caption x : snap.captions) {
+            String to = newId.get(x.clipId);
+            if (to == null) continue;
+            Project.Caption y = new Project.Caption();
+            int n = 1;
+            while (capIds.contains("t" + n)) n++;
+            capIds.add("t" + n);
+            y.id = "t" + n; y.clipId = to; y.startMs = x.startMs; y.endMs = x.endMs; y.text = x.text;
+            p.captions.add(y);
+        }
+        return made;
     }
 
     private static boolean isImage(Project p, Project.Clip c) {

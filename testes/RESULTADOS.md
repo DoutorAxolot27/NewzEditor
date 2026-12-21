@@ -1,5 +1,24 @@
 # Resultados dos testes
 
+## 21/12/2026 (40): lerdeza ao cortar, Delete, copiar/colar, cores na prévia e recorte (v13)
+
+- Lerdeza (pedido do usuário, `travadas.log` com paradas de 3 a 5 s ao dividir, apagar e arrastar): era o `LinkedAudio.find` refazendo contas de arquivo para cada par. Com cache por par e por arquivo: no "resenhando" (273 itens, 156 vínculos) achar os vínculos leva 3 ms e dividir + seguir, 15 ms.
+- "Seleciono um vídeo e apaga tudo": a escolha antiga de vários itens continuava depois de um clique simples. Agora o clique deixa só aquele item (e o bloco dele). Apagar um vídeo numa cópia em memória: some só ele e os sons vinculados.
+- Som com o mesmo tamanho do vídeo e alinhado já vem vinculado (inclusive a dublagem); desvincular pelo botão direito ou Ctrl+L. Testes atualizados.
+- Imagem pode ir para a faixa principal arrastando.
+- Copiar, colar e duplicar (Ctrl+C, Ctrl+V, Ctrl+D e botão direito): `ClipEdit.paste`, `ColarTest` (vídeo duplicado ganha o som vinculado, e o que vem depois anda junto; texto colado duas vezes não se sobrepõe).
+- Prévia com cores (saturação etc.) parecia travada: o redesenho forçado só valia para o player antigo. Fase "cores" do autoteste: com cores, 75 quadros/s, a imagem mudou 63 vezes, igual a sem cor, e houve 413 redesenhos em 6 s.
+- Corte da prévia: o vigia não compara mais o tempo de quadros de arquivos diferentes.
+- Formato v13: `transform.crop`. Prévia com recorte no nó, MP4 com `crop` + `pad` transparente (conferido no ffmpeg: a parte fica no lugar e o resto fica transparente). Painel Posição com "Recortar" e "Desfocar uma parte". `FormatV13Test`.
+- `gradlew test` OK; autoteste completo PASSOU.
+
+## 17/12/2026 (39): imagem da prévia pelo ffmpeg (etapa B da prévia nova)
+
+- Defeito do usuário (projeto "resenhando", 1080p60 com quadro-chave a cada 4,2 s): a imagem travava, repetia e pulava 4 s. Reproduzido numa cópia: parada de 5,9 s num corte e mais 3 perto de 1 s, com o MediaPlayer do JavaFX.
+- `io/FrameReader`: ffmpeg lê da cópia leve (ou do original enquanto ela não fica pronta) a partir do ponto, em BGRA até 960 px de largura, 30 quadros/s, fila de 12 quadros à frente. `PreviewPlayer` foi refeito: sem MediaPlayer na principal; a cada quadro da tela a agulha vem do relógio do som e a imagem é a do instante certo (quadro atrasado é pulado). Próximo trecho lido 1,5 s antes do corte; leitor sem quadro por 0,7 s é recomeçado (anota no diário).
+- O teste de parada comparava a imagem em miniatura e acusava parada falsa em gravação de tela parada; agora confere se chegou quadro novo (instante do original mostrado).
+- Cópia do resenhando, 60 s do começo: 0 paradas; som × imagem mediana 7 ms, pior 17 ms. Autoteste completo PASSOU (corte para c2 com imagem em 0 ms); `gradlew test` OK.
+
 ## 16/12/2026 (38): motor de som da prévia (etapa A da prévia nova)
 
 - `io/AudioEngine`: cada arquivo com som vira PCM 48 kHz estéreo em `.newz-cache/pcm/` (trecho com velocidade: pedaço próprio com `atempo`), mapeado na memória; uma `SourceDataLine` soma tudo (volume da faixa e do trecho, fade, mudo, solo na hora da soma); o relógio é `getLongFramePosition` (folga medida da placa: ~100–120 ms, já fora do relógio).

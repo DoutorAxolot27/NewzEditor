@@ -26,14 +26,21 @@ public final class LinkedAudio {
         if (am == null || vm == null || am.path == null || vm.path == null) return false;
         String an = am.path.replaceFirst("^.*/", ""), vn = vm.path.replaceFirst("^.*/", "").replaceFirst("\\.[^.]+$", "");
         if (an.startsWith(vn + " (áudio ") && an.endsWith(").m4a")) return true;
-        return sameLength(am, vm);
+        if (sameLength(am, vm)) return true;
+        // som com outro nome e o mesmo tamanho do vídeo (ex.: "som.m4a", "jogo.m4a", a dublagem "voz.m4a"): já vem
+        // vinculado se estiver alinhado com o corte; para andar sozinho, o usuário desvincula ("unlinked")
+        return near(am, vm);
+    }
+
+    private static boolean near(Project.Media am, Project.Media vm) {
+        return am != vm && am.durationMs != null && vm.durationMs != null && vm.durationMs >= 2000 && Math.abs(am.durationMs - vm.durationMs) <= 200;
     }
 
     /**
      * Áudio separado de um vídeo com outro nome (o vídeo foi renomeado depois de separar): o nome termina em
      * "(áudio N).m4a", como o separador cria, e tem o mesmo tamanho do vídeo (diferença de até 0,2 s, o que a
-     * separação costuma perder no fim). Um som seu com o mesmo tamanho (ex.: "voz.m4a", a dublagem gravada junto)
-     * NÃO conta: ele anda sozinho.
+     * separação costuma perder no fim). Som com outro nome e o mesmo tamanho também
+     * conta (ver belongs); para um som andar sozinho, ele é desvinculado ("unlinked").
      */
     static boolean sameLength(Project.Media am, Project.Media vm) {
         if (am == vm || am.durationMs == null || vm.durationMs == null || vm.durationMs < 2000) return false;
@@ -82,12 +89,16 @@ public final class LinkedAudio {
         if (p.clips.isEmpty()) return out;
         Timeline tl = new Timeline(p);
         Set<String> taken = new HashSet<>();
+        // a resposta de "este áudio saiu deste vídeo" depende só dos dois arquivos: calcula uma vez por par
+        // (com muitos cortes e sons, refazer a conta para cada trecho deixava o arrasto lento)
+        java.util.Map<String, Boolean> pair = new java.util.HashMap<>();
         for (int i = 0; i < p.clips.size(); i++) {
             Project.Clip v = p.clips.get(i);
             long vs = tl.clipStartMs(i);
             for (Project.Track t : p.extraTracks()) {
                 for (Project.Clip a : t.clips) {
-                    if (p.kindOf(a) != Project.TrackKind.AUDIO || a.timelineStartMs == null || taken.contains(a.id) || !belongs(p, a, v)) continue;
+                    if (a.timelineStartMs == null || taken.contains(a.id) || a.mediaId == null || v.mediaId == null) continue;
+                    if (!pair.computeIfAbsent(a.mediaId + "\u0000" + v.mediaId, k -> p.kindOf(a) == Project.TrackKind.AUDIO && belongs(p, a, v))) continue;
                     if (!includeUnlinked && Boolean.TRUE.equals(a.unlinked)) continue; // desvinculado (v12): anda sozinho
                     boolean aligned = Math.abs(a.timelineStartMs - vs - v.toTimeline(a.sourceInMs - v.sourceInMs)) <= TOLERANCE_MS &&Objects.equals(a.speed, v.speed);
                     boolean overlaps = a.sourceInMs < v.sourceOutMs && a.sourceOutMs > v.sourceInMs;
@@ -112,6 +123,7 @@ public final class LinkedAudio {
         int changed = reverse(before, p, links, beforeIds);
         Timeline tl = new Timeline(p);
         List<Project.Clip> moved = new ArrayList<>();
+        Set<String> linkedNow = null;
         for (Link l : links) {
             Project.Clip a0 = before.clip(l.audioId()), v0 = before.clip(l.videoId());
             Project.Clip a = p.clip(l.audioId()), v = p.clip(l.videoId());
@@ -136,10 +148,14 @@ public final class LinkedAudio {
             }
             // o vídeo foi dividido sozinho (só ele): a parte nova também ganha o seu pedaço de áudio
             if (full && vt.main) {
-                Set<String> linkedNow = new HashSet<>();
-                for (Link x : find(p)) linkedNow.add(x.videoId());
+                // quem já tem som deste arquivo: calcula uma vez (antes era a cada áudio, e ficava lento com muitos cortes);
+                // conta por arquivo de som, para cada som do vídeo (ex.: as 2 trilhas) ganhar o seu pedaço
+                if (linkedNow == null) {
+                    linkedNow = new HashSet<>();
+                    for (Link x : find(p)) { Project.Clip xa = p.clip(x.audioId()); if (xa != null) linkedNow.add(x.videoId() + "\u0000" + xa.mediaId); }
+                }
                 for (Project.Clip n : new ArrayList<>(p.clips)) {
-                    if (beforeIds.contains(n.id) || linkedNow.contains(n.id) || !Objects.equals(n.mediaId, v0.mediaId)) continue;
+                    if (beforeIds.contains(n.id) || linkedNow.contains(n.id + "\u0000" + a.mediaId) || !Objects.equals(n.mediaId, v0.mediaId)) continue;
                     if (n.sourceInMs < v0.sourceInMs || n.sourceOutMs > v0.sourceOutMs) continue;
                     long nout = cap(n.sourceOutMs, dur);
                     if (nout <= n.sourceInMs) continue;
@@ -154,6 +170,7 @@ public final class LinkedAudio {
                     if (nout == cap(v0.sourceOutMs, dur) && a.fadeOutMs != null) { c.fadeOutMs = a.fadeOutMs; a.fadeOutMs = null; } // a saída vai com o fim
                     c.fitFades();
                     at.clips.add(c);
+                    linkedNow.add(n.id + "\u0000" + a.mediaId);
                     moved.add(c);
                     changed++;
                 }

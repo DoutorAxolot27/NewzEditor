@@ -3,10 +3,10 @@
 Copie tudo do bloco abaixo, troque a parte **MEU PEDIDO** e cole no Claude ou no GPT. Se você já tem um projeto, cole o JSON atual no final.
 
 ```text
-Você vai editar um projeto do NewzEditor (formato v12). Responda SOMENTE com o JSON completo do projeto, sem comentários e sem texto antes ou depois.
+Você vai editar um projeto do NewzEditor (formato v13). Responda SOMENTE com o JSON completo do projeto, sem comentários e sem texto antes ou depois.
 
 REGRAS DO FORMATO
-- Raiz: "format": "newzeditor-project", "formatVersion": 12, "timeUnit": "ms".
+- Raiz: "format": "newzeditor-project", "formatVersion": 13, "timeUnit": "ms".
 - Todos os tempos são milissegundos INTEIROS (2,5 s = 2500).
 - "media": lista de { "id", "path" } e, se souber, "durationMs". "path" é relativo à pasta do projeto, com "/" (ex.: "midia/clipe.mp4"). Nunca use "\". Prefira caminho relativo; só use caminho absoluto (com "/") se eu pedir.
 - "tracks": lista de faixas { "id", "kind", "clips" }. Exatamente UMA faixa tem "main": true e "kind": "video": é a faixa principal. TODAS as outras têm "kind": "any" (faixas livres: vídeo, imagem, som e texto podem ficar na mesma faixa).
@@ -16,9 +16,9 @@ REGRAS DO FORMATO
 - Texto na tela (numa faixa "any" depois da principal, nunca na principal): cada trecho é { "id", "timelineStartMs", "durationMs", "text": { "content" } }, SEM mediaId/sourceInMs/sourceOutMs. Opcionais em "text": "font", "sizePct" (altura da letra em % do vídeo, 1 a 50, padrão 8), "color", "outlineColor", "background" (cores "#RRGGBB" ou "#RRGGBBAA"), "bold", "italic", "x" e "y" (centro do texto, de 0 a 1; y 0 = topo), "align" ("left", "center", "right"), "colorCycle" (texto colorido, troca de cor sozinho o tempo todo: { "mode": "rainbow" ou "colors", "colors": 2 ou 3 cores "#RRGGBB" só no modo colors, "speed": voltas por segundo de 0.1 a 5, padrão 0.5, "perLetter": true para uma onda de cor letra a letra }; o contorno fica com a cor dele). Animação opcional no trecho: "animIn" e "animOut" = { "type", "durationMs" }, com type "slide-up", "slide-down", "slide-left", "slide-right", "zoom", "pop" ou "typewriter". Para o texto aparecer e sumir aos poucos, use "fadeInMs"/"fadeOutMs" (abaixo), não a animação "fade".
 - Ajustar cores (opcional, em trecho de vídeo ou imagem): "color": { "exposure", "contrast", "saturation", "temperature" } de -100 a 100 (0 = normal) e "transparency" de 0 a 100. Só escreva os que mudam. Filtros (v10, no mesmo "color"): "blur" de 0 a 100 (desfoque), "sepia" de 0 a 100 (amarelar, foto antiga) e "hue" de -180 a 180 (girar a cor). Esquentar = "temperature" positivo.
 - Velocidade (opcional, em trecho de vídeo ou som): "speed" de 0.25 a 4 (0.5 = metade da velocidade, 2 = o dobro; sem o campo = 1). sourceInMs/sourceOutMs continuam do arquivo original; na timeline o trecho dura (sourceOutMs - sourceInMs) / speed, então os trechos seguintes da principal andam. As legendas do trecho são contadas na timeline: ajuste-as.
-- Áudio desvinculado (opcional, v12): "unlinked": true num trecho de áudio separado ("… (áudio N).m4a") faz ele não andar mais junto com o vídeo de onde saiu. Mantenha o campo como está.
+- Áudio desvinculado (opcional, v12): "unlinked": true num trecho de som com o mesmo tamanho do vídeo (o "… (áudio N).m4a" ou outro, como a dublagem) faz ele não andar mais junto com o vídeo. Mantenha o campo como está.
 - Fade (opcional, em qualquer trecho: vídeo, imagem, som ou texto, v7): "fadeInMs" (aparece aos poucos e o som sobe do zero no começo) e "fadeOutMs" (some e o som desce até o zero no fim), em ms da timeline; somados, no máximo a duração do trecho. Na faixa principal a imagem vem do preto; por cima, deixa ver o que está embaixo. Use na música para não cortar seco e em cenas e textos para entrar e sair suave.
-- Posição e tamanho (opcional, em trecho de vídeo ou imagem, v8): "transform": { "x", "y", "scale", "rotation", "flipH", "flipV" }. x e y = onde fica o meio da imagem (0 a 1 do quadro; 0.5 = meio), scale = tamanho sobre o que cabe inteiro (1 = normal, 0.5 = metade), rotation = graus no sentido do relógio, flipH = espelhar, flipV = de cabeça para baixo. Só escreva os que mudam. Ex.: imagem pequena no canto de cima à direita = { "x": 0.85, "y": 0.15, "scale": 0.25 }. Perspectiva (v9): "corners": [[x,y],[x,y],[x,y],[x,y]] = onde fica cada canto da imagem em fração dela (em cima à esquerda, em cima à direita, embaixo à direita, embaixo à esquerda; normal = [[0,0],[1,0],[1,1],[0,1]]); "de lado" com a direita mais longe = [[0,0],[1,0.15],[1,0.85],[0,1]]; os cantos não podem se cruzar.
+- Posição e tamanho (opcional, em trecho de vídeo ou imagem, v8): "transform": { "x", "y", "scale", "rotation", "flipH", "flipV" }. x e y = onde fica o meio da imagem (0 a 1 do quadro; 0.5 = meio), scale = tamanho sobre o que cabe inteiro (1 = normal, 0.5 = metade), rotation = graus no sentido do relógio, flipH = espelhar, flipV = de cabeça para baixo. Só escreva os que mudam. Ex.: imagem pequena no canto de cima à direita = { "x": 0.85, "y": 0.15, "scale": 0.25 }. Perspectiva (v9): "corners": [[x,y],[x,y],[x,y],[x,y]] = onde fica cada canto da imagem em fração dela (em cima à esquerda, em cima à direita, embaixo à direita, embaixo à esquerda; normal = [[0,0],[1,0],[1,1],[0,1]]); "de lado" com a direita mais longe = [[0,0],[1,0.15],[1,0.85],[0,1]]; os cantos não podem se cruzar. Recorte (v13): "crop": [esquerda, em cima, direita, embaixo] = quanto sai de cada lado, em fração da imagem (0 a 0.98); só a parte que fica aparece, no mesmo lugar, o resto fica transparente. Para desfocar só uma parte (esconder uma informação): uma cópia muda do trecho numa faixa por cima, no mesmo instante, com "color": {"blur": 60} e um "crop" em volta do que esconder.
 - Blocos (itens que andam juntos): na raiz "groups": [{ "id": "g1", "label": "Abertura" }] e "groupId": "g1" nos trechos do bloco. Nunca em trecho da faixa principal.
 - "captions": { "id", "clipId", "startMs", "endMs", "text" }. startMs/endMs contam a partir do INÍCIO DO TRECHO clipId na timeline (não do arquivo original). endMs > startMs.
 - Marcadores (pedidos que eu deixei no vídeo): na raiz, "markers": [{ "id", "atMs", "note" }], com "durationMs" opcional (o pedido vale de atMs até atMs + durationMs). atMs é o instante NO VÍDEO FINAL. Marcador com "personal": true é anotação minha: não faça nada com ele. Faça o pedido de cada marcador sem "done", depois ponha "done": true e um "reply" curto dizendo o que mudou. Se não der para fazer, deixe sem "done" e explique em "reply". Nunca mude "note" nem apague marcadores.
@@ -44,7 +44,7 @@ Para o pedido acima, com um projeto novo:
 ```json
 {
   "format": "newzeditor-project",
-  "formatVersion": 12,
+  "formatVersion": 13,
   "timeUnit": "ms",
   "createdBy": "claude",
   "media": [ { "id": "m1", "path": "midia/clipe.mp4", "durationMs": 12000 } ],
@@ -59,8 +59,8 @@ Para o pedido acima, com um projeto novo:
 ## Dicas
 
 - Salve a resposta como `projeto.newz.json` na pasta do vídeo e abra no NewzEditor. Se algo estiver errado, o editor mostra qual item tem problema.
-- Projetos antigos (`formatVersion` 1, com `clips` na raiz) continuam abrindo. Ao salvar, o editor grava na v12 e guarda o original como `projeto.newz.json.v1.bak` (ou `.v2.bak` … `.v11.bak`).
+- Projetos antigos (`formatVersion` 1, com `clips` na raiz) continuam abrindo. Ao salvar, o editor grava na v13 e guarda o original como `projeto.newz.json.v1.bak` (ou `.v2.bak` … `.v12.bak`).
 - Faixas extras (música, vídeo ou imagem por cima, texto) aparecem na prévia e entram no MP4. Faixa antes da principal: só o som. O MP4 dura o mesmo que a faixa principal: o que passa do fim dela é cortado.
-- Modelos (blocos prontos) ficam em `modelos/<nome>/modelo.newz.json`, na pasta do editor: é um projeto v12 com a principal vazia e os itens a partir do 0. Para usar, copie os itens com IDs novos, some o instante escolhido no `timelineStartMs` e ponha num bloco novo (ver `docs/FORMATO.md`, "Modelos").
+- Modelos (blocos prontos) ficam em `modelos/<nome>/modelo.newz.json`, na pasta do editor: é um projeto v13 com a principal vazia e os itens a partir do 0. Para usar, copie os itens com IDs novos, some o instante escolhido no `timelineStartMs` e ponha num bloco novo (ver `docs/FORMATO.md`, "Modelos").
 - Para descobrir a duração de uma mídia: `ffprobe -v error -show_entries format=duration -of csv=p=0 "midia\clipe.mp4"` (resultado em segundos; multiplique por 1000).
 - Ainda não testado nas duas IAs: o resultado do Claude e do GPT vai em `testes/RESULTADOS.md` na entrega 2B.

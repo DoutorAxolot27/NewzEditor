@@ -257,6 +257,8 @@ public final class ProjectValidator {
             else if (!Project.Transform.cornersOk(t.corners))
                 out.add(Problem.error(Kind.RANGE, w, "transform.corners: perspectiva forte demais (aproxime os cantos)"));
         }
+        if (t.crop != null && !Project.Transform.cropOk(t.crop))
+            out.add(Problem.error(Kind.RANGE, w, "transform.crop: cada lado vai de 0 a 0.98 e precisa sobrar pelo menos 2 % da imagem (esquerda + direita e em cima + embaixo no máximo 0.98)"));
     }
 
     /** Fade de entrada e saída (v7): som e imagem de vídeo, imagem, som e texto. */

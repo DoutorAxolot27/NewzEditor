@@ -5,7 +5,7 @@ import javafx.beans.property.ReadOnlyDoubleProperty;
 import javafx.beans.property.ReadOnlyDoubleWrapper;
 import javafx.scene.Node;
 import javafx.scene.layout.Region;
-import javafx.scene.media.MediaView;
+import javafx.scene.image.ImageView;
 import javafx.scene.shape.Rectangle;
 
 /**
@@ -15,10 +15,10 @@ import javafx.scene.shape.Rectangle;
  */
 final class PreviewFrame {
     private final Region host;
-    private final MediaView main;
+    private final ImageView main;
     private final ReadOnlyDoubleWrapper w = new ReadOnlyDoubleWrapper(1), h = new ReadOnlyDoubleWrapper(1);
 
-    PreviewFrame(Region host, MediaView main) {
+    PreviewFrame(Region host, ImageView main) {
         this.host = host;
         this.main = main;
         Runnable r = this::update;
@@ -67,5 +67,39 @@ final class PreviewFrame {
         n.setScaleY(t.scale * (t.flipV ? -1 : 1));
         n.setRotate(t.rotation);
         ColorEffect.setCorners(n, t.hasCorners() ? t.corners : null);
+        setCrop(n, t.hasCrop() ? t.crop : null);
+    }
+
+    private static final String CROP = "newz.crop", CROP_RECT = "newz.cropRect";
+
+    /**
+     * Recorte (v13): só a parte pedida da imagem aparece (esquerda, em cima, direita, embaixo, em fração dela); o resto
+     * fica transparente (na principal, o fundo preto). A parte que fica não sai do lugar. Mesma conta do MP4
+     * ({@code Exporter.transformFilters}).
+     */
+    static void setCrop(Node n, double[] c) {
+        if (c == null) {
+            if (n.getProperties().remove(CROP) != null) n.setClip(null);
+            return;
+        }
+        n.getProperties().put(CROP, c.clone());
+        Rectangle r = n.getProperties().get(CROP_RECT) instanceof Rectangle x ? x : null;
+        if (r == null) {
+            Rectangle made = new Rectangle();
+            r = made;
+            n.getProperties().put(CROP_RECT, made);
+            n.layoutBoundsProperty().addListener((o, a, b) -> fitCrop(n, made));
+        }
+        fitCrop(n, r);
+        if (n.getClip() != r) n.setClip(r);
+    }
+
+    private static void fitCrop(Node n, Rectangle r) {
+        if (!(n.getProperties().get(CROP) instanceof double[] q)) return;
+        javafx.geometry.Bounds b = n.getLayoutBounds();
+        r.setX(b.getMinX() + q[0] * b.getWidth());
+        r.setY(b.getMinY() + q[1] * b.getHeight());
+        r.setWidth(Math.max(0, b.getWidth() * (1 - q[0] - q[2])));
+        r.setHeight(Math.max(0, b.getHeight() * (1 - q[1] - q[3])));
     }
 }

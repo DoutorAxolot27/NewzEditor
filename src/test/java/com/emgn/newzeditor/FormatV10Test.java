@@ -36,9 +36,9 @@ class FormatV10Test {
         assertTrue(p.markers.get(0).personal);
         assertFalse(p.markers.get(1).personal);
         String out = ProjectFile.toJson(p);
-        assertTrue(out.contains("\"blur\": 40") && out.contains("\"personal\": true") && out.contains("\"formatVersion\": 12"), out);
+        assertTrue(out.contains("\"blur\": 40") && out.contains("\"personal\": true") && out.contains("\"formatVersion\": 13"), out);
         assertEquals(out, ProjectFile.toJson(ProjectFile.parse(out, new ArrayList<>())));
-        assertTrue(FormatV2Test.schema(FormatV12Test.SCHEMA).validate(new ObjectMapper().readTree(out)).isEmpty());
+        assertTrue(FormatV2Test.schema(FormatV13Test.SCHEMA).validate(new ObjectMapper().readTree(out)).isEmpty());
     }
 
     @Test
