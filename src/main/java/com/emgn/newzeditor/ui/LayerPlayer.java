@@ -1,157 +1,152 @@
 package com.emgn.newzeditor.ui;
 
+import com.emgn.newzeditor.io.Exporter;
+import com.emgn.newzeditor.io.FrameReader;
 import com.emgn.newzeditor.io.MediaPaths;
+import com.emgn.newzeditor.io.PerfProfile;
+import com.emgn.newzeditor.io.PreviewCopies;
 import com.emgn.newzeditor.model.Project;
+import javafx.animation.AnimationTimer;
+import javafx.animation.PauseTransition;
 import javafx.scene.Node;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
+import javafx.scene.image.PixelFormat;
+import javafx.scene.image.WritableImage;
 import javafx.scene.layout.StackPane;
-import javafx.scene.media.Media;
-import javafx.scene.media.MediaPlayer;
-import javafx.scene.media.MediaView;
 import javafx.util.Duration;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
- * Toca as faixas extras (música, vídeo ou imagem por cima) junto com a faixa principal.
- * O relógio é o da prévia principal: a cada quadro, {@link #update} confere cada trecho extra
- * e põe o player dele no ponto certo do original (ou para, fora do trecho).
+ * As faixas por cima da principal na prévia: vídeo, foto e GIF (o som de todas sai do motor de som).
  * <p>
- * Cada trecho extra tem o seu player, preparado ~3 s antes de entrar. Se um player se atrasa
- * ou adianta mais de 250 ms, é recolocado.
+ * Os vídeos usam o mesmo leitor da principal ({@link FrameReader}) e o mesmo relógio, o do som: a cada quadro da
+ * prévia, {@link #update} mostra em cada faixa o quadro daquele instante; quadro atrasado é pulado. O trecho que vem
+ * começa a ser lido 1,5 s antes; no corte seguido do mesmo vídeo (dividir), o trecho novo continua com o leitor do
+ * anterior, sem abrir outro. Trecho fora da tela não deixa nada aberto. Parado, a imagem é a do arquivo original.
+ * Antes cada trecho tinha um MediaPlayer do JavaFX, com relógio próprio, 2 a 3 quadros fora do som.
  */
 final class LayerPlayer {
-    private static final long PREPARE_MS = 3000, DRIFT_MS = 250, RESYNC_GAP_NS = 700_000_000L;
-    /** Ajuste fino: atraso acima de 90 ms, no máximo a cada 1 s (e 6 vezes por trecho). */
-    private static final long FINE_MS = 90, FINE_GAP_NS = 1_000_000_000L;
-    private int fineFixes;
-    int fineFixes() { return fineFixes; }
+    /** Largura dos quadros lidos: a do vídeo na tela, entre estes limites. */
+    private static final int MIN_WIDTH = 320, MAX_WIDTH = PreviewPlayer.MAX_WIDTH;
+    /** Um corte seguido na mesma faixa segura o último quadro do trecho anterior no máximo por este tempo. */
+    private static final long HOLD_MS = 700;
+    /** Parado esperando um quadro que não vem (arquivo com defeito): desiste. */
+    private static final long GIVE_UP_NANOS = 10_000_000_000L;
 
-    /** Camada de vídeo/imagem de uma faixa, por cima da prévia principal. */
+    /** Camada de uma faixa, por cima da prévia principal. */
     private final class Layer {
-        final MediaView view = new MediaView();
         final ImageView image = new ImageView();
-        final StackPane box = new StackPane(view, image);
+        final StackPane box = new StackPane(image);
         /** Trecho à mostra nesta camada agora. */
         String activeId;
         Layer() {
-            view.setPreserveRatio(true);
             image.setPreserveRatio(true);
             box.setMouseTransparent(true);
             box.setPickOnBounds(false);
             // cabe inteiro no quadro do vídeo (como no MP4); sem quadro, na prévia inteira
-            view.fitWidthProperty().bind(frame != null ? frame.widthProperty() : host.widthProperty());
-            view.fitHeightProperty().bind(frame != null ? frame.heightProperty() : host.heightProperty());
             image.fitWidthProperty().bind(frame != null ? frame.widthProperty() : host.widthProperty());
             image.fitHeightProperty().bind(frame != null ? frame.heightProperty() : host.heightProperty());
             if (frame != null) box.setClip(frame.newClip()); // o que sai do quadro não aparece
             box.setVisible(false);
         }
+        void hide() { box.setVisible(false); activeId = null; }
     }
 
-    private static final class ClipPlayer {
-        MediaPlayer mp;
-        Path file;
-        /** Arquivo do projeto (o original); {@code file} pode ser a cópia da prévia. */
+    /** Um trecho de vídeo por cima: quem lê os quadros dele e o que está na tela. */
+    private static final class ClipFrames {
+        FrameReader reader, shownBy;
+        FrameReader.Frame shown;
+        WritableImage image;
+        /** Com que arquivo do projeto, velocidade e largura o leitor foi aberto, e para qual instante. */
         Path original;
-        long lastSeekNanos;
-        boolean active;
-        /** Recolocações seguidas sem voltar à sincronia. */
-        int streak;
-        /** Quanto buscar à frente para compensar a demora do player em voltar a tocar (aprendido). */
-        long lead;
-        int fineFixes;
-        long goodSince;
-        int errors;
+        double speed;
+        int width;
+        long openedFor = -1, openedNs, shownNs, lateSinceNs;
+        /** Precisa recomeçar, mas o leitor acabou de abrir (arrastando a agulha: no máximo um a cada 70 ms). */
+        boolean pending;
+        /** Leitores seguidos que acabaram sem dar nenhum quadro. */
+        int empty;
+        // parado: o quadro do arquivo original
+        volatile String restKey = "";
+        String askedKey = "", sharpKey = "", failedKey = "";
+        WritableImage sharp;
+        long restSinceNs;
+
+        void close() {
+            restKey = "";
+            if (reader != null) reader.close();
+            reader = null;
+        }
     }
 
     private final StackPane host;
     /** Logo acima da prévia principal: as camadas entram aqui, abaixo da legenda. */
     private final int insertIndex;
     private final Map<String, Layer> layers = new HashMap<>();
-    private final Map<String, ClipPlayer> players = new HashMap<>();
+    private final Map<String, ClipFrames> frames = new HashMap<>();
     private final Map<Path, Image> images = new HashMap<>();
     /** GIF e WebP (o JavaFX não mostra direito): um por trecho, porque cada um está num ponto da animação. */
     private final Map<String, AnimatedImage> animated = new HashMap<>();
+    /** Altura dividida pela largura, e a largura de verdade quando é menor que a pedida: aprendidas no 1º quadro. */
+    private final Map<Path, Double> ratios = new HashMap<>();
+    private final Map<String, Integer> widest = new HashMap<>();
     private Project project;
     private Path dir;
-    private com.emgn.newzeditor.io.PreviewCopies copies;
-    void setCopies(com.emgn.newzeditor.io.PreviewCopies c) { copies = c; }
+    private PreviewCopies copies;
     private Set<String> solo = Set.of();
-    private int resyncs;
-    private String lastError;
-
     private PreviewFrame frame;
-
-    /** O quadro do vídeo (antes de abrir um projeto): as camadas cabem nele e a posição conta nele. */
-    void setFrame(PreviewFrame f) { frame = f; }
-
-    /** O vídeo ou a imagem na tela agora para o trecho (null se ele não está à mostra). */
-    javafx.scene.Node nodeFor(String clipId) {
-        if (project == null) return null;
-        for (Project.Track t : project.extraTracks()) {
-            Layer layer = layers.get(t.id);
-            if (layer == null || !layer.box.isVisible() || !clipId.equals(layer.activeId)) continue;
-            return layer.image.isVisible() ? layer.image : layer.view;
-        }
-        return null;
-    }
+    /** Quanto a imagem costuma demorar para chegar depois de pedida (média, em ms). */
+    private double openDelayMs = 200;
+    private long lastMs = -1;
+    private boolean lastPlaying;
+    private int restarts;
 
     LayerPlayer(StackPane host, int insertIndex) {
         this.host = host;
         this.insertIndex = insertIndex;
     }
 
-    private int replacements, reopened;
-    /** Vezes que um player deu erro ao abrir e foi aberto de novo. */
-    int reopened() { return reopened; }
+    void setCopies(PreviewCopies c) { copies = c; }
 
-    int resyncs() { return resyncs; }
-    /** Vezes que um player travado no lugar errado foi trocado por um novo. */
-    int replacements() { return replacements; }
+    /** Avisado quando um item por cima aparece, some ou troca: parado, a imagem chega depois do pedido e as alças têm de ir junto. */
+    void setOnShown(Runnable r) { onShown = r; }
+    private Runnable onShown = () -> {};
+    private String shownKey = "";
 
-    /** Só para o autoteste: imita o defeito do JavaFX, jogando o player do trecho para o fim do arquivo. */
-    void injectJumpToEndForTest(String clipId) {
-        ClipPlayer cp = players.get(clipId);
-        if (cp != null && cp.mp != null) cp.mp.seek(Duration.millis(cp.mp.getTotalDuration().toMillis() - 5));
+    /** O quadro do vídeo (antes de abrir um projeto): as camadas cabem nele e a posição conta nele. */
+    void setFrame(PreviewFrame f) { frame = f; }
+
+    /** O vídeo ou a imagem na tela agora para o trecho (null se ele não está à mostra). */
+    Node nodeFor(String clipId) {
+        for (Layer l : layers.values()) if (l.box.isVisible() && clipId.equals(l.activeId)) return l.image;
+        return null;
     }
-    String lastError() { return lastError; }
 
-    /** Com o motor de som, os sons tocam por ele: aqui só a imagem (sons sem imagem nem abrem player). */
-    private boolean engineSound;
+    /** Vezes que um vídeo por cima ficou para trás do som, ou sem quadro novo, e o leitor recomeçou na frente. */
+    int restarts() { return restarts; }
 
-    void setEngineSound(boolean on) { engineSound = on; }
-
-    /** Trecho que só tem som na prévia (arquivo de som, ou faixa atrás da principal). */
-    private boolean soundOnly(Project.Track t, Project.Clip c) {
-        return project.isBelowMain(t) || project.kindOf(c) == Project.TrackKind.AUDIO;
-    }
+    // ---------- projeto ----------
 
     void setProject(Project p, Path dir, Set<String> solo) {
+        if (!Objects.equals(dir, this.dir)) { closeAll(); images.clear(); }
         this.project = p;
         this.dir = dir;
         this.solo = solo;
-        // descarta players de trechos que sumiram ou mudaram de arquivo
-        Set<String> keep = new HashSet<>();
-        for (Project.Track t : p.extraTracks()) for (Project.Clip c : t.clips) keep.add(c.id);
-        players.entrySet().removeIf(e -> {
-            Project.Clip c = p.clip(e.getKey());
-            Path f = c == null ? null : file(c);
-            if (!keep.contains(e.getKey()) || f == null || !f.equals(e.getValue().file)) {
-                if (e.getValue().mp != null) e.getValue().mp.dispose();
-                return true;
-            }
-            return false;
-        });
-        animated.keySet().removeIf(k -> !keep.contains(k.substring(0, k.indexOf('|'))));
+        // os leitores ficam: o próximo update aproveita os que ainda servem (o trecho dividido, por exemplo) e fecha o resto
+        Set<String> clips = new HashSet<>();
+        for (Project.Track t : p.extraTracks()) for (Project.Clip c : t.clips) clips.add(c.id);
+        animated.keySet().removeIf(k -> !clips.contains(k.substring(0, k.indexOf('|'))));
         // uma camada por faixa extra de vídeo, na ordem das faixas (a de depois fica por cima)
         List<Node> boxes = new ArrayList<>();
         Set<String> videoTracks = new HashSet<>();
@@ -161,67 +156,11 @@ final class LayerPlayer {
             boxes.add(layers.computeIfAbsent(t.id, id -> new Layer()).box);
         }
         layers.keySet().removeIf(id -> !videoTracks.contains(id));
-        host.getChildren().removeIf(n -> n.getProperties().containsKey("camada"));
         for (Node b : boxes) b.getProperties().put("camada", true);
+        List<Node> now = host.getChildren().stream().filter(n -> n.getProperties().containsKey("camada")).toList();
+        if (now.equals(boxes)) return; // tirar e pôr de volta a cada edição piscava a prévia
+        host.getChildren().removeAll(now);
         host.getChildren().addAll(Math.min(insertIndex, host.getChildren().size()), boxes);
-    }
-
-    private long lastMs;
-    private boolean lastPlaying, retryScheduled;
-    private int retries;
-
-    /** Parado, um player que ainda está abrindo ou acabou de buscar precisa de mais uma conferida depois. */
-    private void retryLater() {
-        if (retryScheduled || retries >= 12) return; // no máximo ~1,5 s de conferidas no mesmo ponto
-        retries++;
-        retryScheduled = true;
-        javafx.animation.PauseTransition p = new javafx.animation.PauseTransition(javafx.util.Duration.millis(120));
-        p.setOnFinished(e -> { retryScheduled = false; if (!lastPlaying) update(lastMs, false); });
-        p.play();
-    }
-
-    /** Chamado a cada quadro da prévia (e ao pausar ou mover o cursor). */
-    void update(long ms, boolean playing) {
-        if (project == null) return;
-        if (ms != lastMs || playing != lastPlaying) retries = 0;
-        lastMs = ms;
-        lastPlaying = playing;
-        long now = System.nanoTime();
-        for (Project.Track t : project.extraTracks()) {
-            Layer layer = layers.get(t.id);
-            Project.Clip active = null;
-            for (Project.Clip c : t.clips) {
-                if (c.timelineStartMs == null || c.isText()) continue; // texto: quem desenha é o TextLayer
-                long s = c.timelineStartMs, e = s + c.durationMs();
-                ClipPlayer cp = players.get(c.id);
-                if (engineSound && soundOnly(t, c)) { // o motor de som toca este: player nenhum
-                    if (cp != null && cp.mp != null) { cp.mp.dispose(); players.remove(c.id); }
-                    continue;
-                }
-                if (ms >= s && ms < e) {
-                    active = c;
-                    drive(t, c, ms - s, playing, now);
-                } else if (ms < s && s - ms <= PREPARE_MS) {
-                    Path gif = isImage(c) ? file(c) : null;
-                    if (gif != null && !MediaPaths.fxShows(gif.toString())) animatedFor(c, gif); // já lê os quadros
-                    prepare(c); // deixa parado na entrada
-                } else if (cp != null && cp.mp != null && cp.active) {
-                    cp.mp.pause();
-                    cp.active = false;
-                }
-            }
-            if (layer != null) showLayer(t, layer, active, ms);
-            // fade da imagem: o vídeo/imagem por cima some e deixa ver o que está embaixo
-            if (layer != null && active != null) layer.box.setOpacity(active.fadeGain(ms - active.timelineStartMs));
-            if (layer != null) {
-                layer.activeId = active == null ? null : active.id;
-                if (active != null && frame != null) frame.apply(layer.image.isVisible() ? layer.image : layer.view, active.transform);
-            }
-        }
-    }
-
-    void pauseAll() {
-        for (ClipPlayer cp : players.values()) if (cp.mp != null) cp.mp.pause();
     }
 
     /** Volume do trecho: faixa muda ou fora do solo = 0; senão volume da faixa × do trecho (máx. 1 na prévia). */
@@ -231,175 +170,329 @@ final class LayerPlayer {
         return Math.max(0, Math.min(1, v));
     }
 
-    private void showLayer(Project.Track t, Layer layer, Project.Clip active, long ms) {
-        if (active == null || t.hidden || project.kindOf(active) != Project.TrackKind.VIDEO) { layer.box.setVisible(false); return; }
-        Path f = file(active);
-        if (f != null && isImage(active)) {
-            Image img;
-            if (MediaPaths.fxShows(f.toString())) img = images.computeIfAbsent(f, p -> new Image(p.toUri().toString(), true));
-            else img = animatedFor(active, f).at(active.sourceInMs + active.toSource(ms - active.timelineStartMs));
-            if (img == null) { layer.box.setVisible(false); return; } // os quadros ainda estão chegando
-            layer.image.setImage(img);
-            layer.image.setVisible(true);
-            layer.view.setVisible(false);
-            ColorEffect.apply(layer.image, active.color);
-        } else {
-            ClipPlayer cp = players.get(active.id);
-            if (cp == null || cp.mp == null) { layer.box.setVisible(false); return; }
-            if (layer.view.getMediaPlayer() != cp.mp) layer.view.setMediaPlayer(cp.mp);
-            layer.view.setVisible(true);
-            layer.image.setVisible(false);
-            ColorEffect.apply(layer.view, active.color);
+    // ---------- a cada quadro da prévia ----------
+
+    private long waitSinceNs, waitMs = -1;
+    /** Parado: a prévia não chama mais o update, e os quadros pedidos ainda estão chegando. */
+    private final AnimationTimer waiter = new AnimationTimer() {
+        @Override public void handle(long now) {
+            if (lastPlaying || project == null || System.nanoTime() - waitSinceNs > GIVE_UP_NANOS) { stop(); return; }
+            step(lastMs, false);
         }
+    };
+    /** Parado há um tempo: fecha os ffmpeg (a imagem na tela continua). */
+    private PauseTransition sleeper;
+
+    /** Chamado a cada quadro da prévia (e ao pausar, mover o cursor ou editar). */
+    void update(long ms, boolean playing) {
+        if (project == null) return;
+        waitSinceNs = System.nanoTime();
+        step(ms, playing);
+    }
+
+    private void step(long ms, boolean playing) {
+        long now = System.nanoTime();
+        boolean started = playing && !lastPlaying;
+        boolean jumped = !playing || started || ms < lastMs - 5 || ms - lastMs > 400;
+        lastMs = ms;
+        lastPlaying = playing;
+        boolean waiting = false;
+        Set<String> used = new HashSet<>();
+        List<Project.Clip> soon = new ArrayList<>();
+        for (Project.Track t : project.extraTracks()) {
+            Layer layer = layers.get(t.id);
+            if (layer == null) continue; // atrás da principal: só o som, que é do motor de som
+            Project.Clip active = null, before = null, after = null;
+            if (!t.hidden) for (Project.Clip c : t.clips) {
+                if (c.timelineStartMs == null || c.isText() || project.kindOf(c) != Project.TrackKind.VIDEO) continue;
+                long s = c.timelineStartMs, e = s + c.durationMs();
+                if (ms >= s && ms < e) active = c;
+                else if (e <= ms) { if (before == null || s > before.timelineStartMs) before = c; }
+                else if (s - ms <= PreviewPlayer.PREFETCH_MS && (after == null || s < after.timelineStartMs)) after = c;
+            }
+            if (active == null) layer.hide();
+            else if (isImage(active)) showStill(layer, active, ms);
+            else {
+                used.add(active.id);
+                waiting |= drive(layer, active, before, ms, playing, started, jumped, now);
+            }
+            if (after != null && playing) {
+                Project.Clip from = active != null ? active : before;
+                if (isImage(after)) {
+                    Path f = original(after);
+                    if (f != null && !MediaPaths.fxShows(f.toString())) animatedFor(after, f); // já lê os quadros do GIF
+                } else {
+                    used.add(after.id);
+                    if (from == null || !continues(from, after)) soon.add(after);
+                }
+            }
+        }
+        frames.entrySet().removeIf(e -> {
+            if (used.contains(e.getKey())) return false;
+            e.getValue().close();
+            return true;
+        });
+        // o que vem depois: já começa a ler, enquanto couber (cada leitor é um ffmpeg)
+        for (Project.Clip c : soon) {
+            ClipFrames f = frames.get(c.id);
+            if (f != null && f.reader != null || original(c) == null || openReaders() >= maxReaders()) continue;
+            if (f == null) frames.put(c.id, f = new ClipFrames());
+            open(f, c, c.sourceInMs, now);
+        }
+        StringBuilder key = new StringBuilder();
+        for (Project.Track t : project.extraTracks()) {
+            Layer l = layers.get(t.id);
+            if (l != null && l.box.isVisible()) key.append(l.activeId).append('|');
+        }
+        if (!key.toString().equals(shownKey)) { shownKey = key.toString(); onShown.run(); }
+        if (waiting && !playing) waiter.start(); else waiter.stop();
+        if (sleeper != null) { sleeper.stop(); sleeper = null; }
+        if (!waiting && !playing && !frames.isEmpty()) {
+            sleeper = new PauseTransition(Duration.millis(PreviewPlayer.sleepNanos / 1e6));
+            sleeper.setOnFinished(e -> frames.values().forEach(f -> { if (f.reader != null) f.reader.sleep(); }));
+            sleeper.play();
+        }
+    }
+
+    private int openReaders() {
+        int n = 0;
+        for (ClipFrames f : frames.values()) if (f.reader != null && !f.reader.finished()) n++;
+        return n;
+    }
+
+    /** Leitores abertos ao mesmo tempo para preparar o que vem (os que estão na tela abrem sempre). */
+    private static int maxReaders() {
+        return switch (PerfProfile.current()) { case LEVE -> 3; case NORMAL -> 5; case MAXIMO -> 8; };
+    }
+
+    /** O trecho {@code b} é a continuação de {@code a} no mesmo vídeo (um trecho dividido)? */
+    private boolean continues(Project.Clip a, Project.Clip b) {
+        return a.mediaId.equals(b.mediaId) && a.speed() == b.speed() && Math.abs(a.sourceOutMs - b.sourceInMs) <= 2
+                && Math.abs(a.timelineStartMs + a.durationMs() - b.timelineStartMs) <= 2
+                && Exporter.previewColorFilters(a.color, 720).equals(Exporter.previewColorFilters(b.color, 720));
+    }
+
+    /** Mostra o quadro do instante na camada. Devolve true se, parado, ainda falta chegar alguma coisa. */
+    private boolean drive(Layer layer, Project.Clip c, Project.Clip before, long ms, boolean playing, boolean started, boolean jumped, long now) {
+        Path original = original(c);
+        if (original == null) { layer.hide(); return false; }
+        long in = ms - c.timelineStartMs, src = c.sourceInMs + c.toSource(in);
+        ClipFrames f = frames.get(c.id);
+        if (f == null) frames.put(c.id, f = new ClipFrames());
+        if (f.reader == null) takeOver(f, c, original, src, ms);
+        if (src != f.openedFor) { f.openedFor = -1; if (jumped) f.empty = 0; }
+
+        boolean must = f.pending || f.reader == null || f.reader.asleep() || f.speed != c.speed() || !original.equals(f.original)
+                || jumped && f.openedFor < 0 && !covers(f, src);
+        boolean want = must || !f.reader.filters.equals(filtersFor(c, original, f.width))
+                || !playing && !f.reader.file.equals(playable(original)) // a cópia leve ficou pronta
+                || started && readWidth(c, original) > f.width * 1.3;
+        if (want && (f.reader == null || now - f.openedNs >= PreviewPlayer.SCRUB_SEEK_NANOS)) {
+            open(f, c, src + (playing ? headStart(c, src) : 0), now);
+            f.openedFor = src;
+            want = false;
+        } else if (f.reader.finished() && f.shownBy != f.reader && f.empty < 3 && now - f.openedNs >= PreviewPlayer.SCRUB_SEEK_NANOS) {
+            // depois do último quadro do arquivo (o som costuma ser uns ms mais comprido): lê desde um pouco antes
+            open(f, c, Math.max(0, src - 400L * (f.empty + 1)), now);
+            f.openedFor = src;
+        }
+        f.pending = want;
+        FrameReader.Frame q = f.reader.frameAt(src);
+        if (q != null && q != f.shown) paint(f, original, q);
+        if (playing) watch(f, c, src, now);
+
+        boolean sharpening = !playing && rest(f, c, original, src, now);
+        if (f.shown == null) {
+            // corte seguido e o trecho novo ainda sem imagem: segura o último quadro do anterior em vez de piscar
+            boolean hold = playing && in < HOLD_MS && before != null && before.id.equals(layer.activeId)
+                    && c.timelineStartMs - (before.timelineStartMs + before.durationMs()) <= 40;
+            if (!hold) layer.hide();
+            return f.empty < 3;
+        }
+        boolean sharp = !playing && f.sharp != null && f.sharpKey.equals(f.restKey);
+        show(layer, c, sharp ? f.sharp : f.image, onlyTransparency(c.color), in);
+        boolean arrived = f.shownBy == f.reader && (f.reader.finished() || f.reader.readyUntilMs() >= src - f.reader.stepMs / 2);
+        return want || !arrived && f.empty < 3 || sharpening;
+    }
+
+    private void show(Layer layer, Project.Clip c, Image img, Project.ColorAdjust effect, long in) {
+        if (layer.image.getImage() != img) layer.image.setImage(img);
+        ColorEffect.apply(layer.image, effect);
+        layer.box.setOpacity(c.fadeGain(in)); // some e deixa ver o que está embaixo
+        layer.activeId = c.id;
+        if (frame != null) frame.apply(layer.image, c.transform);
         layer.box.setVisible(true);
     }
 
+    private void showStill(Layer layer, Project.Clip c, long ms) {
+        Path f = original(c);
+        long in = ms - c.timelineStartMs;
+        Image img = f == null ? null : MediaPaths.fxShows(f.toString()) ? images.computeIfAbsent(f, p -> new Image(p.toUri().toString(), true))
+                : animatedFor(c, f).at(c.sourceInMs + c.toSource(in));
+        if (img == null) { layer.hide(); return; } // sem arquivo, ou os quadros do GIF ainda estão chegando
+        show(layer, c, img, c.color, in);
+    }
+
+    /** As cores já vêm nos quadros (as contas do MP4, no ffmpeg); no nó fica só a opacidade. */
+    static Project.ColorAdjust onlyTransparency(Project.ColorAdjust c) {
+        if (c == null || c.transparency == 0) return null;
+        Project.ColorAdjust only = new Project.ColorAdjust();
+        only.transparency = c.transparency;
+        return only;
+    }
+
+    // ---------- leitores ----------
+
+    private void open(ClipFrames f, Project.Clip c, long srcMs, long now) {
+        if (f.reader != null) {
+            f.empty = f.reader.finished() && f.shownBy != f.reader ? f.empty + 1 : 0;
+            f.reader.close();
+        }
+        f.original = original(c);
+        f.speed = c.speed();
+        f.width = readWidth(c, f.original);
+        f.reader = new FrameReader(playable(f.original), srcMs, f.speed, false, f.width, filtersFor(c, f.original, f.width));
+        f.openedNs = f.shownNs = now;
+        f.lateSinceNs = 0;
+    }
+
+    /** Dividir, juntar ou um corte seguido: continua com o leitor do trecho que acabou de sair da tela, se ele serve. */
+    private void takeOver(ClipFrames f, Project.Clip c, Path original, long src, long ms) {
+        for (Map.Entry<String, ClipFrames> e : frames.entrySet()) {
+            ClipFrames o = e.getValue();
+            if (o == f || o.reader == null || o.reader.asleep() || !original.equals(o.original) || o.speed != c.speed() || o.shown == null) continue;
+            Project.Clip oc = project.clip(e.getKey());
+            if (oc != null && oc.timelineStartMs != null && ms >= oc.timelineStartMs && ms < oc.timelineStartMs + oc.durationMs()) continue; // ainda na tela
+            if (!o.reader.filters.equals(filtersFor(c, original, o.width)) || !covers(o, src)) continue;
+            f.reader = o.reader;
+            f.original = original;
+            f.speed = o.speed;
+            f.width = o.width;
+            f.openedNs = o.openedNs;
+            f.shownNs = System.nanoTime();
+            o.reader = null;
+            return;
+        }
+    }
+
+    /** O leitor já tem (ou vai ter logo) a imagem deste instante, sem precisar recomeçar? */
+    private static boolean covers(ClipFrames f, long src) {
+        FrameReader r = f.reader;
+        if (src < r.startMs - 20) return false;
+        long shown = f.shown == null || f.shownBy != r ? r.startMs : f.shown.srcMs();
+        return src >= shown - 40 && src <= Math.max(shown, r.readyUntilMs()) + 600;
+    }
+
+    /** Tocando, o leitor novo começa um pouco à frente, o tanto que ele demora a abrir: a imagem já chega na hora certa. */
+    private long headStart(Project.Clip c, long src) {
+        return Math.max(0, Math.min(Math.round(Math.min(700, openDelayMs) * c.speed()), c.sourceOutMs - 100 - src));
+    }
+
+    private void paint(ClipFrames f, Path original, FrameReader.Frame q) {
+        int w = f.reader.width(), h = f.reader.height();
+        if (w <= 0 || h <= 0 || q.bgra().length != w * h * 4) return;
+        if (f.image == null || (int) f.image.getWidth() != w || (int) f.image.getHeight() != h) f.image = new WritableImage(w, h);
+        f.image.getPixelWriter().setPixels(0, 0, w, h, PixelFormat.getByteBgraInstance(), q.bgra(), 0, w * 4);
+        ratios.put(original, h / (double) w);
+        if (w < f.width - 1) widest.put("lido|" + original, w);
+        if (f.shownBy != f.reader && f.reader.firstFrameDelayMs() >= 0) openDelayMs = openDelayMs * 0.6 + 0.4 * f.reader.firstFrameDelayMs();
+        f.shown = q;
+        f.shownBy = f.reader;
+        f.shownNs = System.nanoTime();
+        f.empty = 0;
+        f.askedKey = f.sharpKey = "";
+    }
+
+    /** Tocando: atrasado por um tempo, ou sem quadro novo, o leitor recomeça no ponto do som (as regras da principal). */
+    private void watch(ClipFrames f, Project.Clip c, long src, long now) {
+        FrameReader r = f.reader;
+        boolean mine = f.shown != null && f.shownBy == r;
+        if (r.finished()) return; // o arquivo acabou: o último quadro fica
+        double late = (src - (mine ? f.shown.srcMs() : Math.min(src, r.startMs))) / Math.max(1, c.speed());
+        long open = now - f.openedNs;
+        if (late <= PreviewPlayer.LATE_MS) f.lateSinceNs = 0;
+        else if (f.lateSinceNs == 0) f.lateSinceNs = now;
+        boolean behind = f.lateSinceNs != 0 && now - f.lateSinceNs > PreviewPlayer.LATE_HOLD_MS * 1_000_000L && open > 1_200_000_000L;
+        boolean stalled = (!mine || src - f.shown.srcMs() > 2 * r.stepMs) && now - f.shownNs > PreviewPlayer.STALL_MS * 1_000_000L
+                && open > PreviewPlayer.STALL_MS * 1_000_000L;
+        if (!behind && !stalled) return;
+        restarts++;
+        open(f, c, src + headStart(c, src), now);
+    }
+
+    // ---------- parado: o quadro do arquivo original ----------
+
+    private static final ExecutorService SHARP = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "newz-nitido-camadas");
+        t.setDaemon(true);
+        return t;
+    });
+
+    /** Parado no mesmo ponto: pede o quadro nítido do original. Devolve true enquanto ele não chega. */
+    private boolean rest(ClipFrames f, Project.Clip c, Path original, long src, long now) {
+        if (f.shown == null || f.shownBy != f.reader) { f.restKey = ""; return false; }
+        int w = (int) Math.min(widest.getOrDefault("original|" + original, PreviewPlayer.MAX_SHARP),
+                Math.max(MIN_WIDTH, Math.ceil(screenWidth(c, original) / 8) * 8));
+        String color = colorsFor(c, original, w);
+        // acelerado, os quadros lidos pulam pedaços do original: o parado vai no instante exato da agulha
+        long at = c.speed() > 1 ? src : f.shown.srcMs();
+        String key = original + "|" + at + "|" + w + "|" + color;
+        if (!key.equals(f.restKey)) { f.restKey = key; f.restSinceNs = now; return true; }
+        if (key.equals(f.sharpKey) || key.equals(f.failedKey)) return false;
+        if (key.equals(f.askedKey) || now - f.restSinceNs < PreviewPlayer.REST_NANOS) return true;
+        f.askedKey = key;
+        SHARP.execute(() -> {
+            if (!key.equals(f.restKey)) return;
+            FrameReader.Still s = FrameReader.still(original, at, w, color, () -> !key.equals(f.restKey));
+            javafx.application.Platform.runLater(() -> {
+                if (!key.equals(f.restKey)) return;
+                if (s == null || s.bgra().length != s.width() * s.height() * 4) { f.failedKey = key; return; }
+                // original menor que o visor, com cor: pede de novo com o tamanho certo (o desfoque é medido nele)
+                if (s.width() < w - 1 && widest.put("original|" + original, s.width()) == null && !color.isEmpty()) { f.askedKey = ""; return; }
+                WritableImage img = new WritableImage(s.width(), s.height());
+                img.getPixelWriter().setPixels(0, 0, s.width(), s.height(), PixelFormat.getByteBgraInstance(), s.bgra(), 0, s.width() * 4);
+                f.sharp = img;
+                f.sharpKey = key;
+            });
+        });
+        return true;
+    }
+
+    // ---------- tamanho e cores ----------
+
+    private double frameWidth() { return Math.max(2, frame != null ? frame.width() : host.getWidth()); }
+    private double frameHeight() { return Math.max(2, frame != null ? frame.height() : host.getHeight()); }
+
+    /** Largura do vídeo inteiro cabendo no quadro da prévia, antes do tamanho do trecho. */
+    private double fitWidth(Path original) { return Math.min(frameWidth(), frameHeight() / ratios.getOrDefault(original, 9 / 16.0)); }
+
+    /** Largura do vídeo do trecho na tela agora, em pontos do monitor. */
+    private double screenWidth(Project.Clip c, Path original) {
+        javafx.stage.Window win = host.getScene() == null ? null : host.getScene().getWindow();
+        return fitWidth(original) * (c.transform == null ? 1 : Math.abs(c.transform.scale)) * (win == null ? 1 : win.getOutputScaleX());
+    }
+
+    /** Largura dos quadros a ler: a do trecho na tela, de 160 em 160 (vídeo pequeno no canto custa pouco). */
+    private int readWidth(Project.Clip c, Path original) {
+        int max = PerfProfile.current() == PerfProfile.LEVE ? PreviewPlayer.MAX_WIDTH_LIGHT : MAX_WIDTH;
+        return (int) Math.max(MIN_WIDTH, Math.min(max, Math.ceil(screenWidth(c, original) / 160) * 160));
+    }
+
+    /** Os filtros de cor de um leitor aberto com esta largura (vídeo menor que ela vem do tamanho dele). */
+    private String filtersFor(Project.Clip c, Path original, int width) {
+        return colorsFor(c, original, Math.min(width, widest.getOrDefault("lido|" + original, width)));
+    }
+
+    /** Cores do trecho em filtros do ffmpeg. O desfoque é medido na altura do quadro do vídeo final, como no MP4. */
+    private String colorsFor(Project.Clip c, Path original, int width) {
+        if (c.color == null) return "";
+        return Exporter.previewColorFilters(c.color, (int) Math.round(frameHeight() * width / fitWidth(original) / 4) * 4);
+    }
+
+    // ---------- arquivos ----------
+
     private AnimatedImage animatedFor(Project.Clip c, Path f) {
         return animated.computeIfAbsent(c.id + "|" + f, k -> new AnimatedImage(f, () -> { if (!lastPlaying) update(lastMs, false); }));
-    }
-
-    /** Quadro do GIF à mostra (para o autoteste; -1 = nenhum). */
-    int gifFrameForTest(String clipId) {
-        for (Map.Entry<String, AnimatedImage> e : animated.entrySet()) if (e.getKey().startsWith(clipId + "|")) return e.getValue().shownForTest();
-        return -1;
-    }
-
-    private void drive(Project.Track t, Project.Clip c, long inClip, boolean playing, long now) {
-        if (isImage(c)) return;
-        ClipPlayer cp = prepare(c);
-        if (cp == null || cp.mp == null) return;
-        MediaPlayer mp = cp.mp;
-        double vol = volumeOf(t, c) * c.fadeGain(inClip); // com o fade do som (v7)
-        AudioGain.apply(mp, engineSound ? 0 : vol); // com o motor de som, aqui só a imagem
-        long expected = c.sourceInMs + c.toSource(inClip); // com a velocidade do trecho (v6)
-        double rate = c.speed();
-        if (Math.abs(mp.getRate() - rate) > 0.001) mp.setRate(rate);
-        MediaPlayer.Status st = mp.getStatus();
-        if (st == MediaPlayer.Status.UNKNOWN) { if (!playing) retryLater(); return; } // ainda abrindo
-        long cur = Math.round(mp.getCurrentTime().toMillis());
-        if (playing) {
-            long diff = cur - expected; // < 0: o player está atrasado
-            if (!cp.active || st != MediaPlayer.Status.PLAYING) {
-                cp.active = true;
-                if (Math.abs(diff) > 40) mp.seek(Duration.millis(expected + cp.lead));
-                cp.lastSeekNanos = now;
-                mp.play();
-            } else if (Math.abs(diff) > DRIFT_MS && now - cp.lastSeekNanos > RESYNC_GAP_NS) {
-                resyncs++;
-                cp.lastSeekNanos = now;
-                // o player do JavaFX às vezes "pula" para o fim do arquivo e não volta com busca: na 2ª vez seguida, troca por um novo
-                if (++cp.streak >= 2) { replacements++; open(c, cp); }
-                else mp.seek(Duration.millis(expected + cp.lead));
-            } else if (Math.abs(diff) > FINE_MS && now - cp.lastSeekNanos > FINE_GAP_NS && cp.fineFixes < 6) {
-                // atraso pequeno e fixo: é o tempo que o player leva para voltar a tocar depois de uma busca.
-                // Aprende esse tempo e busca um pouco à frente.
-                fineFixes++;
-                cp.fineFixes++;
-                cp.lead = Math.max(0, Math.min(500, cp.lead - diff));
-                cp.lastSeekNanos = now;
-                mp.seek(Duration.millis(expected + cp.lead));
-            }
-            // só zera a contagem de recolocações depois de 1 s seguido no lugar certo
-            if (Math.abs(diff) <= DRIFT_MS) {
-                if (cp.goodSince == 0) cp.goodSince = now;
-                else if (now - cp.goodSince > 1_000_000_000L) cp.streak = 0;
-            } else {
-                cp.goodSince = 0;
-            }
-        } else {
-            cp.active = true;
-            if (st == MediaPlayer.Status.PLAYING) mp.pause();
-            if (Math.abs(cur - expected) > 40) {
-                if (now - cp.lastSeekNanos > 60_000_000L) {
-                    cp.lastSeekNanos = now;
-                    mp.seek(Duration.millis(expected));
-                }
-                retryLater(); // confere de novo quando a busca terminar
-            }
-        }
-    }
-
-    /** Cria (se preciso) o player do trecho e o deixa parado na entrada. */
-    private ClipPlayer prepare(Project.Clip c) {
-        ClipPlayer cp = players.get(c.id);
-        if (cp != null) {
-            if (!cp.active && cp.mp != null && cp.mp.getStatus() != MediaPlayer.Status.UNKNOWN
-                    && Math.abs(cp.mp.getCurrentTime().toMillis() - c.sourceInMs) > 60
-                    && System.nanoTime() - cp.lastSeekNanos > 300_000_000L) {
-                cp.lastSeekNanos = System.nanoTime();
-                cp.mp.seek(Duration.millis(c.sourceInMs));
-                cp.mp.pause();
-            }
-            return cp;
-        }
-        cp = new ClipPlayer();
-        players.put(c.id, cp);
-        cp.file = file(c);
-        cp.original = original(c);
-        if (cp.file == null || isImage(c)) return cp;
-        open(c, cp);
-        return cp;
-    }
-
-    /** Abre (ou reabre, trocando o antigo) o player do trecho, parado na entrada. */
-    private void open(Project.Clip c, ClipPlayer cp) {
-        Path f = cp.file;
-        if (cp.mp != null) cp.mp.dispose();
-        cp.mp = null;
-        cp.active = false;
-        cp.streak = 0;
-        try {
-            MediaPlayer mp = new MediaPlayer(new Media(f.toUri().toString()));
-            long target = c.sourceInMs;
-            mp.setOnReady(() -> {
-                checkVideo(c, cp, mp);
-                mp.seek(Duration.millis(target));
-                mp.pause();
-                if (!lastPlaying) update(lastMs, false); // parado: já vai para o ponto do cursor
-            });
-            // o GStreamer às vezes falha ao abrir (ERROR_MEDIA_INVALID): abre de novo, até 3 vezes
-            mp.setOnError(() -> javafx.application.Platform.runLater(() -> {
-                if (cp.mp != mp) return; // já trocado
-                boolean unsupported = mp.getError() != null && mp.getError().getType() == javafx.scene.media.MediaException.Type.MEDIA_UNSUPPORTED;
-                if (!unsupported && cp.errors++ < 3) {
-                    // espera um pouco antes de abrir de novo (abrir na hora costuma falhar igual)
-                    reopened++;
-                    javafx.animation.PauseTransition wait = new javafx.animation.PauseTransition(javafx.util.Duration.millis(300.0 * cp.errors));
-                    wait.setOnFinished(e -> { if (cp.mp == mp) open(c, cp); });
-                    wait.play();
-                } else if (copies != null && cp.original != null && cp.original.equals(cp.file)) {
-                    copies.request(cp.original); // o JavaFX não abre: faz uma cópia para a prévia
-                } else lastError = String.valueOf(mp.getError());
-            }));
-            cp.mp = mp;
-            cp.lastSeekNanos = System.nanoTime();
-        } catch (RuntimeException e) {
-            if (copies != null && cp.original != null && cp.original.equals(f)) copies.request(cp.original);
-            else lastError = "não consegui abrir " + f.getFileName() + ": " + e.getMessage();
-        }
-    }
-
-    /** Vídeo que abriu sem imagem (codec que o JavaFX não decodifica): pede a cópia da prévia. */
-    private void checkVideo(Project.Clip c, ClipPlayer cp, MediaPlayer mp) {
-        if (copies == null || cp.original == null || !cp.original.equals(cp.file)) return;
-        if (com.emgn.newzeditor.io.PreviewCopies.isAudio(cp.original)) return;
-        Project.Track t = project.trackOf(c);
-        if (t == null || project.isBelowMain(t) || project.kindOf(c) != Project.TrackKind.VIDEO) return;
-        boolean hasVideo = mp.getMedia().getTracks().stream().anyMatch(x -> x instanceof javafx.scene.media.VideoTrack)
-                && mp.getMedia().getWidth() > 0;
-        if (!hasVideo || com.emgn.newzeditor.io.PreviewCopies.heavy(mp.getMedia().getWidth(), mp.getMedia().getHeight()))
-            copies.request(cp.original);
-    }
-
-    /** Player de um trecho extra (para o autoteste conferir a sincronia). */
-    MediaPlayer playerOf(String clipId) {
-        ClipPlayer cp = players.get(clipId);
-        return cp == null ? null : cp.mp;
-    }
-
-    boolean layerVisible(String trackId) {
-        Layer l = layers.get(trackId);
-        return l != null && l.box.isVisible();
     }
 
     private boolean isImage(Project.Clip c) {
@@ -407,12 +500,11 @@ final class LayerPlayer {
         return m != null && MediaPaths.anyLength(m.path);
     }
 
-    /** Arquivo que o player abre: a cópia da prévia, se o original precisa de uma (ou null enquanto ela não fica pronta). */
-    private Path file(Project.Clip c) {
-        Path f = original(c);
-        if (f == null || copies == null || isImage(c)) return f;
-        Path p = copies.playable(f);
-        if (p.equals(f) && com.emgn.newzeditor.io.PreviewCopies.needsCopy(f)) { copies.request(f); return null; }
+    /** O arquivo que a prévia lê: a cópia leve, se já existe (senão o original, e a cópia é pedida). */
+    private Path playable(Path original) {
+        if (copies == null) return original;
+        Path p = copies.playable(original);
+        if (p.equals(original)) copies.request(original);
         return p;
     }
 
@@ -423,8 +515,46 @@ final class LayerPlayer {
         return com.emgn.newzeditor.io.FileExists.isFile(f) ? f : null;
     }
 
-    void dispose() {
-        for (ClipPlayer cp : players.values()) if (cp.mp != null) cp.mp.dispose();
-        players.clear();
+    private void closeAll() {
+        waiter.stop();
+        if (sleeper != null) sleeper.stop();
+        frames.values().forEach(ClipFrames::close);
+        frames.clear();
+    }
+
+    /** O projeto foi fechado (menu inicial): nada fica aberto. */
+    void clear() {
+        closeAll();
+        layers.values().forEach(Layer::hide);
+        project = null;
+    }
+
+    void dispose() { closeAll(); }
+
+    // ---------- autoteste ----------
+
+    boolean layerVisible(String trackId) {
+        Layer l = layers.get(trackId);
+        return l != null && l.box.isVisible();
+    }
+
+    /** Instante do arquivo mostrado no trecho (-1 = o trecho não está na tela). */
+    long shownMsForTest(String clipId) {
+        ClipFrames f = frames.get(clipId);
+        return f == null || f.shown == null || nodeFor(clipId) == null ? -1 : f.shown.srcMs();
+    }
+
+    int openReadersForTest() { return openReaders(); }
+
+    /** O trecho parado mostra o quadro do arquivo original? (largura dele, ou 0) */
+    int sharpForTest(String clipId) {
+        ClipFrames f = frames.get(clipId);
+        return f != null && !lastPlaying && f.sharp != null && f.sharpKey.equals(f.restKey) ? (int) f.sharp.getWidth() : 0;
+    }
+
+    /** Quadro do GIF à mostra (-1 = nenhum). */
+    int gifFrameForTest(String clipId) {
+        for (Map.Entry<String, AnimatedImage> e : animated.entrySet()) if (e.getKey().startsWith(clipId + "|")) return e.getValue().shownForTest();
+        return -1;
     }
 }

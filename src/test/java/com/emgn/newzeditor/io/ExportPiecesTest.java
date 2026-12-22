@@ -87,7 +87,7 @@ class ExportPiecesTest {
     @Test
     void emPedacos() throws Exception {
         Project p = project();
-        List<FullPreview.Chunk> l = FullPreview.plan(p, dir, Exporter.PIECE_MIN_MS, Exporter.PIECE_MAX_MS, Exporter.PIECE_CLIPS);
+        List<ExportPieces.Piece> l = ExportPieces.plan(p, Exporter.PIECE_MIN_MS, Exporter.PIECE_MAX_MS, Exporter.PIECE_CLIPS);
         assertTrue(l.size() >= 3, "pedaços: " + l.size());
         assertEquals(20, l.get(0).last(), "a imagem por cima não é cortada na emenda");
         check(p, l, tmp.resolve("pedacos.mp4"));
@@ -103,7 +103,7 @@ class ExportPiecesTest {
         c.transform.x = 0.9; c.transform.y = 0.2; c.transform.scale = 0.1;
         all.clips.add(c);
         p.tracks.add(all);
-        assertEquals(1, FullPreview.plan(p, dir, Exporter.PIECE_MIN_MS, Exporter.PIECE_MAX_MS, Exporter.PIECE_CLIPS).size());
+        assertEquals(1, ExportPieces.plan(p, Exporter.PIECE_MIN_MS, Exporter.PIECE_MAX_MS, Exporter.PIECE_CLIPS).size());
         check(p, List.of(), tmp.resolve("blocos.mp4"));
     }
 
@@ -124,7 +124,7 @@ class ExportPiecesTest {
     static final class IOException extends Exception { IOException(String m) { super(m); } }
 
     /** Exporta e confere: total de quadros, cada quadro, a imagem por cima e a música sem buraco nem estalo. */
-    private static void check(Project p, List<FullPreview.Chunk> pieces, Path out) throws Exception {
+    private static void check(Project p, List<ExportPieces.Piece> pieces, Path out) throws Exception {
         long total = new Timeline(p).mainTotalMs();
         new Exporter(p, dir, Exporter.Settings.auto()).withTextFrames(new TextFramesFx()).export(out, MediaProbe.ffprobe(), f -> { });
         int[] got = brightness(out);

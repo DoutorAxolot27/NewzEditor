@@ -73,7 +73,7 @@ Dentro do `text` de um trecho de texto, `"colorCycle"` faz o texto trocar de cor
 - `colors`: só com `"mode": "colors"`, 2 ou 3 cores `#RRGGBB`.
 - `speed`: voltas por segundo, de 0,1 a 5 (padrão 0,5).
 - `perLetter`: `true` = cada letra numa fase diferente (uma onda de cor passando pelo texto); sem o campo = o texto todo da mesma cor.
-- Vale na prévia, na Prévia do vídeo inteiro e no MP4 com a mesma conta (`TextRenderer.cycleColor`). Bom para o nome da música na placa "tocando agora".
+- Vale na prévia, em tela cheia e no MP4 com a mesma conta (`TextRenderer.cycleColor`). Bom para o nome da música na placa "tocando agora".
 
 ## Filtros e marcadores pessoais (v10)
 

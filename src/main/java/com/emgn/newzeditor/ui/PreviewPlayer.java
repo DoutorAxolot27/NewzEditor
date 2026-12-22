@@ -270,6 +270,13 @@ public final class PreviewPlayer {
         return readWidth = (int) Math.max(MIN_WIDTH, Math.min(max, Math.ceil(w / 160) * 160));
     }
 
+    /** O visor mudou de tamanho de uma vez (tela cheia): os quadros passam a vir na largura nova. */
+    void resized() {
+        int before = readWidth;
+        if (project != null && !project.clips.isEmpty() && readWidth() != before) openAt(positionMs);
+    }
+    int readWidthForTest() { return readWidth; }
+
     // ---------- parado: o quadro do arquivo original ----------
 
     private static final java.util.concurrent.ExecutorService SHARP = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
@@ -286,7 +293,7 @@ public final class PreviewPlayer {
     private int restWidth;
 
     /** Parado no mesmo ponto: pede o quadro nítido do original. Mexeu em qualquer coisa: o pedido velho não vale mais. */
-    private void rest(long now, int idx) {
+    private void rest(long now, int idx, long src) {
         Project.Clip c = project.clips.get(idx);
         Project.Media m = project.media(c.mediaId);
         if (playing || m == null || shown == null || shownBy != reader || reader.image || colorStale) { restKey = ""; return; }
@@ -294,14 +301,15 @@ public final class PreviewPlayer {
         if (Math.abs(want - restWidth) > 6) restWidth = want;
         int w = restWidth;
         String color = com.emgn.newzeditor.io.Exporter.previewColorFilters(c.color, (int) Math.round(w * ratioOf(idx)));
-        String key = m.path + "|" + shown.srcMs() + "|" + w + "|" + color;
+        // acelerado, os quadros lidos pulam pedaços do original: o parado vai no instante exato da agulha
+        long at = c.speed() > 1 ? src : shown.srcMs();
+        String key = m.path + "|" + at + "|" + w + "|" + color;
         if (!key.equals(restKey)) { restKey = key; restSinceNs = now; return; }
         if (now - restSinceNs > sleepNanos) reader.sleep();
         if (key.equals(askedKey) || now - restSinceNs < REST_NANOS) return;
         askedKey = key;
         sharpAsks++;
         Path original = MediaPaths.resolve(dir, m.path);
-        long at = shown.srcMs();
         SHARP.execute(() -> {
             if (!key.equals(restKey)) return;
             FrameReader.Still s = FrameReader.still(original, at, w, color, () -> !key.equals(restKey));
@@ -429,7 +437,7 @@ public final class PreviewPlayer {
             if (lagSamples.size() < 20000) lagSamples.add(lag);
             watch(now, src);
         }
-        rest(now, idx);
+        rest(now, idx, src);
         if (tickListener != null) tickListener.accept(new Tick(now, positionMs, idx, shown == null ? -1 : shown.srcMs()));
         if (playing) onPosition.accept(positionMs);
     }
@@ -497,12 +505,7 @@ public final class PreviewPlayer {
     private void applyColor() {
         Project.Clip c = project == null || clipIndex < 0 || clipIndex >= project.clips.size() ? null : project.clips.get(clipIndex);
         // na prévia só a transparência fica no nó (opacidade, sem efeito); o resto vem pintado nos quadros
-        Project.ColorAdjust only = null;
-        if (c != null && c.color != null && c.color.transparency != 0) {
-            only = new Project.ColorAdjust();
-            only.transparency = c.color.transparency;
-        }
-        ColorEffect.apply(view, only);
+        ColorEffect.apply(view, c == null ? null : LayerPlayer.onlyTransparency(c.color));
         if (next != null && !next.filters.equals(filtersFor(nextClip))) { next.close(); next = null; nextClip = -1; }
         colorStale = reader != null && readerClip == clipIndex && !reader.filters.equals(filtersFor(clipIndex));
     }
@@ -560,6 +563,11 @@ public final class PreviewPlayer {
         return "mediana " + a.get(a.size() / 2) + " ms, 90 % até " + a.get(a.size() * 9 / 10) + " ms, pior " + a.get(a.size() - 1) + " ms (" + a.size() + " leituras)";
     }
     long lagForTest() { return lastLagMs; }
+    /** Como está o leitor da principal (para o autoteste explicar uma imagem atrasada). */
+    String readerForTest() {
+        return reader == null ? "sem leitor" : "leitor desde " + reader.startMs + ", pronto até " + reader.readyUntilMs() + (reader.finished() ? ", acabou" : "")
+                + (shownBy == reader ? "" : ", ainda sem imagem dele") + ", recomeços " + restarts + "+" + catchUps;
+    }
     /** Filtros de cor do leitor atual ("" = sem cor). */
     String filtersForTest() { return reader == null ? "" : reader.filters; }
     double rateForTest() { return 1; }

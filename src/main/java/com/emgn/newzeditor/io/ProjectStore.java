@@ -20,11 +20,32 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 /** Projetos no disco: criar, listar, descrever, capa e importar mídias. Os arquivos de mídia originais só são lidos. */
 public final class ProjectStore {
     public static final String PROJECT_FILE = "projeto.newz.json";
     public static final String MEDIA_DIR = "midia";
+    /**
+     * Apaga os vídeos que a prévia antiga (até 22/12/2026) deixava prontos em {@code .newz-cache/previa/montagem}: a
+     * tela cheia de hoje não usa nenhum, e um projeto comprido chegava a guardar meio GB. Só os arquivos que ela fazia.
+     */
+    public static void dropOldMontage(Path projectDir) {
+        Path dir = projectDir.resolve(CACHE_DIR).resolve("previa").resolve("montagem");
+        if (!Files.isDirectory(dir)) return;
+        Thread th = new Thread(() -> {
+            try (Stream<Path> s = Files.list(dir)) {
+                for (Path f : s.toList()) {
+                    if (!f.getFileName().toString().matches("[0-9a-f]{20}\\..*")) continue;
+                    if (Files.isDirectory(f)) Exporter.deleteTree(f); else Files.deleteIfExists(f);
+                }
+            } catch (IOException ignored) { } // em uso: fica para a próxima vez
+            try { Files.deleteIfExists(dir); } catch (IOException ignored) { } // só se ficou vazia
+        }, "newz-limpa-previa-antiga");
+        th.setDaemon(true);
+        th.start();
+    }
+
     public static final String CACHE_DIR = ".newz-cache";
 
     private ProjectStore() {}

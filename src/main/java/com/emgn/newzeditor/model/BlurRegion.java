@@ -155,7 +155,7 @@ public final class BlurRegion {
         Project.Track st = p.trackOf(source);
         for (int i = p.tracks.indexOf(st) + 1; i < p.tracks.size(); i++) {
             Project.Track t = p.tracks.get(i);
-            if (!t.locked && !t.hidden && free(t, region)) { add(t, region); return; }
+            if (!t.main && !t.locked && !t.hidden && free(t, region)) { add(t, region); return; }
         }
         add(ClipEdit.newTrack(p, Project.TrackKind.VIDEO, st), region);
     }

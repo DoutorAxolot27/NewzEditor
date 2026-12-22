@@ -185,7 +185,7 @@ Salvar itens escolhidos (imagem, texto animado, vídeo, música) como **modelo**
 
 Ordem: M1 → M2 → M3 → M4 → M5. Os blocos só valem nas faixas extras (a faixa principal continua magnética).
 
-## Prévia nova (motor próprio, ideia do Concat) — etapa A (som) pronta em 16/12/2026; etapa B (imagem pelo ffmpeg na principal) pronta em 17/12/2026; em 21/12/2026: copiar/colar/duplicar, recorte (v13) e "Desfocar uma parte", cores redesenhando a prévia nova; falta passar as faixas de vídeo por cima para o mesmo leitor
+## Prévia nova (motor próprio, ideia do Concat) — etapa A (som) pronta em 16/12/2026; etapa B (imagem pelo ffmpeg na principal) pronta em 17/12/2026; em 21/12/2026: copiar/colar/duplicar, recorte (v13) e "Desfocar uma parte", cores redesenhando a prévia nova; em 22/12/2026: vídeos por cima no mesmo leitor
 
 Por que: a prévia usa um player do JavaFX por mídia (2 por vídeo), cada um com o seu relógio e o seu som. As faixas extras
 correm atrás do relógio da principal com `seek` quando passam de 250 ms (`LayerPlayer.DRIFT_MS`), até uma vez a cada 0,7 s:
@@ -222,8 +222,14 @@ No NewzEditor (Java):
 4. **Lista de bugs do teste com o vídeo do Jorge e Sérgio** (feita em 21/12/2026, (44)): prévia acompanha o som, `.jfif`, texto
    comprido, fonte que falta, GIF repetindo, emoji colorido, avisos do `validar`, janela sem parar ao importar e exportação
    em pedaços prontos (16:51 → 5:31).
-5. Próximo: vídeos por cima no leitor novo da prévia (ainda usam o player do JavaFX: `LayerPlayer`; ao fechar um deles a
-   janela às vezes para uns 0,4 s) e os bugs da timeline que o usuário ainda vai detalhar.
+5. **Vídeos por cima no leitor novo e pesquisa grande nos editores abertos** (feito em 22/12/2026, (45)): mesmo leitor da
+   principal, quadros 8x mais rápidos do ffmpeg para o editor, fundo transparente, celular em pé, quadros variáveis,
+   recuperação do que não foi salvo e 5 defeitos da timeline achados com edições ao acaso. No mesmo dia, a pedido do
+   usuário, a prévia feita em pedaços saiu de vez: "Ver em tela cheia" é o próprio visor ocupando a tela.
+6. Próximo: os bugs da timeline que o usuário ainda vai detalhar. Ideias da pesquisa, só quando ele pedir: fechar buraco ao
+   apagar nas faixas extras, apagar à esquerda/direita da agulha, tocar mais rápido (J-K-L), animação por pontos, baixar a
+   música sozinha quando há voz, importar legendas SRT. Anotado: som mono sai 3 dB mais baixo (igual na prévia e no MP4;
+   nenhum som dos projetos de hoje é mono) e a prévia não desconta o atraso de fone Bluetooth.
 
 ## Decisões tomadas
 

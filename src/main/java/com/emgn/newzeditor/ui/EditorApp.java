@@ -105,8 +105,10 @@ public final class EditorApp extends Application {
     Stage stage;
     WindowChrome chrome;
     Stage exportStage;
-    /** O vídeo em tela cheia (null = fechado). */
-    FullPreviewWindow fullPreview;
+    /** O visor em tela cheia (null = no lugar dele, no editor). */
+    FullScreen fullScreen;
+    /** O visor (vídeo, camadas, textos e legenda) e a caixa dele no editor: a tela cheia pega o visor emprestado. */
+    StackPane screen, screenBox;
     private Parent rootNode;
 
     // estado do projeto
@@ -158,11 +160,9 @@ public final class EditorApp extends Application {
                 }
                 @Override public void finished(Path original, boolean ok) {
                     setStatus(ok ? t("{0} pronto na prévia", original.getFileName())
-                            : com.emgn.newzeditor.io.PreviewCopies.needsCopy(original)
-                            ? t("A prévia não consegue tocar {0} (o MP4 usa o arquivo original)", original.getFileName())
                             : t("Não deu para fazer a cópia leve de {0}: a prévia usa o arquivo original", original.getFileName()));
-                    // tocando, a principal já pega a cópia no próximo corte: recarregar agora daria um engasgo no meio
-                    if (ok && !(player.isPlaying() && !usedOnExtraTracks(original))) reloadPlayers();
+                    // tocando, a cópia entra no próximo corte (ou ao parar): recarregar agora daria um engasgo no meio
+                    if (ok && !player.isPlaying()) reloadPlayers();
                 }
             });
     /** Pastas vinculadas (ex.: Músicas): as mesmas em todos os projetos; o Claude lê o mesmo arquivo. */
@@ -356,9 +356,9 @@ public final class EditorApp extends Application {
         if (shell.getChildren().contains(home)) { home.refresh(); return; }
         if (!confirmDiscard(t("Voltar ao início?"))) return;
         player.pause();
-        if (fullPreview != null) fullPreview.close();
+        if (fullScreen != null) fullScreen.close();
         rememberZoom();
-        if (layers != null) layers.pauseAll();
+        if (layers != null) layers.clear();
         if (watcher != null) { watcher.close(); watcher = null; }
         file = null;
         claude.setProject(null);
@@ -884,7 +884,7 @@ public final class EditorApp extends Application {
         fwd5.setGraphic(skipIcon(true));
         timeLabel.getStyleClass().add("tempo");
         sourceLabel.getStyleClass().add("dica");
-        Button full = keyButton(Icons.FULLSCREEN, t("Ver em tela cheia, como vai sair no MP4"), () -> FullPreviewWindow.open(this), "Ver em tela cheia");
+        Button full = keyButton(Icons.FULLSCREEN, t("Ver em tela cheia"), () -> FullScreen.open(this), "Ver em tela cheia");
         full.setId("tela-cheia");
         HBox transport = new HBox(6, toStart, prevCut, back5, playButton, fwd5, nextCut, gap(6), timeLabel, full);
         transport.setAlignment(Pos.CENTER);
@@ -1212,7 +1212,7 @@ public final class EditorApp extends Application {
         video.getChildren().add(handles.pane); // alças de posição/tamanho, por cima de tudo
         // clicar numa imagem da prévia escolhe o trecho dela (a de cima primeiro) e abre o painel Posição
         video.addEventHandler(javafx.scene.input.MouseEvent.MOUSE_PRESSED, e -> {
-            if (e.isConsumed() || e.getButton() != javafx.scene.input.MouseButton.PRIMARY) return;
+            if (fullScreen != null || e.isConsumed() || e.getButton() != javafx.scene.input.MouseButton.PRIMARY) return;
             // texto fica por cima das imagens: clicar nele escolhe o texto e abre o painel Texto
             String txt = textLayer == null ? null : textLayer.textAt(e.getSceneX(), e.getSceneY());
             if (txt != null) {
@@ -1230,8 +1230,8 @@ public final class EditorApp extends Application {
         textLayer = new TextLayer(video, mediaView);
         video.getChildren().add(1, textLayer.canvas); // textos animados: por cima dos vídeos, abaixo da legenda
         layers = new LayerPlayer(video, 1); // camadas extras entre o vídeo principal e a legenda
-        layers.setEngineSound(true);
         layers.setCopies(copies);
+        layers.setOnShown(handles::refresh);
         layers.setFrame(frame);
         video.getStyleClass().add("video");
         video.setMinSize(320, 180);
@@ -1242,7 +1242,15 @@ public final class EditorApp extends Application {
         captionOverlay.setVisible(false);
         captionOverlay.setWrapText(true);
         StackPane.setAlignment(captionOverlay, Pos.BOTTOM_CENTER);
-        StackPane.setMargin(captionOverlay, new Insets(0, 40, 28, 40));
+        // tamanho e altura da legenda em fração do quadro, como no MP4 (5 % e 7 %): igual no visor e em tela cheia
+        Runnable fitCaption = () -> {
+            double h = frame.height();
+            captionOverlay.setStyle(String.format(java.util.Locale.ROOT, "-fx-font-size: %.1fpx;", Math.max(8, h * 0.05)));
+            StackPane.setMargin(captionOverlay, new Insets(0, 40, Math.max(0, (video.getHeight() - h) / 2 + h * 0.07 - 6), 40));
+        };
+        frame.heightProperty().addListener((o, a, b) -> fitCaption.run());
+        video.heightProperty().addListener((o, a, b) -> fitCaption.run());
+        fitCaption.run();
         VBox.setVgrow(video, Priority.ALWAYS);
 
         timelineView.setOnSeek(ms -> player.seek(ms));
@@ -1265,6 +1273,8 @@ public final class EditorApp extends Application {
         center.setPadding(new Insets(10, 10, 6, 10));
         center.getStyleClass().add("area-previa");
         center.setMinWidth(360);
+        screen = video;
+        screenBox = center;
         return center;
     }
 
@@ -1462,7 +1472,6 @@ public final class EditorApp extends Application {
         playButton.setGraphic(n);
         mediaCache.setHold(player != null && player.isPlaying());
         if (layers != null && player != null && project != null) {
-            if (!player.isPlaying()) layers.pauseAll();
             layers.update(player.positionMs(), player.isPlaying());
         }
     }
@@ -1484,7 +1493,6 @@ public final class EditorApp extends Application {
 
     /** Abre (ou reabre) o projeto do disco. */
     void open(Path f) {
-        if (fullPreview != null) fullPreview.close(); // a prévia é do projeto que estava aberto
         f = f.toAbsolutePath().normalize();
         String text;
         try {
@@ -1502,6 +1510,7 @@ public final class EditorApp extends Application {
             return;
         }
         boolean sameFile = f.equals(file);
+        if (!sameFile && fullScreen != null) fullScreen.close(); // era do projeto que estava aberto
         if (!sameFile) rememberZoom();
         Project before = sameFile ? project : null;
         file = f;
@@ -1523,6 +1532,9 @@ public final class EditorApp extends Application {
         if (!sameFile) player.seek(0);
         if (!sameFile) restoreZoomSoon();
         offerMissingMediaSearch();
+        if (!sameFile) com.emgn.newzeditor.io.ProjectStore.dropOldMontage(f.getParent());
+        if (sameFile) com.emgn.newzeditor.io.Recovery.clear(file); // recarregou por cima das mudanças: elas foram descartadas
+        else offerRecovery();
     }
 
     private void startWatching() {
@@ -1747,10 +1759,66 @@ public final class EditorApp extends Application {
         BlurRegion.follow(before, project); // "Desfocar uma parte" continua em cima do que ela borra
         ClipEdit.removeEmptied(project, hadClips); // faixa que ficou sem nada some sozinha
         if (!project.groups.isEmpty()) ClipEdit.pruneGroups(project); // bloco que ficou com 1 item se desfaz
+        ClipEdit.fitCaptions(project); // legenda não passa do fim do vídeo
         dirty = true;
         jsonTouched = false;
         log(t("Você: {0}", what), ProjectDiff.describe(before, project));
         refreshAll(List.of());
+        guardSoon();
+    }
+
+    // ---------------------------------------------------------------- recuperar o que não foi salvo
+
+    private static final java.util.concurrent.ExecutorService GUARD = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread th = new Thread(r, "newz-recuperar");
+        th.setDaemon(true);
+        return th;
+    });
+    private javafx.animation.PauseTransition guard;
+
+    /** Daqui a 2 s guarda uma cópia do que não foi salvo (uma por vez: muitas edições seguidas não enfileiram gravações). */
+    private void guardSoon() {
+        if (guard != null) return;
+        guard = new javafx.animation.PauseTransition(javafx.util.Duration.seconds(2));
+        guard.setOnFinished(e -> {
+            guard = null;
+            if (project == null || file == null || !dirty) return;
+            Path f = file;
+            String json = ProjectFile.toJson(project);
+            long asOf = com.emgn.newzeditor.io.Recovery.generation();
+            GUARD.execute(() -> {
+                try { com.emgn.newzeditor.io.Recovery.write(f, json, asOf); } catch (IOException ignored) { } // disco cheio, por exemplo: a edição continua
+            });
+        });
+        guard.play();
+    }
+
+    /** O editor (ou o computador) fechou do nada com mudanças não salvas? Oferece de volta. */
+    private void offerRecovery() {
+        java.time.LocalDateTime when = file == null ? null : com.emgn.newzeditor.io.Recovery.pending(file);
+        if (when == null || AutoTest.running) return;
+        Path f = file;
+        javafx.application.Platform.runLater(() -> {
+            if (!f.equals(file) || dirty) return;
+            if (ask(t("Recuperar mudanças não salvas?"), t("O editor fechou sem salvar este projeto. Guardei suas mudanças até {0}. \"Sim\" traz elas de volta (Ctrl+Z desfaz); \"Não\" fica com o que está salvo.",
+                    when.format(DateTimeFormatter.ofPattern("dd/MM HH:mm"))))) recoverUnsaved();
+            else com.emgn.newzeditor.io.Recovery.clear(f);
+        });
+    }
+
+    /** Traz de volta o que não foi salvo, como um passo que o Ctrl+Z desfaz. */
+    boolean recoverUnsaved() {
+        try {
+            String json = com.emgn.newzeditor.io.Recovery.read(file);
+            if (ProjectFile.parse(json, new ArrayList<>()) == null) return false;
+            undo.push(ProjectFile.toJson(project));
+            redo.clear();
+            restore(json, t("Mudanças não salvas recuperadas"));
+            return true;
+        } catch (IOException e) {
+            setStatus(t("Não consegui recuperar as mudanças: {0}", e.getMessage()));
+            return false;
+        }
     }
 
     void undo() {
@@ -1776,6 +1844,7 @@ public final class EditorApp extends Application {
         dirty = true;
         jsonTouched = false;
         log(what, ProjectDiff.describe(before, project));
+        guardSoon();
         refreshAll(List.of());
         setStatus(t("{0} · {1} para desfazer, {2} para refazer", what, undo.size(), redo.size()));
     }
@@ -2499,6 +2568,7 @@ public final class EditorApp extends Application {
         dirty = true;
         jsonTouched = false;
         log(t("Você: {0}", t("{0} do texto {1}", what, clipId)), ProjectDiff.describe(ProjectFile.parse(before, new ArrayList<>()), project));
+        guardSoon();
         refreshAll(List.of());
     }
 
@@ -3278,6 +3348,7 @@ public final class EditorApp extends Application {
             }
             diskText = readText(file);
             dirty = false;
+            com.emgn.newzeditor.io.Recovery.clear(file);
             log(t("Salvo"), List.of());
             refreshAll(List.of());
             setStatus(t("Salvo às {0}", LocalTime.now().format(HOUR)));
@@ -3323,7 +3394,7 @@ public final class EditorApp extends Application {
     // ---------------------------------------------------------------- utilidades
 
     private void shortcuts(KeyEvent e) {
-        if (fullPreview != null && fullPreview.handleKey(e)) return; // com a prévia aberta, Espaço, setas e Esc são dela
+        if (fullScreen != null && fullScreen.handleKey(e)) return; // em tela cheia, Espaço, setas e Esc são dela
         if (keys.capturing()) { keys.handle(e, null); return; }
         if (helpOverlay != null && (e.getCode() == KeyCode.ESCAPE)) { toggleHelp(); e.consume(); return; }
         keys.handle(e, stage.getScene().getFocusOwner());
@@ -3384,7 +3455,7 @@ public final class EditorApp extends Application {
         keys.add(proj, k("Abrir projeto"), true, always, this::chooseAndOpen, "Shortcut+O");
         keys.add(proj, k("Salvar"), true, ed, this::save, "Shortcut+S");
         keys.add(proj, k("Exportar MP4"), true, ed, () -> ExportDialog.chooseAndExport(this), "Shortcut+E");
-        keys.add(proj, k("Ver em tela cheia"), true, ed, () -> FullPreviewWindow.open(this), "Shortcut+P");
+        keys.add(proj, k("Ver em tela cheia"), true, ed, () -> FullScreen.open(this), "Shortcut+P");
         keys.add(proj, k("Recarregar do disco"), true, ed, () -> { if (confirmDiscard(t("Recarregar do disco?"))) open(file); }, "F5");
         keys.add(proj, k("Fechar projeto (voltar ao início)"), true, ed, this::showHome, "Shortcut+W");
 
@@ -3867,6 +3938,7 @@ public final class EditorApp extends Application {
         styleDialog(a);
         ButtonType r = a.showAndWait().orElse(cancel);
         if (r == saveB) return save();
+        if (r == discard && file != null) com.emgn.newzeditor.io.Recovery.clear(file);
         return r == discard;
     }
 
@@ -4026,18 +4098,6 @@ public final class EditorApp extends Application {
     }
 
     /** Uma cópia da prévia ficou pronta: os players reabrem com ela, no mesmo ponto. */
-    private boolean usedOnExtraTracks(Path original) {
-        if (project == null || file == null) return false;
-        for (Project.Track t : project.tracks) {
-            if (t.main) continue;
-            for (Project.Clip c : t.clips) {
-                Project.Media m = c.mediaId == null ? null : project.media(c.mediaId);
-                if (m != null && m.path != null && MediaPaths.resolve(file.getParent(), m.path).equals(original)) return true;
-            }
-        }
-        return false;
-    }
-
     private void reloadPlayers() {
         if (project == null || file == null) return;
         layers.setProject(project, file.getParent(), soloTracks);

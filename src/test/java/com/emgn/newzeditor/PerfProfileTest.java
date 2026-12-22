@@ -22,8 +22,7 @@ class PerfProfileTest {
     @Test
     void leveFazMenosQueMaximo() {
         PerfProfile l = PerfProfile.LEVE, m = PerfProfile.MAXIMO;
-        assertTrue(l.previewHeight() < m.previewHeight());
-        assertTrue(l.previewWorkers() <= m.previewWorkers());
+        assertTrue(l.exportWorkers() < m.exportWorkers());
         assertTrue(l.thumbWorkers() < m.thumbWorkers());
         assertTrue(l.timelineFps() < m.timelineFps());
         for (PerfProfile p : PerfProfile.values()) assertTrue(p.backgroundThreads() >= 1);

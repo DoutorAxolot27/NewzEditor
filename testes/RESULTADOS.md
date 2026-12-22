@@ -1,5 +1,49 @@
 # Resultados dos testes
 
+## 22/12/2026 (45): vídeos por cima no leitor novo e o que a pesquisa nos outros editores mostrou
+
+Pedido: passar os vídeos por cima para o leitor da principal e fazer uma pesquisa grande (repositórios, notas de versão, fóruns) para usar no nosso. Olhados: OpenCut, LosslessCut, Concat, Cap, FilmCraft, Shotcut, Olive, OpenShot, Kdenlive, FreeCut, MasterSelects e o Blender (código, issues ou notas de versão).
+
+**Vídeos por cima** (`LayerPlayer` reescrito, sem o player do JavaFX). Vídeo de barras com o número do quadro na imagem, 3 faixas por cima, 5 trechos (parte nova `camadas`):
+
+| | antes | depois |
+| --- | --- | --- |
+| 90 % das leituras, distância do som | 77 a 117 ms | até 17 ms |
+| pior leitura | 127 ms | 17 ms |
+| parado no lugar errado | 3 vezes | 0 |
+| maior parada da janela | 60 ms | 22 ms |
+
+- **Quadros 8x mais rápidos do ffmpeg para o editor**: o cano que o Java abre no Windows tem 4 KB; um quadro de 1280x720 levava 34 ms para passar (o quadro fica 33 ms na tela), e a prévia inteira vivia no limite. Pela conexão interna (127.0.0.1) leva 4,4 ms, com quadros idênticos (`FrameReaderTest`). Fase `fimdetrecho` com 3 codificações pesadas ao mesmo tempo: 186 e 158 leituras fora do lugar antes (a versão instalada, 132 e 379), 0 depois. O cano ficou de reserva.
+- **Achado no caminho**: parado, a imagem de cima podia chegar depois das alças, e elas não apareciam até mexer em algo. O player agora avisa. A versão sem o conserto falha na mesma sequência do autoteste.
+
+**Defeitos dos outros editores que também eram nossos** (todos provados antes de arrumar):
+1. **Fundo transparente** (WebM VP8/VP9) saía preto na prévia e no MP4. Agora transparente nos dois, também em ProRes 4444 e "animation".
+2. **Vídeo de celular em pé**: o tamanho do MP4 saía deitado (640x360 em vez de 360x640).
+3. **Quadros variáveis**: um corte no meio de um buraco entre quadros adiantava a imagem 3 quadros (0,1 s); imagem que começa 0,5 s depois do som saía 0,5 s adiantada no MP4. Os 9 vídeos dos projetos de hoje são todos comuns.
+4. **Fechar do nada perdia tudo**: agora o que não foi salvo fica guardado 2 s depois de mexer e é oferecido ao abrir.
+
+**Timeline com edições ao acaso** (`TimelineFuzzTest`: 400 rodadas de 40 edições, conferindo o projeto depois de cada uma). Achou 5 defeitos, arrumados:
+1. "Desfocar uma parte" de um item de baixo podia cair na faixa principal e dar erro.
+2. Juntar em bloco mudava item de faixa travada.
+3. Puxar a borda de um pedaço menor que 0,1 s fazia ele crescer por cima do vizinho.
+4. Levar para o fim (ou encurtar) um trecho com legenda comprida deixava a legenda passar do fim, e o projeto não exportava.
+5. Em câmera lenta, o arredondamento fazia "Apagar tudo neste pedaço" não apagar nada e deixava itens alguns ms por cima do outro.
+
+Conferido e já certo no nosso: Espaço com lista escolhida, ímã com zoom longe, colar vários de uma vez, gravação do projeto sem deixar arquivo pela metade. Não mexido: som mono 3 dB mais baixo (igual na prévia e no MP4; nenhum dos 81 sons dos projetos é mono) e atraso de fone Bluetooth (sem como medir aqui).
+
+**Só tela cheia, sem prévia** (pedido no mesmo dia). "Ver em tela cheia" montava o vídeo em pedaços antes de tocar ("Preparando a prévia…"), guardava tudo em `.newz-cache/previa/montagem` (570 MB num projeto só) e usava o player do JavaFX, que numa rodada do autoteste não parou no fim. Tudo isso saiu: agora é o próprio visor do editor ocupando a tela.
+
+| | antes | depois |
+| --- | --- | --- |
+| começar a tocar (projeto de exemplo) | 2,1 s | 0,3 s |
+| vídeo pronto guardado no disco | sim | nenhum (o antigo é apagado ao abrir o projeto) |
+| área do vídeo | sem a faixa dos botões | a tela toda; os botões somem com o mouse parado |
+| 4 vídeos ao mesmo tempo em 2560x1080 | não medido | 90 % das leituras até 17 ms do som, nenhum some |
+
+Em troca: tocando, a imagem em tela cheia vem da cópia leve (até 1280 de largura; antes, no perfil Máximo, o pedaço era 1080p). Parada, vem do arquivo original.
+
+178 testes automáticos OK. Autoteste completo no `NewzEditor.exe` final: 414 OK, nenhuma falha. Memória do editor parado, duas cópias de cada versão abertas juntas: 274 a 281 MB na nova, 277 e 278 MB na anterior (igual). Não testado: mouse de verdade, ouvir o som, fone Bluetooth e a tela cheia num projeto comprido de verdade.
+
 ## 21/12/2026 (44): os 10 bugs do teste com "Fazendo casa Jorge e Sérgio" e a exportação demorada
 
 Provado numa cópia do projeto (16:47, 174 trechos, 1080p60, 24 textos, 14 efeitos), com hard link das mídias.

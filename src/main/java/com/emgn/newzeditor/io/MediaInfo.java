@@ -21,7 +21,7 @@ public record MediaInfo(boolean hasVideo, boolean hasAudio, int width, int heigh
         String ffprobe = System.getenv("NEWZ_FFPROBE");
         if (ffprobe == null || ffprobe.isBlank()) ffprobe = "ffprobe";
         Process p = new ProcessBuilder(ffprobe, "-v", "error", "-show_entries",
-                "stream=codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate:stream_disposition=attached_pic:stream_tags=title,name,handler_name",
+                "stream=codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate:stream_disposition=attached_pic:stream_tags=title,name,handler_name,rotate:stream_side_data=rotation",
                 "-of", "json", file.toAbsolutePath().toString()).redirectErrorStream(true).start();
         String out;
         try (InputStream in = p.getInputStream()) { out = new String(in.readAllBytes(), StandardCharsets.UTF_8); }
@@ -46,8 +46,11 @@ public record MediaInfo(boolean hasVideo, boolean hasAudio, int width, int heigh
                 video = true;
                 w = s.has("width") ? s.get("width").getAsInt() : 0;
                 h = s.has("height") ? s.get("height").getAsInt() : 0;
+                if (sideways(s)) { int x = w; w = h; h = x; } // celular em pé: a imagem é gravada deitada, com o giro anotado
                 fps = rate(s, "avg_frame_rate");
-                if (fps <= 0) fps = rate(s, "r_frame_rate");
+                double real = rate(s, "r_frame_rate");
+                // quadros variáveis: a média (ex.: 47,3) não serve para o MP4; vale o ritmo da gravação (60)
+                if (fps <= 0 || real > fps * 1.005 && real <= fps * 2.05 && real <= 120) fps = real;
             } else if (type.equals("audio")) {
                 audio = true;
                 codecs.add(s.has("codec_name") ? s.get("codec_name").getAsString() : "");
@@ -71,9 +74,24 @@ public record MediaInfo(boolean hasVideo, boolean hasAudio, int width, int heigh
         return "";
     }
 
-    private static double rate(JsonObject s, String key) {
-        if (!s.has(key)) return 0;
-        String[] parts = s.get(key).getAsString().split("/");
+    /** O vídeo aparece girado de lado (90 ou 270 graus)? */
+    private static boolean sideways(JsonObject s) {
+        double r = 0;
+        try {
+            if (s.has("tags") && s.getAsJsonObject("tags").has("rotate")) r = s.getAsJsonObject("tags").get("rotate").getAsDouble();
+            if (s.has("side_data_list")) for (JsonElement e : s.getAsJsonArray("side_data_list"))
+                if (e.getAsJsonObject().has("rotation")) r = e.getAsJsonObject().get("rotation").getAsDouble();
+        } catch (RuntimeException e) {
+            return false;
+        }
+        return Math.abs(Math.round(r)) % 180 == 90;
+    }
+
+    private static double rate(JsonObject s, String key) { return s.has(key) ? rate(s.get(key).getAsString()) : 0; }
+
+    /** "30000/1001" → 29,97 (0 se não der). */
+    static double rate(String text) {
+        String[] parts = text.split("/");
         try {
             double n = Double.parseDouble(parts[0]);
             double d = parts.length > 1 ? Double.parseDouble(parts[1]) : 1;

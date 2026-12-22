@@ -68,12 +68,6 @@ public enum PerfProfile {
         return NORMAL;
     }
 
-    /** Altura da Prévia do vídeo inteiro. */
-    public int previewHeight() { return this == LEVE ? 540 : this == MAXIMO ? 1080 : 720; }
-
-    /** Pedaços da Prévia feitos ao mesmo tempo. */
-    public int previewWorkers() { return this == MAXIMO ? 2 : 1; }
-
     /** Pedaços do MP4 feitos ao mesmo tempo com a placa de vídeo. */
     public int exportWorkers() { return this == LEVE ? 1 : 2; }
 
@@ -83,7 +77,7 @@ public enum PerfProfile {
         return switch (this) {
             case LEVE -> Math.max(1, c / 2);
             case NORMAL -> Math.max(2, c * 3 / 4);
-            case MAXIMO -> Math.max(2, c / previewWorkers());
+            case MAXIMO -> Math.max(2, c / 2);
         };
     }
 

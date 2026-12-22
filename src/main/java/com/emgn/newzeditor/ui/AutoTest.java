@@ -52,7 +52,7 @@ final class AutoTest {
 
     /** As partes, na ordem em que rodam. */
     static final List<String> PARTS = List.of("tocar", "ia", "marcadores", "som", "posicao", "desfoque", "visual", "telacheia", "velocidade",
-            "faixas", "biblioteca", "blocos", "modelos", "texto", "audios", "projeto", "exportar");
+            "faixas", "camadas", "biblioteca", "blocos", "modelos", "texto", "audios", "projeto", "exportar");
     /** Pedidas em --partes= (vazio = todas). */
     static List<String> only = List.of();
     private final java.util.ArrayDeque<String> todo = new java.util.ArrayDeque<>();
@@ -85,9 +85,10 @@ final class AutoTest {
             case "posicao" -> this::phasePosition;
             case "desfoque" -> () -> blurRegionTest(this::nextPart);
             case "visual" -> () -> lookTest(this::phaseE);
-            case "telacheia" -> this::phaseFullPreview;
+            case "telacheia" -> this::phaseFullScreen;
             case "velocidade" -> this::phaseSpeed;
             case "faixas" -> this::phaseF;
+            case "camadas" -> () -> layersTest(this::nextPart);
             case "biblioteca" -> () -> { testMusic(); linkedFoldersTest(() -> libraryDropTest(() -> gifTest(this::nextPart))); };
             case "blocos" -> () -> blocksTest(() -> shiftVolumeTest(this::nextPart));
             case "modelos" -> () -> modelsTest(this::nextPart);
@@ -136,7 +137,6 @@ final class AutoTest {
         if ("arrastar".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(3000, () -> dragWhilePlayingTest(() -> finish(null))); return; }
         if ("cores".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(3000, () -> colorPlayTest(() -> finish(null))); return; }
         if ("velocidade".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(3000, () -> speedPlayTest(() -> finish(null))); return; }
-        if ("previa".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(3000, () -> previewJumpTest(() -> finish(null))); return; }
         if ("desempenho".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(Long.parseLong(System.getenv().getOrDefault("NEWZ_AUTOTESTE_ESPERA", "8000")), () -> perfTest(() -> finish(null))); return; }
         if ("fimdetrecho".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(3000, () -> waitCopies(120, () -> endOfClipTest(() -> finish(null)))); return; }
         if ("congela".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(4000, () -> waitCopies(240, () -> freezeTest(() -> finish(null)))); return; }
@@ -811,7 +811,7 @@ final class AutoTest {
         if (!made) { then.run(); return; }
         String id = b.id;
         after(1200, () -> {
-            check(app.handles.shownForTest() && !app.handles.rotatorShownForTest(), "as alças ficam em volta da parte desfocada (sem girar)");
+            check(app.handles.shownForTest() && !app.handles.rotatorShownForTest(), "as alças ficam em volta da parte desfocada (sem girar), mesmo quando a imagem chega depois");
             javafx.scene.Node n = app.visualNodeFor(id);
             check(n != null, "a parte desfocada aparece na prévia");
             if (n == null) { app.undo(); then.run(); return; }
@@ -892,107 +892,66 @@ final class AutoTest {
         });
     }
 
-    // ---------------- Prévia do vídeo inteiro
+    // ---------------- Ver em tela cheia: o próprio visor ocupando a tela
 
-    private void phaseFullPreview() {
+    private void phaseFullScreen() {
         line("");
         line("VER EM TELA CHEIA");
         app.player.pause();
         app.player.seek(0);
+        long total = new com.emgn.newzeditor.model.Timeline(app.project).mainTotalMs();
         javafx.scene.Parent root = app.stage.getScene().getRoot();
-        check(root.lookup("#previa-inteira") == null, "o botão Prévia saiu de cima");
+        double small = app.screen.getWidth();
+        long t0 = System.nanoTime();
         if (root.lookup("#tela-cheia") instanceof javafx.scene.control.Button b) b.fire();
-        FullPreviewWindow w = app.fullPreview;
-        check(w != null && w.isOpen(), "o botão de tela cheia (ao lado do tempo) abre o vídeo");
+        FullScreen w = app.fullScreen;
+        check(w != null, "o botão de tela cheia (ao lado do tempo) abre o vídeo");
         if (w == null) { after(300, this::nextPart); return; }
-        check(!w.chunksForTest().isEmpty(), "o vídeo foi dividido em " + w.chunksForTest().size() + " pedaço(s)");
-        long t0 = System.nanoTime();
-        waitPlaying(w, t0);
-    }
-
-    private void waitPlaying(FullPreviewWindow w, long t0) {
-        double s = (System.nanoTime() - t0) / 1e9;
-        if (!w.playingForTest() && s < 60) { after(250, () -> waitPlaying(w, t0)); return; }
-        check(w.fullScreenForTest(), "abre direto em tela cheia");
-        check(w.playingForTest(), String.format(java.util.Locale.ROOT, "a prévia começa a tocar sozinha quando o 1º pedaço fica pronto (%.1f s%s)", s, w.playingForTest() ? "" : "; " + w.stateForTest()));
-        StringBuilder trace = new StringBuilder();
-        for (int k = 1; k <= 5; k++) after(k * 250L, () -> trace.append(w.positionForTest()).append(" "));
-        after(1500, () -> {
-            long p = w.positionForTest();
-            line("   posições a cada 0,25 s: " + trace);
-            check(p > 900 && p < 2500, "o tempo anda tocando, sem pular (" + p + " ms depois de 1,5 s)");
-            w.seekForTest(5000);
-            after(1000, () -> {
-                check(w.positionForTest() >= 5000 && w.positionForTest() < 7000, "pular para 0:05 continua dali (" + w.positionForTest() + " ms; imagem parada: " + w.frozenForTest + ", vigia: " + w.fixesForTest + ")");
-                shotOf(w.stageForTest(), "prova-tela-cheia.png");
-                w.seekForTest(w.chunksForTest().get(w.chunksForTest().size() - 1).endMs() - 300);
-                after(1500, () -> {
-                    check(!w.playingForTest() && w.positionForTest() >= w.chunksForTest().get(w.chunksForTest().size() - 1).endMs() - 100, "no fim do vídeo para sozinho (" + w.positionForTest() + " ms)");
-                    w.toggleForTest();
-                    long r0 = System.nanoTime();
-                waitReplay(w, r0, () -> {
-                    double rs = (System.nanoTime() - r0) / 1e9;
-                    check(w.playingForTest() && w.positionForTest() > 300, String.format(java.util.Locale.ROOT, "tocar de novo no fim volta do começo (tocando em %.1f s, em %d ms do vídeo)", rs, w.positionForTest()));
-                    long stopAt = w.positionForTest();
-                    press(KeyCode.ESCAPE);
-                    check(!w.isOpen() && Math.abs(app.player.positionMs() - Math.min(stopAt, w.chunksForTest().get(w.chunksForTest().size() - 1).endMs() - 1)) < 1500, "Esc volta a editar com a agulha onde a prévia parou (" + app.player.positionMs() + " ms)");
-                    line("   o vigia reabriu o player " + w.fixesForTest + " vez(es); imagem parada: " + w.frozenForTest);
-                    check(app.fullPreview == null && !w.fullScreenForTest(), "fechar a tela cheia para tudo");
-                    after(300, this::nextPart);
-                });
-                });
-            });
-        });
-    }
-
-    /** Espera a prévia voltar a tocar (até 10 s) e chama done. */
-    private void waitReplay(FullPreviewWindow w, long r0, Runnable done) {
-        boolean ok = w.playingForTest() && w.positionForTest() > 300;
-        if (!ok && System.nanoTime() - r0 < 10_000_000_000L) { after(200, () -> waitReplay(w, r0, done)); return; }
-        done.run();
-    }
-
-    // ---------------- Prévia do vídeo inteiro com pulos (projeto longo, cópia): $env:NEWZ_AUTOTESTE_FASE="previa"
-
-    private void previewJumpTest(Runnable then) {
-        line("");
-        line("P) PRÉVIA DO VÍDEO INTEIRO: pular como o usuário (0:20, 0:14, 0:13) e conferir se a imagem anda");
-        app.player.pause();
-        FullPreviewWindow.open(app, 0);
-        FullPreviewWindow w = app.fullPreview;
-        if (w == null) { check(false, "a janela abre"); then.run(); return; }
-        long t0 = System.nanoTime();
-        waitFor(() -> w.playingForTest(), t0, 120, ok -> {
-            check(ok, String.format(java.util.Locale.ROOT, "começa a tocar (%.1f s)", (System.nanoTime() - t0) / 1e9));
-            after(4000, () -> {
-                w.seekForTest(20170);
-                after(700, () -> { w.seekForTest(14120); after(500, () -> { w.seekForTest(13110); after(300, () -> {
-                    w.seekForTest(13390);
-                    sampleFrames(w, 36, new ArrayList<>(), samples -> {
-                        // maior trecho com a mesma imagem enquanto o relógio andou
-                        long worst = 0; int distinct = (int) samples.stream().map(s -> s[1]).distinct().count();
-                        for (int i = 0, j; i < samples.size(); i = j) {
-                            for (j = i + 1; j < samples.size() && samples.get(j)[1] == samples.get(i)[1]; j++) { }
-                            worst = Math.max(worst, samples.get(j - 1)[0] - samples.get(i)[0]);
-                        }
-                        StringBuilder sb = new StringBuilder();
-                        for (long[] s : samples) sb.append(s[0] / 100 / 10.0).append(s[2] == 1 ? "E" : Long.toHexString(s[1] & 0xfff).substring(0, 1)).append(' ');
-                        // relógio parado sem o aviso "Preparando": a prévia travou
-                        long stuck = 0;
-                        for (int i = 0, j; i < samples.size(); i = j) {
-                            for (j = i + 1; j < samples.size() && samples.get(j)[0] == samples.get(i)[0] && samples.get(j)[2] == 0; j++) { }
-                            if (samples.get(i)[2] == 0) stuck = Math.max(stuck, (j - i - 1) * 400L);
-                        }
-                        int waits = (int) samples.stream().filter(s -> s[2] == 1).count();
-                        line("   tempo e imagem a cada 0,4 s: " + sb);
-                        line("   o vigia trocou o player " + w.frozenForTest + " vez(es) por imagem parada e " + w.fixesForTest + " por outros motivos");
-                        check(distinct >= 10, "a imagem muda tocando (" + distinct + " imagens diferentes em " + samples.size() + " olhadas)");
-                        check(stuck <= 2000, "o relógio não fica parado sem o aviso de preparando (pior: " + stuck + " ms; esperando: " + waits * 400 + " ms)");
-                        check(worst <= 2500, "a imagem não fica parada mais de 2,5 s com o relógio andando (pior: " + worst + " ms)");
-                        w.close();
-                        then.run();
+        waitFor(() -> app.player.isPlaying() && app.player.positionMs() > 100, t0, 10, ok -> {
+            check(ok, String.format(java.util.Locale.ROOT, "já começa a tocar, sem preparar nada (%.1f s)", (System.nanoTime() - t0) / 1e9));
+            check(w.fullScreenForTest() && app.screen.getScene() == w.stageForTest().getScene(), "abre direto em tela cheia, com o visor do editor");
+            check(app.screen.getWidth() >= w.stageForTest().getWidth() - 2 && app.screen.getHeight() >= w.stageForTest().getHeight() - 2 && app.screen.getWidth() > small,
+                    String.format(java.util.Locale.ROOT, "o vídeo ocupa a tela toda (%.0f × %.0f; no editor, %.0f de largura)", app.screen.getWidth(), app.screen.getHeight(), small));
+            check(!app.handles.pane.isVisible(), "as alças de edição não aparecem");
+            check(Math.abs(app.captionOverlay.getFont().getSize() - app.frame.height() * 0.05) < 1, String.format(java.util.Locale.ROOT, "a legenda cresce junto, do tamanho que sai no MP4 (letra de %.0f px)", app.captionOverlay.getFont().getSize()));
+            long from = app.player.positionMs(), at = System.nanoTime();
+            List<Long> lags = new ArrayList<>();
+            java.util.Set<Long> frames = new java.util.HashSet<>();
+            for (int k = 1; k <= 30; k++) after(k * 50L, () -> { lags.add(Math.abs(app.player.lagForTest())); frames.add(app.player.mediaMsForTest()); });
+            after(1600, () -> {
+                long moved = app.player.positionMs() - from, real = (System.nanoTime() - at) / 1_000_000;
+                java.util.Collections.sort(lags);
+                check(Math.abs(moved - real) < 250, "o tempo anda junto com o relógio (" + moved + " ms em " + real + " ms)");
+                check(frames.size() >= 15 && lags.get(26) <= 100, "a imagem anda junto com o som (" + frames.size() + " quadros diferentes em 30 olhadas; 90 % até " + lags.get(26) + " ms)");
+                check(app.player.readWidthForTest() >= Math.min(960, app.screen.getWidth()), "os quadros são lidos no tamanho da tela (" + app.player.readWidthForTest() + " px)");
+                check(w.controlsForTest(), "os botões aparecem com o mouse mexendo");
+                w.mouseIdleForTest();
+                app.player.seek(5000);
+                after(800, () -> {
+                    check(app.player.positionMs() >= 5000 && app.player.positionMs() < 7000 && app.player.isPlaying(), "pular para 0:05 continua dali (" + app.player.positionMs() + " ms)");
+                    check(!w.controlsForTest(), "os botões somem com o mouse parado");
+                    shotOf(w.stageForTest(), "prova-tela-cheia.png");
+                    app.player.seek(total - 300);
+                    waitFor(() -> !app.player.isPlaying(), System.nanoTime(), 4, end -> {
+                        check(end && app.player.positionMs() >= total - 100, "no fim do vídeo para sozinho (" + app.player.positionMs() + " de " + total + " ms)");
+                        after(150, () -> {
+                            check(w.controlsForTest(), "parado, os botões voltam");
+                            press(KeyCode.SPACE);
+                            waitFor(() -> app.player.isPlaying() && app.player.positionMs() > 300, System.nanoTime(), 5, again -> {
+                                check(again && app.player.positionMs() < 3000, "Espaço no fim toca de novo do começo (" + app.player.positionMs() + " ms)");
+                                long stopAt = app.player.positionMs();
+                                press(KeyCode.ESCAPE);
+                                check(app.fullScreen == null && !w.fullScreenForTest() && !app.player.isPlaying() && Math.abs(app.player.positionMs() - stopAt) < 300,
+                                        "Esc volta a editar, parado onde estava (" + app.player.positionMs() + " ms)");
+                                after(400, () -> {
+                                    check(app.screen.getScene() == app.stage.getScene() && Math.abs(app.screen.getWidth() - small) < 2 && app.handles.pane.isVisible(), "o visor volta para o lugar dele");
+                                    check(!Files.exists(app.file.getParent().resolve(".newz-cache/previa/montagem")), "nenhum vídeo foi preparado nem gravado no disco");
+                                    nextPart();
+                                });
+                            });
+                        });
                     });
-                }); }); });
+                });
             });
         });
     }
@@ -1001,13 +960,6 @@ final class AutoTest {
         if (cond.getAsBoolean()) { done.accept(true); return; }
         if (System.nanoTime() - t0 > maxS * 1_000_000_000L) { done.accept(false); return; }
         after(250, () -> waitFor(cond, t0, maxS, done));
-    }
-
-    /** n olhadas de 0,4 s: {posição, conta da imagem}. */
-    private void sampleFrames(FullPreviewWindow w, int n, List<long[]> out, java.util.function.Consumer<List<long[]>> done) {
-        if (out.size() >= n) { done.accept(out); return; }
-        out.add(new long[]{w.positionForTest(), w.viewHash(), w.waitingForTest() ? 1 : 0});
-        after(400, () -> sampleFrames(w, n, out, done));
     }
 
     // ---------------- Desempenho (medida, não falha): $env:NEWZ_AUTOTESTE_FASE="desempenho"
@@ -1154,7 +1106,7 @@ final class AutoTest {
         // tocar de 0 a ~7 s: a música toca pelo motor de som (um relógio só), sem player próprio para correr atrás
         musicSamples.clear();
         app.player.setTickListener(t -> musicSamples.add(new long[]{t.timelineMs(), Math.round(app.audio.gainAt(musicClip, t.timelineMs()) * 1000),
-                app.layers.playerOf(musicClip) == null ? 0 : 1}));
+                app.layers.shownMsForTest(musicClip) < 0 && app.layers.openReadersForTest() == 0 ? 0 : 1}));
         app.player.seek(0);
         after(600, () -> {
             app.player.play();
@@ -1218,9 +1170,8 @@ final class AutoTest {
         waitOverlay(0, () -> {
             line("   (vídeo por cima no ponto certo depois de " + (System.nanoTime() - waitStart) / 1_000_000 + " ms)");
             check(app.layers.layerVisible(V2), "em 3 s o vídeo por cima aparece na prévia");
-            javafx.scene.media.MediaPlayer op = app.layers.playerOf(overClip);
-            long cur = op == null ? -1 : Math.round(op.getCurrentTime().toMillis());
-            check(op != null && Math.abs(cur - 9000) <= 120, "e mostra o ponto certo do original (9 s; leu " + cur + " ms" + (op == null ? "" : ", player " + op.getStatus()) + (app.layers.reopened() > 0 ? ", reaberto " + app.layers.reopened() + "x" : "") + ")");
+            long cur = app.layers.shownMsForTest(overClip);
+            check(Math.abs(cur - 9000) <= 40, "e mostra o ponto certo do original (9 s; mostra " + cur + " ms)");
             app.toggleTrack(V2, "escondida");
             after(200, () -> {
                 check(!app.layers.layerVisible(V2), "olho fechado: a faixa V2 some da prévia");
@@ -1320,8 +1271,10 @@ final class AutoTest {
         long t0 = System.nanoTime();
         waitMkv(track, 0, () -> {
             long ms = (System.nanoTime() - t0) / 1_000_000;
+            check(app.layers.layerVisible(track) && ms < 3000, "o MKV por cima aparece na prévia sem esperar a cópia leve (em " + ms + " ms)");
+            waitCopies(30, () -> {
             check(app.copies.hasCopy(key), "MKV: a prévia fez uma cópia em .newz-cache/previa");
-            check(app.layers.layerVisible(track), "o MKV por cima aparece na prévia (em " + ms + " ms)");
+            check(app.layers.layerVisible(track), "e continua na tela quando a cópia entra no lugar");
             long after;
             try { after = Files.size(mkv); } catch (IOException e) { after = -2; }
             check(after == sizeBefore, "o arquivo MKV original não mudou");
@@ -1333,6 +1286,7 @@ final class AutoTest {
                     then.run();
                 });
             });
+            });
         });
     }
 
@@ -1341,10 +1295,9 @@ final class AutoTest {
         after(200, () -> waitMkv(track, waited + 200, then));
     }
 
-    /** Espera (até 3 s) o player do vídeo por cima chegar ao ponto certo; ele pode precisar ser reaberto. */
+    /** Espera (até 3 s) o vídeo por cima chegar ao ponto certo. */
     private void waitOverlay(int waited, Runnable then) {
-        javafx.scene.media.MediaPlayer op = app.layers.playerOf(overClip);
-        boolean ok = op != null && Math.abs(op.getCurrentTime().toMillis() - 9000) <= 120;
+        boolean ok = Math.abs(app.layers.shownMsForTest(overClip) - 9000) <= 40;
         if (ok || waited >= 3000) { then.run(); return; }
         after(100, () -> waitOverlay(waited + 100, then));
     }
@@ -2062,6 +2015,145 @@ final class AutoTest {
         });
     }
 
+    // ---------------- vídeos por cima: a imagem de cada um no relógio do som
+
+    private static final int BARS = 11;
+
+    /** O número do quadro escrito em barras na imagem (cada barra é um bit); -1 = sem imagem. */
+    private static long barsOf(javafx.scene.Node n) {
+        javafx.scene.image.Image img = n instanceof javafx.scene.image.ImageView iv ? iv.getImage() : null;
+        if (n != null && img == null) {
+            javafx.scene.SnapshotParameters sp = new javafx.scene.SnapshotParameters();
+            sp.setTransform(javafx.scene.transform.Transform.scale(0.2, 0.2));
+            img = n.snapshot(sp, null);
+        }
+        if (img == null || img.getWidth() < BARS || img.getPixelReader() == null) return -1;
+        long v = 0;
+        for (int i = 0; i < BARS; i++) {
+            javafx.scene.paint.Color c = img.getPixelReader().getColor((int) ((i + 0.5) * img.getWidth() / BARS), (int) (img.getHeight() * 0.6));
+            if (c.getOpacity() > 0.5 && c.getGreen() > 0.5) v |= 1L << i;
+        }
+        return v;
+    }
+
+    private Project.Clip layerClip(String id, String media, long at, long in, long out) {
+        Project.Clip c = new Project.Clip();
+        c.id = id; c.mediaId = media; c.timelineStartMs = at; c.sourceInMs = in; c.sourceOutMs = out;
+        return c;
+    }
+
+    /**
+     * Três faixas de vídeo por cima ao mesmo tempo (um corte seguido no mesmo arquivo, um pulo, um trecho 2x sem cor e um
+     * desfocado). Tocando e parado, o quadro na tela, lido na própria imagem, tem de ser o do relógio do som.
+     */
+    private void layersTest(Runnable then) {
+        line("");
+        line("L) VÍDEOS POR CIMA: o quadro na tela é o do relógio do som?");
+        Path bars = app.file.getParent().resolve("midia").resolve("barras.mp4");
+        try {
+            ffmpegForTest("-f", "lavfi", "-i", "color=c=black:s=22x12:r=30:d=60", "-f", "lavfi", "-i", "sine=300:d=60", "-vf",
+                    "geq=lum='if(mod(floor(N/pow(2,floor(X/2))),2),235,16)':cb=128:cr=128,scale=1408:792:flags=neighbor,format=yuv420p",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-shortest", bars.toString());
+        } catch (IOException e) { fail("não consegui gerar o vídeo das barras: " + e.getMessage()); then.run(); return; }
+        app.edit("teste: três faixas de vídeo por cima", () -> {
+            Project.Media m = new Project.Media();
+            m.id = "barras"; m.path = "midia/barras.mp4"; m.durationMs = 60000L;
+            app.project.media.add(m);
+            Project.Clip o4 = layerClip("o4", "barras", 1000, 20000, 32000), o5 = layerClip("o5", "barras", 2000, 40000, 46000);
+            o4.speed = 2.0;
+            o4.color = new Project.ColorAdjust(); o4.color.saturation = -50;
+            o5.color = new Project.ColorAdjust(); o5.color.blur = 30;
+            List<List<Project.Clip>> tracks = List.of(
+                    List.of(layerClip("o1", "barras", 500, 10000, 12500), layerClip("o2", "barras", 3000, 12500, 15000), layerClip("o3", "barras", 5500, 30000, 32500)),
+                    List.of(o4), List.of(o5));
+            for (int i = 0; i < tracks.size(); i++) {
+                Project.Track t = new Project.Track();
+                t.id = "camada" + i; t.kind = Project.TrackKind.ANY;
+                t.clips.addAll(tracks.get(i));
+                app.project.tracks.add(t);
+            }
+            for (int i = 0; i < 3; i++) for (Project.Clip c : app.project.track("camada" + i).clips) {
+                c.transform = new Project.Transform();
+                c.transform.scale = 0.45; c.transform.x = 0.25 + 0.25 * i; c.transform.y = 0.3 + 0.2 * i;
+            }
+        });
+        check(app.problems.stream().noneMatch(com.emgn.newzeditor.model.Problem::isError), "o projeto com as três faixas está certo");
+        after(2500, () -> waitCopies(60, () -> layersPlay(false, () -> layersPlay(true, then))));
+    }
+
+    /** @param full mede em tela cheia (os quadros são lidos e desenhados bem maiores) */
+    private void layersPlay(boolean full, Runnable then) {
+        app.player.seek(0);
+        after(800, () -> {
+            if (!full) { app.player.play(); layersMeasure("tocando", then); return; }
+            FullScreen.open(app);
+            waitFor(app.player::isPlaying, System.nanoTime(), 5, ok -> layersMeasure(String.format(java.util.Locale.ROOT, "em tela cheia (%.0f × %.0f)", app.screen.getWidth(), app.screen.getHeight()), then));
+        });
+    }
+
+    private void layersMeasure(String how, Runnable then) {
+        line("   " + how + ":");
+        java.util.Map<String, List<Long>> late = new java.util.TreeMap<>();
+        java.util.Map<String, Long> firstAt = new java.util.TreeMap<>();
+        long[] missing = {0, 0, 0};
+        GapMeter gap = new GapMeter();
+        gap.start();
+        new javafx.animation.AnimationTimer() {
+            @Override public void handle(long now) {
+                long pos = app.player.positionMs();
+                if (now - missing[1] > 90_000_000L) {
+                    missing[1] = now;
+                    for (int i = 0; i < 3; i++) for (Project.Clip c : app.project.track("camada" + i).clips) {
+                        long in = pos - c.timelineStartMs;
+                        if (in < 0 || in >= c.durationMs()) continue;
+                        long n = barsOf(app.layers.nodeFor(c.id));
+                        if (n < 0) { if (in > 100) missing[0]++; continue; }
+                        long shown = Math.round(n * 1000 / 30.0), want = c.sourceInMs + c.toSource(in);
+                        long d = Math.round((want - shown) / c.speed());
+                        if (Math.abs(d) <= 120) firstAt.putIfAbsent(c.id, in);
+                        late.computeIfAbsent(c.id, k -> new ArrayList<>()).add(d);
+                    }
+                }
+                if (pos < 8200 && app.player.isPlaying()) return;
+                stop();
+                app.player.pause();
+                gap.stop();
+                long worst90 = 0;
+                for (var e : late.entrySet()) {
+                    List<Long> a = new ArrayList<>(e.getValue().stream().map(Math::abs).sorted().toList());
+                    long p90 = a.get(a.size() * 9 / 10);
+                    worst90 = Math.max(worst90, p90);
+                    line("   " + e.getKey() + ": " + a.size() + " olhadas; diferença do som: metade até " + a.get(a.size() / 2) + " ms, 90 % até " + p90
+                            + " ms, pior " + a.get(a.size() - 1) + " ms; certo a partir de " + firstAt.getOrDefault(e.getKey(), -1L) + " ms do trecho");
+                }
+                line(String.format(java.util.Locale.ROOT, "   sem imagem na hora de aparecer: %d olhadas; maior parada da janela: %.0f ms", missing[0], gap.maxMs()));
+                check(late.size() == 5 && worst90 <= 50, how + ", os 5 vídeos por cima mostram o quadro do som (90 % até 50 ms: deu " + worst90 + " ms)");
+                check(missing[0] == 0, how + ", nenhum vídeo por cima some ou demora a aparecer");
+                if (app.fullScreen != null) { app.fullScreen.close(); after(300, then); return; }
+                layersStill(new long[]{500, 2990, 3010, 5490, 5510, 7990, 1010, 4000}, 0, new ArrayList<>(), then);
+            }
+        }.start();
+    }
+
+    /** Parado em vários instantes (o começo e o fim de cada trecho): o quadro é o certo? */
+    private void layersStill(long[] at, int i, List<String> wrong, Runnable then) {
+        if (i == at.length) {
+            check(wrong.isEmpty(), "parado em " + at.length + " pontos (também no começo e no fim dos trechos), cada vídeo por cima mostra o quadro certo" + (wrong.isEmpty() ? "" : ": " + wrong));
+            then.run();
+            return;
+        }
+        app.player.seek(at[i]);
+        after(900, () -> {
+            for (int k = 0; k < 3; k++) for (Project.Clip c : app.project.track("camada" + k).clips) {
+                long in = at[i] - c.timelineStartMs;
+                if (in < 0 || in >= c.durationMs()) continue;
+                long n = barsOf(app.layers.nodeFor(c.id)), shown = Math.round(n * 1000 / 30.0), want = c.sourceInMs + c.toSource(in);
+                if (n < 0 || Math.abs(want - shown) > 34) wrong.add(c.id + " em " + at[i] + " ms (devia " + want + ", mostra " + (n < 0 ? "nada" : shown) + ")");
+            }
+            layersStill(at, i + 1, wrong, then);
+        });
+    }
+
     /**
      * Fim de trecho (projeto testes/fim-de-trecho): toca atravessando o fim do vídeo por cima (que vai até o fim do
      * arquivo) e o corte da principal, conferindo a cada quadro da janela se a imagem é do pedaço certo do trecho
@@ -2077,6 +2169,7 @@ final class AutoTest {
         long from = Long.parseLong(System.getenv().getOrDefault("NEWZ_AUTOTESTE_DE", String.valueOf(oStart - 1000)));
         long until = Math.min(new Timeline(app.project).mainTotalMs() - 20, Math.max(oEnd, new Timeline(app.project).clipEndMs(0)) + 2000);
         String overTrack = app.project.trackOf(oc).id;
+        boolean overImage = app.project.media(oc.mediaId) != null && com.emgn.newzeditor.io.MediaPaths.anyLength(app.project.media(oc.mediaId).path);
         app.player.seek(from);
         after(3000, () -> {
             long[] n = {0, 0, 0, 0, 0}; // [0] olhadas do por cima, [1] fora do lugar, [2] pior diferença (ms), [3] principal fora do trecho, [4] principal voltou
@@ -2088,14 +2181,13 @@ final class AutoTest {
                 @Override public void handle(long now) {
                     long pos = app.player.positionMs();
                     // por cima: o ponto do arquivo mostrado tem de seguir a agulha até o último quadro
-                    javafx.scene.media.MediaPlayer mp = app.layers.playerOf(over);
-                    if (pos >= oStart + 400 && pos < oEnd - 60 && mp != null) {
-                        long expected = oc.sourceInMs + (pos - oStart), cur = Math.round(mp.getCurrentTime().toMillis());
+                    if (pos >= oStart + 400 && pos < oEnd - 60 && !overImage) {
+                        long expected = oc.sourceInMs + (pos - oStart), cur = app.layers.shownMsForTest(over);
                         n[0]++;
                         long d = Math.abs(cur - expected);
-                        if (d > 400) {
+                        if (d > 120) {
                             n[1]++;
-                            if (d > n[2]) { n[2] = d; worst[0] = "agulha " + Main.fmt(pos) + ": devia mostrar " + Main.fmt(expected) + " do arquivo, mostrava " + Main.fmt(cur) + " (" + mp.getStatus() + ")"; }
+                            if (d > n[2]) { n[2] = d; worst[0] = "agulha " + Main.fmt(pos) + ": devia mostrar " + Main.fmt(expected) + " do arquivo, mostrava " + (cur < 0 ? "nada" : Main.fmt(cur)); }
                         }
                     }
                     if (pos >= oEnd + 150 && app.layers.layerVisible(overTrack)) hiddenAfter[0] = false;
@@ -2105,7 +2197,10 @@ final class AutoTest {
                     if (p != null && shown >= 0) {
                         Project.Clip mc = app.project.clips.get(p.clipIndex());
                         long inClip = pos - new Timeline(app.project).clipStartMs(p.clipIndex());
-                        if (inClip > 300 && (shown < mc.sourceInMs - 50 || shown > mc.sourceOutMs + 50 || Math.abs(shown - p.sourceMs()) > 500)) n[3]++;
+                        if (inClip > 300 && (shown < mc.sourceInMs - 50 || shown > mc.sourceOutMs + 50 || Math.abs(shown - p.sourceMs()) > 500)) {
+                            n[3]++;
+                            if (n[3] <= 3) line("      agulha " + pos + " ms (" + inClip + " ms depois do corte do " + mc.id + "): devia mostrar " + p.sourceMs() + " do arquivo, mostrava " + shown + " · " + app.player.readerForTest());
+                        }
                         if (lastMain[0] == p.clipIndex() && shown < lastMain[1] - 50 && inClip > 300) n[4]++;
                         lastMain[0] = p.clipIndex();
                         lastMain[1] = shown;
@@ -2113,8 +2208,7 @@ final class AutoTest {
                     if (pos < until && app.player.isPlaying()) return;
                     stop();
                     app.player.pause();
-                    line("   por cima: " + n[0] + " olhadas, " + n[1] + " fora do lugar (mais de 0,4 s)" + (worst[0].isEmpty() ? "" : "; pior: " + worst[0]));
-                    boolean overImage = app.project.media(oc.mediaId) != null && com.emgn.newzeditor.io.MediaPaths.isImage(app.project.media(oc.mediaId).path);
+                    line("   por cima: " + n[0] + " olhadas, " + n[1] + " fora do lugar (mais de 0,12 s)" + (worst[0].isEmpty() ? "" : "; pior: " + worst[0]));
                     if (!overImage) check(n[0] > 50 && n[1] == 0, "o vídeo por cima segue a agulha até o fim do arquivo (sem voltar ao começo)");
                     check(hiddenAfter[0], "depois do fim, o vídeo por cima some");
                     check(n[3] == 0, "a principal mostra sempre o pedaço do trecho da agulha (" + n[3] + " vezes fora)");
@@ -2159,7 +2253,7 @@ final class AutoTest {
                     line(String.format(java.util.Locale.ROOT, "   andou %.1f s em 10 s; maior tempo com a agulha parada: %d ms; maior parada da janela: %.0f ms",
                             walked / 1000.0, st[3] / 1_000_000, gap.maxMs()));
                     line("   buscas do reserva: " + (app.player.standbyFixes() - fix0) + " · recuperações: " + (app.player.recoveries() - rec0)
-                            + " · leituras ignoradas: " + (app.player.ignoredReadings() - ign0) + " · ressincronias das faixas extras: " + app.layers.resyncs());
+                            + " · leituras ignoradas: " + (app.player.ignoredReadings() - ign0) + " · vídeos por cima recomeçados: " + app.layers.restarts());
                     check(st[3] / 1_000_000 < 400, "a agulha não empaca tocando (menos de 400 ms parada)");
                     check(app.player.standbyFixes() - fix0 <= 3, "o reserva do próximo corte não fica sendo buscado sem parar");
                     then.run();
@@ -3028,6 +3122,24 @@ final class AutoTest {
         });
     }
 
+    /** O editor fecha do nada com mudanças não salvas: ao abrir de novo elas voltam, e salvar limpa a cópia. */
+    private void recoveryTest(Path file, Runnable then) {
+        String saved = app.project.title;
+        app.edit("nome de teste", () -> app.project.title = "Ainda não salvo");
+        after(3000, () -> {
+            check(com.emgn.newzeditor.io.Recovery.pending(file) != null, "2 s depois de mexer, o que não foi salvo já está guardado");
+            app.dirty = false; // "caiu": fecha sem salvar e sem perguntar
+            app.file = null;
+            app.open(file);
+            check(app.project.title.equals(saved), "reabrindo, o arquivo do projeto está como foi salvo (não foi tocado)");
+            check(app.recoverUnsaved() && app.project.title.equals("Ainda não salvo") && app.dirty, "recuperar traz de volta o que não tinha sido salvo");
+            app.undo();
+            check(app.project.title.equals(saved), "Ctrl+Z desfaz a recuperação");
+            check(app.save() && com.emgn.newzeditor.io.Recovery.pending(file) == null, "salvar apaga a cópia guardada");
+            then.run();
+        });
+    }
+
     private void phaseH() {
         line("");
         line("H) MENU INICIAL e MÍDIA DE OUTRA PASTA");
@@ -3056,6 +3168,7 @@ final class AutoTest {
             after(400, () -> app.open(newProject));
             after(1200, () -> {
                 check(app.project != null && app.project.clips.isEmpty() && app.problems.stream().noneMatch(com.emgn.newzeditor.model.Problem::isError), "projeto vazio abre sem erro");
+                recoveryTest(newProject, () -> {
                 app.addMediaFiles(List.of(outsideClip));
                 after(2500, () -> {
                     Project p = app.project;
@@ -3071,6 +3184,7 @@ final class AutoTest {
                         app.projectsFolderOverride = null;
                         nextPart();
                     }));
+                });
                 });
             });
         });

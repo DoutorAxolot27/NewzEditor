@@ -85,6 +85,8 @@ public final class ClipEdit {
                 long start = t.main ? tl.clipStartMs(i) : (c.timelineStartMs == null ? 0 : c.timelineStartMs);
                 long inClip = tlMs - start;
                 if (inClip <= 0 || inClip >= c.durationMs()) continue;
+                long cut = c.sourceInMs + c.toSource(inClip);
+                if (cut <= c.sourceInMs || cut >= c.sourceOutMs) continue; // câmera lenta: 1 ms da timeline pode não dar 1 ms do original
                 int n = 1;
                 while (ids.contains("c" + n)) n++;
                 String newId = "c" + n;
@@ -92,7 +94,7 @@ public final class ClipEdit {
                 Project.Clip b = new Project.Clip();
                 b.id = newId;
                 b.mediaId = c.mediaId;
-                b.sourceInMs = c.sourceInMs + c.toSource(inClip);
+                b.sourceInMs = cut;
                 b.speed = c.speed;
                 b.sourceOutMs = c.sourceOutMs;
                 b.volume = c.volume;
@@ -109,9 +111,10 @@ public final class ClipEdit {
                 // fade do som (v7): a entrada fica na 1ª metade e a saída vai para a 2ª
                 b.fadeOutMs = c.fadeOutMs;
                 c.fadeOutMs = null;
-                if (!t.main) b.timelineStartMs = start + inClip;
                 c.sourceOutMs = b.sourceInMs;
+                if (!t.main) b.timelineStartMs = start + c.durationMs(); // onde a 1ª metade acaba mesmo (com velocidade, arredonda)
                 t.clips.add(i + 1, b);
+                settle(t);
                 c.fitFades();
                 b.fitFades();
                 for (Project.Caption cap : p.captions)
@@ -144,8 +147,9 @@ public final class ClipEdit {
         if (!p.main.locked) {
             java.util.List<Project.Clip> out = new java.util.ArrayList<>();
             for (int i = 0; i < p.clips.size(); i++) {
-                long cs = tl.clipStartMs(i);
-                if (cs >= s - 1 && cs + p.clips.get(i).durationMs() <= e + 1) out.add(p.clips.get(i)); // 1 ms de folga (arredondamento da velocidade)
+                // já foi dividido nas duas bordas: vale o meio do trecho (com velocidade, a borda arredonda alguns ms)
+                long mid2 = 2 * tl.clipStartMs(i) + p.clips.get(i).durationMs();
+                if (mid2 > 2 * s && mid2 < 2 * e) out.add(p.clips.get(i));
             }
             for (Project.Clip c : out) { p.clips.remove(c); gone.add(c.id); removed++; }
         }
@@ -155,9 +159,11 @@ public final class ClipEdit {
             while (it.hasNext()) {
                 Project.Clip c = it.next();
                 long cs = c.timelineStartMs == null ? 0 : c.timelineStartMs;
-                if (cs >= s - 1 && cs + c.durationMs() <= e + 1) { it.remove(); gone.add(c.id); removed++; }
-                else if (cs >= e - 1) c.timelineStartMs = Math.max(0, cs - len);
+                long mid2 = 2 * cs + c.durationMs();
+                if (mid2 > 2 * s && mid2 < 2 * e) { it.remove(); gone.add(c.id); removed++; }
+                else if (mid2 >= 2 * e) c.timelineStartMs = Math.max(0, cs - len);
             }
+            settle(t);
         }
         p.captions.removeIf(x -> gone.contains(x.clipId));
         for (Project.Marker m : p.markers) {
@@ -165,6 +171,27 @@ public final class ClipEdit {
             else if (m.atMs > s) m.atMs = s;
         }
         return removed;
+    }
+
+    /** Sobreposição que é só arredondamento da velocidade (ms). */
+    private static final long ROUND_MS = 8;
+
+    /**
+     * Com velocidade, 1 ms do original não é 1 ms da timeline: ao dividir ou puxar uma borda, um item pode passar 1 a 4 ms
+     * por cima do vizinho, e aí o projeto não valida nem exporta. O de trás acaba esse tiquinho antes.
+     */
+    static void settle(Project.Track t) {
+        if (t.main) return;
+        t.clips.sort((a, b) -> Long.compare(a.timelineStartMs == null ? 0 : a.timelineStartMs, b.timelineStartMs == null ? 0 : b.timelineStartMs));
+        for (int i = 1; i < t.clips.size(); i++) {
+            Project.Clip a = t.clips.get(i - 1), b = t.clips.get(i);
+            if (a.timelineStartMs == null || b.timelineStartMs == null) continue;
+            long over = a.timelineStartMs + a.durationMs() - b.timelineStartMs;
+            if (over <= 0 || over > ROUND_MS) continue;
+            long cut = Math.max(1, (long) Math.ceil(over * a.speed()));
+            if (a.sourceSpanMs() > cut) { a.sourceOutMs -= cut; a.fitFades(); }
+            else b.timelineStartMs = a.timelineStartMs + a.durationMs();
+        }
     }
 
     /** Aplica a edição. Devolve null se deu certo ou o motivo de não dar (e aí nada muda). */
@@ -186,6 +213,7 @@ public final class ClipEdit {
         long d = op.deltaMs();
 
         if (op.kind() == Kind.MOVE) return move(p, c, from, op);
+        long min = Math.min(MIN_MS, c.sourceSpanMs()); // pedaço já menor que o mínimo (cortado bem curto) não cresce sozinho por cima do vizinho
 
         if (op.kind() == Kind.TRIM_IN) {
             long in = c.sourceInMs + c.toSource(d);
@@ -195,10 +223,10 @@ public final class ClipEdit {
                 for (Project.Clip o : from.clips)
                     if (o != c && o.timelineStartMs != null && o.timelineStartMs + o.durationMs() <= c.timelineStartMs)
                         floor = Math.max(floor, o.timelineStartMs + o.durationMs());
-                in = Math.max(in, c.sourceInMs - c.toSource(c.timelineStartMs - floor));
+                in = Math.max(in, c.sourceInMs - (long) Math.floor((c.timelineStartMs - floor) * c.speed()));
             }
             // texto não tem arquivo: pode crescer para a esquerda (depois volta a ter sourceInMs = 0)
-            in = Math.max(c.isText() ? Long.MIN_VALUE / 4 : 0, Math.min(in, c.sourceOutMs - MIN_MS));
+            in = Math.max(c.isText() ? Long.MIN_VALUE / 4 : 0, Math.min(in, c.sourceOutMs - min));
             long moved = in - c.sourceInMs;
             if (moved == 0) return null;
             long movedTl = c.toTimeline(moved); // na timeline (com a velocidade)
@@ -211,6 +239,7 @@ public final class ClipEdit {
                 cap.startMs = Math.max(0, cap.startMs - movedTl);
                 cap.endMs = Math.max(cap.startMs + 1, cap.endMs - movedTl);
             }
+            settle(from);
             return null;
         }
 
@@ -221,11 +250,12 @@ public final class ClipEdit {
             long end = c.timelineStartMs + c.durationMs();
             for (Project.Clip o : from.clips)
                 if (o != c && o.timelineStartMs != null && o.timelineStartMs >= end)
-                    out = Math.min(out, c.sourceInMs + c.toSource(o.timelineStartMs - c.timelineStartMs));
+                    out = Math.min(out, c.sourceInMs + (long) Math.floor((o.timelineStartMs - c.timelineStartMs) * c.speed()));
         }
-        out = Math.max(c.sourceInMs + MIN_MS, out);
+        out = Math.max(c.sourceInMs + min, out);
         c.sourceOutMs = out;
         c.fitFades();
+        settle(from);
         return null;
     }
 
@@ -461,6 +491,27 @@ public final class ClipEdit {
         return null;
     }
 
+    /**
+     * Legenda que passou do fim do vídeo (o trecho dela foi para o fim ou foi encurtado) acaba junto com ele; a que ficou
+     * inteira para fora sai. Sem isto o projeto fica com erro e não exporta.
+     *
+     * @return quantas mudaram
+     */
+    public static int fitCaptions(Project p) {
+        Timeline tl = new Timeline(p);
+        long total = tl.totalMs();
+        if (total <= 0 || p.captions.isEmpty()) return 0;
+        int changed = 0;
+        for (java.util.Iterator<Project.Caption> it = p.captions.iterator(); it.hasNext(); ) {
+            Project.Caption c = it.next();
+            if (tl.captionEndMs(c) <= total) continue;
+            c.endMs -= tl.captionEndMs(c) - total;
+            if (c.endMs <= c.startMs) it.remove();
+            changed++;
+        }
+        return changed;
+    }
+
     private static String overlap(Project.Track t, Project.Clip self, long s, long e) {
         for (Project.Clip o : t.clips) {
             if (o == self || o.timelineStartMs == null) continue;
@@ -511,7 +562,7 @@ public final class ClipEdit {
         java.util.List<Project.Clip> cs = new java.util.ArrayList<>();
         for (String id : ids) {
             Project.Clip c = p.clip(id);
-            if (c != null && !p.trackOf(c).main) cs.add(c);
+            if (c != null && !p.trackOf(c).main && !p.trackOf(c).locked) cs.add(c);
         }
         if (cs.size() < 2) return null;
         int n = 1;

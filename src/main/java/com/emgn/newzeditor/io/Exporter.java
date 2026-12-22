@@ -256,7 +256,7 @@ public final class Exporter {
         // os arquivos de trabalho ficam ao lado do MP4 (não no C:, que costuma ter pouco espaço): na exportação em
         // blocos eles chegam a alguns GB
         Path work = Files.createTempDirectory(output.getParent(), WORK_PREFIX);
-        List<FullPreview.Chunk> pieces = settings.audioOnly() || !longProject(project) ? List.of() : pieces();
+        List<ExportPieces.Piece> pieces = settings.audioOnly() || !longProject(project) ? List.of() : pieces();
         if (!pieces.isEmpty() || project.clips.size() > CHUNK_THRESHOLD) {
             long total = new Timeline(project).mainTotalMs();
             long need = pieces.isEmpty() ? chunkSpaceBytes(w, h, fps, total)
@@ -394,9 +394,9 @@ public final class Exporter {
      * Os pedaços da montagem, ou lista vazia se não dá para dividir (um item por cima que atravessa o vídeo todo deixaria
      * um pedaço com trechos demais abertos ao mesmo tempo: aí vale o jeito dos blocos).
      */
-    private List<FullPreview.Chunk> pieces() {
+    private List<ExportPieces.Piece> pieces() {
         if (blocksForTest) return List.of();
-        List<FullPreview.Chunk> l = FullPreview.plan(project, projectDir, PIECE_MIN_MS, PIECE_MAX_MS, PIECE_CLIPS);
+        List<ExportPieces.Piece> l = ExportPieces.plan(project, PIECE_MIN_MS, PIECE_MAX_MS, PIECE_CLIPS);
         return l.size() < 2 || l.stream().anyMatch(c -> c.last() - c.first() + 1 > CHUNK_THRESHOLD) ? List.of() : l;
     }
 
@@ -413,7 +413,7 @@ public final class Exporter {
      * (música não tem emenda). Antes eram duas codificações, e na 2ª cada quadro passava por todos os itens do vídeo:
      * 16:47 a 1080p60 com 45 itens por cima levavam 16:51.
      */
-    private void exportInPieces(List<FullPreview.Chunk> pieces, Map<String, MediaInfo> infos, int w, int h, double fps, Path work,
+    private void exportInPieces(List<ExportPieces.Piece> pieces, Map<String, MediaInfo> infos, int w, int h, double fps, Path work,
                                 Path partial, DoubleConsumer progress) throws IOException {
         long total = new Timeline(project).mainTotalMs();
         int n = pieces.size();
@@ -430,7 +430,7 @@ public final class Exporter {
             List<java.util.concurrent.Future<Object>> jobs = new ArrayList<>();
             for (int i = 0; i < n; i++) {
                 final int k = i;
-                FullPreview.Chunk c = pieces.get(k);
+                ExportPieces.Piece c = pieces.get(k);
                 Project s = c.sub();
                 for (Project.Track t : s.extraTracks()) t.muted = true; // o som das faixas extras entra depois, inteiro
                 Exporter ex = new Exporter(s, projectDir, settings).withTextFrames(textFrames);
@@ -727,11 +727,13 @@ public final class Exporter {
      * Uma mídia lida dentro do grafo (filtro movie) em vez de um -i: do instante inMs, por spanMs.
      * Devolve os rótulos {vídeo, som} (null no que a mídia não tem); a parte do grafo vai em pre.
      */
-    private static String[] movieSource(StringBuilder pre, String file, long inMs, long spanMs, boolean video, boolean audio, int n) {
+    private static String[] movieSource(StringBuilder pre, String file, long inMs, long spanMs, boolean video, boolean audio, int n, VideoTraits traits) {
         String s = secs(inMs), d = secs(spanMs);
+        long lead = traits.lead(inMs);
+        String from = secs(inMs - lead);
         String streams = video && audio ? "dv+da" : video ? "dv" : "da";
         String rv = "[mv" + n + "]", ra = "[ma" + n + "]";
-        pre.append("movie=filename='").append(escapeFilterPath(file)).append("':seek_point=").append(s)
+        pre.append("movie=filename='").append(escapeFilterPath(file)).append("':seek_point=").append(from)
            .append(":s=").append(streams);
         if (video) pre.append(rv);
         if (audio) pre.append(ra);
@@ -739,7 +741,9 @@ public final class Exporter {
         String v = null, a = null;
         if (video) {
             v = "[sv" + n + "]";
-            pre.append(rv).append("trim=start=").append(s).append(":duration=").append(d).append(",setpts=PTS-STARTPTS").append(v).append(';');
+            if (traits.steady()) pre.append(rv).append("trim=start=").append(s).append(":duration=").append(d).append(",setpts=PTS-STARTPTS").append(v).append(';');
+            else pre.append(rv).append("trim=start=").append(from).append(":duration=").append(secs(spanMs + lead)).append(",setpts=PTS-").append(from).append("/TB,")
+                    .append(traits.fill(lead)).append("null").append(v).append(';');
         }
         if (audio) {
             a = "[sa" + n + "]";
@@ -815,6 +819,8 @@ public final class Exporter {
             String v, a;
             String[] mv = null;
             int src = -1;
+            VideoTraits traits = VideoTraits.of(Path.of(file));
+            long lead = traits.lead(c.sourceInMs); // quadros variáveis: lê um pouco antes do corte
             boolean gif = MediaPaths.isGif(project.media(c.mediaId).path);
             boolean image = gif || MediaPaths.isImage(project.media(c.mediaId).path);
             String hold = ""; // imagem: o filtro que a repete pelo tempo do trecho (o arquivo é lido uma vez só)
@@ -822,16 +828,21 @@ public final class Exporter {
                 cmd.addAll(List.of("-i", file));
                 src = input++;
                 hold = gif ? FrameReader.gifLoop(fpsStr, start) : stillLoop(fpsStr);
-            } else if (inGraph) mv = movieSource(pre, file, c.sourceInMs, c.sourceSpanMs(), info.hasVideo(), info.hasAudio(), movies++);
-            else { cmd.addAll(decoder()); cmd.addAll(List.of("-ss", start, "-t", srcDur, "-i", file)); src = input++; }
+            } else if (inGraph) mv = movieSource(pre, file, c.sourceInMs, c.sourceSpanMs(), info.hasVideo(), info.hasAudio(), movies++, traits);
+            else {
+                cmd.addAll(decoder());
+                cmd.addAll(traits.input());
+                cmd.addAll(List.of("-ss", secs(c.sourceInMs - lead), "-t", secs(c.sourceSpanMs() + lead), "-i", file));
+                src = input++;
+            }
             if (info.hasVideo()) {
-                v = (inGraph && !image ? mv[0] : "[" + src + ":v:0]") + hold;
+                v = (inGraph && !image ? mv[0] : "[" + src + ":v:0]" + traits.fill(lead)) + hold;
             } else {
                 cmd.addAll(List.of("-f", "lavfi", "-t", srcDur, "-i", "color=c=black:s=" + w + "x" + h + ":r=" + fpsStr));
                 v = "[" + input++ + ":v]";
             }
             if (info.hasAudio() && !image) {
-                a = inGraph ? mv[1] : "[" + src + ":a:0]";
+                a = inGraph ? mv[1] : "[" + src + ":a:0]" + traits.fillSound(lead);
             } else {
                 cmd.addAll(List.of("-f", "lavfi", "-t", srcDur, "-i", "anullsrc=r=48000:cl=stereo"));
                 a = "[" + input++ + ":a]";
@@ -891,14 +902,17 @@ public final class Exporter {
                 if (!video && !audio) continue;
                 String file = MediaPaths.resolve(projectDir, m.path).toAbsolutePath().toString();
                 String vIn, aIn;
-                if (inGraph && !image) {
-                    String[] mv = movieSource(pre, file, c.sourceInMs, c.toSource(d), video, audio, movies++);
+                // fundo transparente de WebM: só entra com o leitor certo, que o grafo (movie) não deixa escolher
+                VideoTraits traits = video && !image ? VideoTraits.of(Path.of(file)) : VideoTraits.NONE;
+                long lead = traits.lead(c.sourceInMs);
+                if (inGraph && !image && traits.decoder() == null) {
+                    String[] mv = movieSource(pre, file, c.sourceInMs, c.toSource(d), video, audio, movies++, traits);
                     vIn = mv[0]; aIn = mv[1];
                 } else {
                     if (image) cmd.addAll(List.of("-i", file));
-                    else { cmd.addAll(decoder()); cmd.addAll(List.of("-ss", secs(c.sourceInMs), "-t", secs(c.toSource(d)), "-i", file)); }
+                    else { cmd.addAll(decoder()); cmd.addAll(traits.input()); cmd.addAll(List.of("-ss", secs(c.sourceInMs - lead), "-t", secs(c.toSource(d) + lead), "-i", file)); }
                     int src = input++;
-                    vIn = "[" + src + ":v:0]"; aIn = "[" + src + ":a:0]";
+                    vIn = "[" + src + ":v:0]" + traits.fill(lead); aIn = "[" + src + ":a:0]" + traits.fillSound(lead);
                 }
                 if (video) {
                     String layer = "[ov" + ov + "]", out2 = "[vo" + ov + "]";

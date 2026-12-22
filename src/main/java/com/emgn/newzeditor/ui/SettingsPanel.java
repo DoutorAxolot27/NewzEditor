@@ -162,8 +162,8 @@ final class SettingsPanel {
         perfInfo.getStyleClass().add("dica");
         Runnable showPerf = () -> {
             com.emgn.newzeditor.io.PerfProfile p = com.emgn.newzeditor.io.PerfProfile.current();
-            perfInfo.setText(t("Este computador: {0} núcleos e {1} GB de memória. Usando: {2} (prévia do vídeo inteiro em {3}p).",
-                    com.emgn.newzeditor.io.PerfProfile.cores(), Math.round(com.emgn.newzeditor.io.PerfProfile.ramGb()), perfName.apply(p), p.previewHeight()));
+            perfInfo.setText(t("Este computador: {0} núcleos e {1} GB de memória. Usando: {2}.",
+                    com.emgn.newzeditor.io.PerfProfile.cores(), Math.round(com.emgn.newzeditor.io.PerfProfile.ramGb()), perfName.apply(p)));
         };
         showPerf.run();
         ComboBox<String> perf = choice(List.of(t("Automático ({0})", perfName.apply(com.emgn.newzeditor.io.PerfProfile.detect())), t("Leve (PC fraco)"), t("Normal"), t("Máximo (PC forte)")),

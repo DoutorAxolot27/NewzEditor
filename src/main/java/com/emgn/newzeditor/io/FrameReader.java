@@ -4,6 +4,12 @@ import java.io.BufferedReader;
 import java.io.DataInputStream;
 import java.io.EOFException;
 import java.io.InputStreamReader;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -17,7 +23,7 @@ import java.util.regex.Pattern;
 
 /**
  * Lê os quadros de um vídeo a partir de um ponto, com o ffmpeg, um pouco à frente de quem mostra (ideia do Concat):
- * o ffmpeg decodifica em BGRA e manda pelo cano; uma fila curta guarda os próximos quadros. Quem mostra pega o
+ * o ffmpeg decodifica em BGRA e manda por uma conexão interna; uma fila curta guarda os próximos quadros. Quem mostra pega o
  * quadro da hora pelo relógio do som; quadro atrasado é pulado, nunca espera. Com a cópia leve da prévia (todo
  * quadro é quadro-chave) começar de qualquer ponto é imediato.
  */
@@ -50,7 +56,7 @@ public final class FrameReader implements AutoCloseable {
 
     /**
      * @param speed velocidade do trecho: acima de 1 lê menos quadros do arquivo (continua 30 por segundo na tela)
-     * @param maxWidth largura máxima dos quadros (a prévia é pequena; menos bytes no cano)
+     * @param maxWidth largura máxima dos quadros (a prévia é pequena; menos bytes para passar)
      */
     public FrameReader(Path file, long startMs, double speed, boolean image, int maxWidth) {
         this(file, startMs, speed, image, maxWidth, "");
@@ -83,36 +89,101 @@ public final class FrameReader implements AutoCloseable {
         this.image = image;
         double s = Math.max(1, speed);
         this.stepMs = 1000.0 * s / FPS;
-        List<String> cmd = new ArrayList<>(List.of(Exporter.ffmpeg(), "-hide_banner", "-nostdin", "-loglevel", "info"));
-        if (!image && !loop) cmd.addAll(List.of("-ss", String.format(Locale.ROOT, "%.3f", this.startMs / 1000.0)));
-        cmd.addAll(List.of("-threads", String.valueOf(threadsFor(file)), "-i", file.toString(), "-map", "0:v:0", "-an", "-sn", "-dn"));
-        String fps = String.format(Locale.ROOT, "%.4f", FPS / s);
-        String before = loop ? gifLoop(String.format(Locale.ROOT, "%.0f", FPS), String.format(Locale.ROOT, "%.3f", this.startMs / 1000.0)) : "";
-        cmd.addAll(List.of("-vf", before + (image ? "scale='min(" + maxWidth + ",iw)':-2" : "scale='min(" + maxWidth + ",iw)':-2,fps=" + fps) + this.filters));
-        if (image || frames > 0) cmd.addAll(List.of("-frames:v", String.valueOf(image ? 1 : frames)));
-        cmd.addAll(List.of("-f", "rawvideo", "-pix_fmt", "bgra", "-"));
-        Thread t = new Thread(() -> run(cmd), "newz-quadros");
+        Thread t = new Thread(() -> run(command(maxWidth, s, frames, loop)), "newz-quadros");
         t.setDaemon(true);
         t.start();
     }
 
-    /** A cópia leve (todo quadro é quadro-chave) toca com 2; o original em 1080p60 precisa de mais para não atrasar. */
-    static int threadsFor(Path file) {
-        boolean copy = file.getParent() != null && file.getParent().endsWith(Path.of(".newz-cache", "previa"));
-        return copy || PerfProfile.current() == PerfProfile.LEVE ? 2 : 4;
+    private List<String> command(int maxWidth, double speed, int frames, boolean loop) {
+        VideoTraits traits = image || loop ? VideoTraits.NONE : VideoTraits.of(file);
+        long lead = traits.lead(startMs);
+        List<String> cmd = new ArrayList<>(List.of(Exporter.ffmpeg(), "-hide_banner", "-nostdin", "-loglevel", "info"));
+        if (!image && !loop) cmd.addAll(List.of("-ss", String.format(Locale.ROOT, "%.3f", (startMs - lead) / 1000.0)));
+        cmd.addAll(List.of("-threads", String.valueOf(threadsFor(file))));
+        cmd.addAll(traits.input());
+        cmd.addAll(List.of("-i", file.toString(), "-map", "0:v:0", "-an", "-sn", "-dn"));
+        String fps = String.format(Locale.ROOT, "%.4f", FPS / speed);
+        String before = loop ? gifLoop(String.format(Locale.ROOT, "%.0f", FPS), String.format(Locale.ROOT, "%.3f", startMs / 1000.0))
+                : VideoTraits.packed(file) ? VideoTraits.UNPACK : traits.fill(lead);
+        cmd.addAll(List.of("-vf", before + (image ? "scale='min(" + maxWidth + ",iw)':-2" : "scale='min(" + maxWidth + ",iw)':-2,fps=" + fps) + this.filters));
+        if (image || frames > 0) cmd.addAll(List.of("-frames:v", String.valueOf(image ? 1 : frames)));
+        cmd.addAll(List.of("-f", "rawvideo", "-pix_fmt", "bgra"));
+        return cmd;
     }
 
-    private void run(List<String> cmd) {
+    /** A cópia leve (todo quadro é quadro-chave) toca com 2; o original em 1080p60 precisa de mais para não atrasar. */
+    static int threadsFor(Path file) {
+        return VideoTraits.copy(file) || PerfProfile.current() == PerfProfile.LEVE ? 2 : 4;
+    }
+
+    /**
+     * Por onde os quadros chegam. O cano que o Java abre com outro programa no Windows tem só 4 KB: um quadro de 1280x720
+     * (3,7 MB) levava 35 ms para passar, mais do que os 33 ms que ele fica na tela, e a prévia vivia no limite. Por uma
+     * conexão interna do computador (127.0.0.1, que não sai dele) leva 4 ms. Se algo bloquear, volta para o cano.
+     */
+    private static volatile boolean pipeOnly;
+    private static final int SOCKET_BUFFER = 4 << 20;
+    private volatile boolean refused;
+
+    /** Só para teste: obriga a usar o cano (como se a conexão interna estivesse bloqueada). */
+    static void pipeOnlyForTest(boolean on) { pipeOnly = on; }
+
+    private static ServerSocket listen() {
+        if (pipeOnly) return null;
         try {
+            ServerSocket s = new ServerSocket();
+            s.setReceiveBufferSize(SOCKET_BUFFER);
+            s.setSoTimeout(100);
+            s.bind(new InetSocketAddress(InetAddress.getByAddress(new byte[]{127, 0, 0, 1}), 0), 1);
+            return s;
+        } catch (IOException e) {
+            pipeOnly = true;
+            return null;
+        }
+    }
+
+    /** Espera o ffmpeg ligar (ele liga antes de começar a ler o vídeo). null = ele fechou sem ligar. */
+    private Socket accept(ServerSocket s, Process p) throws IOException {
+        while (!closed) {
+            boolean alive = p.isAlive();
+            try {
+                return s.accept();
+            } catch (SocketTimeoutException e) {
+                if (!alive) return null;
+            }
+        }
+        return null;
+    }
+
+    private void run(List<String> base) {
+        try {
+            if (!read(base) && refused && !closed) { // conexão interna bloqueada: daqui em diante, pelo cano
+                pipeOnly = true;
+                refused = false;
+                read(base);
+            }
+        } finally {
+            ended = true;
+        }
+    }
+
+    /** Lê até o fim. false = o ffmpeg nem conseguiu ligar. */
+    private boolean read(List<String> base) {
+        if (closed) return true; // já desistiram dele: nem abre o ffmpeg
+        try (ServerSocket server = listen()) {
+            List<String> cmd = new ArrayList<>(base);
+            cmd.add(server == null ? "-" : "tcp://127.0.0.1:" + server.getLocalPort() + "?send_buffer_size=" + SOCKET_BUFFER);
             Process p = new ProcessBuilder(cmd).start();
             proc = p;
-            if (closed) { p.destroyForcibly(); return; }
+            if (closed) { p.destroyForcibly(); return true; }
             Thread err = new Thread(() -> readErr(p), "newz-quadros-log");
             err.setDaemon(true);
             err.start();
-            if (!sized.await(15, TimeUnit.SECONDS) || width == 0) { ended = true; return; }
+            Socket socket = server == null ? null : accept(server, p);
+            if (server != null && socket == null) { err.join(1000); return false; }
+            try (DataInputStream in = new DataInputStream(socket == null ? new java.io.BufferedInputStream(p.getInputStream(), 1 << 20) : socket.getInputStream())) {
+            if (!sized.await(15, TimeUnit.SECONDS) || width == 0) return true;
             int n = width * height * 4;
-            DataInputStream in = new DataInputStream(new java.io.BufferedInputStream(p.getInputStream(), 1 << 20));
             for (long k = 0; !closed; k++) {
                 byte[] buf = spare.poll();
                 if (buf == null) buf = new byte[n];
@@ -125,18 +196,20 @@ public final class FrameReader implements AutoCloseable {
                 long ms = startMs + Math.round(k * stepMs);
                 while (!closed && !queue.offer(new Frame(ms, buf), 100, TimeUnit.MILLISECONDS)) { /* espera quem mostra */ }
             }
+            }
         } catch (Exception ignored) {
         } finally {
-            ended = true;
             Process p = proc;
             if (p != null) p.destroyForcibly();
         }
+        return true;
     }
 
     private void readErr(Process p) {
         boolean output = false;
         try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getErrorStream(), StandardCharsets.UTF_8))) {
             for (String line; (line = r.readLine()) != null; ) {
+                if (line.contains("tcp://127.0.0.1") && !line.startsWith("Output #0")) refused = true; // "Connection to tcp://… failed"
                 if (line.startsWith("Output #0")) output = true;
                 if (output && width == 0) {
                     Matcher m = SIZE.matcher(line);
@@ -149,7 +222,7 @@ public final class FrameReader implements AutoCloseable {
             }
         } catch (Exception ignored) {
         } finally {
-            sized.countDown();
+            if (!refused) sized.countDown(); // recusado: a segunda tentativa ainda vai dizer o tamanho
         }
     }
 

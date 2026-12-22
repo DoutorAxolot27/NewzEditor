@@ -23,7 +23,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class ProjectCoreTest {
+public class ProjectCoreTest {
     static final Path ROOT = Path.of(System.getProperty("newz.root", "."));
     static final Path EXAMPLE_DIR = ROOT.resolve("exemplos/corte-simples");
     static final Path EXAMPLE = EXAMPLE_DIR.resolve("projeto.newz.json");
@@ -126,7 +126,7 @@ class ProjectCoreTest {
         assertTrue(l.problems().stream().anyMatch(x -> x.kind() == Problem.Kind.MEDIA_MISSING));
     }
 
-    static Path copyExample(Path tmp) throws Exception {
+    public static Path copyExample(Path tmp) throws Exception {
         Path dir = tmp.resolve("proj");
         Files.createDirectories(dir.resolve("midia"));
         Files.copy(EXAMPLE, dir.resolve("projeto.newz.json"));
