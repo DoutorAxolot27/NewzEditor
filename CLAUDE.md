@@ -72,9 +72,10 @@ Se o usuário pedir para editar "no meu estilo" ou "no estilo do canal", use a s
 
 ## Git e GitHub
 
-- Repositório privado: https://github.com/DoutorAxolot27/NewzEditor (ramo `main`).
+- Repositório público: https://github.com/DoutorAxolot27/NewzEditor (ramo `main`).
 - Fora do git (ver `.gitignore`): `projetos/` e `modelos/` (só o LEIA-ME entra), `.newz-cache/`, `exportado/`, `.v1.bak` e o que o autoteste gera (prints e `autoteste-trabalho/`).
 - Commit e push só quando o usuário pedir.
+- Antes de cada commit, confira se não entra senha, chave, e-mail pessoal nem caminho com o nome de usuário do Windows (use `%USERPROFILE%` no lugar).
 
 ## Avisar o editor quando estiver editando (painel Claude)
 
