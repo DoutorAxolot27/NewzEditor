@@ -1188,21 +1188,24 @@ final class AutoTest {
     /** GIF (0,6 s: 6 quadros) por cima durante 4 s e uma foto .jfif: os dois aparecem na prévia, e o GIF repete no relógio dela. */
     private void gifTest(Runnable then) {
         Path midia = app.file.getParent().resolve("midia"), gif = midia.resolve("cores.gif"), jpg = midia.resolve("foto.jpg"), photo = midia.resolve("foto.jfif");
+        Path webp = midia.resolve("azul.webp"), fake = midia.resolve("azul.png"); // WebP com nome de .png, como a logo que derrubava a exportação
         try {
             ffmpegForTest("-f", "lavfi", "-i", "testsrc=s=160x90:r=10:d=0.6", gif.toString());
             ffmpegForTest("-f", "lavfi", "-i", "color=c=red:s=160x90", "-frames:v", "1", jpg.toString());
             Files.move(jpg, photo, StandardCopyOption.REPLACE_EXISTING);
+            ffmpegForTest("-f", "lavfi", "-i", "color=c=blue:s=160x90", "-frames:v", "1", webp.toString());
+            Files.move(webp, fake, StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException e) { fail("não consegui gerar o GIF: " + e.getMessage()); then.run(); return; }
         check(EditorApp.isMediaFile(photo) && EditorApp.isMediaFile(gif), "a biblioteca aceita .jfif e .gif");
         app.edit("teste: GIF e .jfif por cima", () -> {
-            for (Path f : List.of(gif, photo)) {
+            for (Path f : List.of(gif, photo, fake)) {
                 Project.Media m = new Project.Media();
-                m.id = f == gif ? "gif1" : "jfif1";
+                m.id = f == gif ? "gif1" : f == photo ? "jfif1" : "falsa1";
                 m.path = "midia/" + f.getFileName();
                 if (f == gif) m.durationMs = 600L;
                 app.project.media.add(m);
                 Project.Clip c = new Project.Clip();
-                c.id = f == gif ? "cg1" : "cj1";
+                c.id = f == gif ? "cg1" : f == photo ? "cj1" : "cw1";
                 c.mediaId = m.id;
                 c.sourceInMs = 0;
                 c.sourceOutMs = f == gif ? 4000 : 1000;
@@ -1211,7 +1214,7 @@ final class AutoTest {
             }
         });
         check(app.problems.stream().noneMatch(com.emgn.newzeditor.model.Problem::isError), "GIF mais comprido que o arquivo não é erro (ele repete)");
-        String gt = app.project.trackOf(app.project.clip("cg1")).id, jt = app.project.trackOf(app.project.clip("cj1")).id;
+        String gt = app.project.trackOf(app.project.clip("cg1")).id, jt = app.project.trackOf(app.project.clip("cj1")).id, wt = app.project.trackOf(app.project.clip("cw1")).id;
         List<Integer> seen = new ArrayList<>();
         long[] at = {1050, 1250, 1650, 1850, 4650, 4850}; // o 1º e o 3º desenho (quadros 1 e 7, a 30 por segundo), em três voltas
         app.player.seek(at[0]);
@@ -1220,9 +1223,20 @@ final class AutoTest {
             app.player.seek(6000);
             after(500, () -> {
                 check(app.layers.layerVisible(jt), "a foto .jfif aparece por cima na prévia");
-                then.run();
+                waitFor(() -> blueImage(wt), System.nanoTime(), 6, ok -> {
+                    check(ok, "um WebP com nome de .png aparece por cima na prévia");
+                    check(!com.emgn.newzeditor.io.MediaPaths.fxShows(fake.toString()), "e a timeline e a biblioteca usam a miniatura do ffmpeg para ele");
+                    then.run();
+                });
             });
         }));
+    }
+
+    private boolean blueImage(String track) {
+        javafx.scene.image.Image i = app.layers.layerImageForTest(track);
+        if (i == null || i.isError() || i.getProgress() < 1 || i.getWidth() < 1) return false;
+        javafx.scene.paint.Color c = i.getPixelReader().getColor((int) i.getWidth() / 2, (int) i.getHeight() / 2);
+        return c.getBlue() > 0.8 && c.getRed() < 0.2;
     }
 
     private void gifStep(long[] at, int i, List<Integer> seen, Runnable then) {

@@ -9,7 +9,7 @@ public record Problem(Severity severity, Kind kind, String where, String message
 
     public enum Severity { ERROR, WARNING }
 
-    public enum Kind { JSON, STRUCTURE, REFERENCE, RANGE, MEDIA_MISSING, MEDIA_INFO }
+    public enum Kind { JSON, STRUCTURE, REFERENCE, RANGE, MEDIA_MISSING, MEDIA_BROKEN, MEDIA_INFO }
 
     public static Problem error(Kind kind, String where, String message) {
         return new Problem(Severity.ERROR, kind, where, message);
@@ -20,6 +20,9 @@ public record Problem(Severity severity, Kind kind, String where, String message
     }
 
     public boolean isError() { return severity == Severity.ERROR; }
+
+    /** Impede de salvar? Mídia que sumiu ou que não dá para ler só impede de exportar (ela pode ser trocada depois). */
+    public boolean blocksSave() { return isError() && kind != Kind.MEDIA_MISSING && kind != Kind.MEDIA_BROKEN; }
 
     @Override
     public String toString() {

@@ -1980,6 +1980,7 @@ public final class TimelineView extends Pane {
             fresh.progressProperty().addListener((o, a, b) -> {
                 if (b.doubleValue() >= 1 && !fresh.isError()) { readyImages.put(p, fresh); drawSoon(); }
             });
+            if (!thumb) fresh.errorProperty().addListener((o, a, bad) -> { if (bad && MediaPaths.fxFailed(p)) drawSoon(); }); // WebP com nome de .png: usa a miniatura do ffmpeg
             images.put(key, fresh);
             img = fresh;
         }

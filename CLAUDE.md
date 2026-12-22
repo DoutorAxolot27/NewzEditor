@@ -25,7 +25,7 @@ Editor de vídeo da EMGN Studio / Gota Studio para revisar edições feitas pelo
    `ffprobe -v error -show_entries format=duration -of csv=p=0 "projetos\<nome>\midia\arquivo.mp4"`
 4. Mude **só** o que foi pedido. Ponha `"createdBy": "claude"`.
 5. Valide antes de entregar:
-   `.\gradlew.bat run -q --args="validar projetos\<nome>\projeto.newz.json"` (precisa sair `OK`).
+   `.\gradlew.bat run -q --args="validar projetos\<nome>\projeto.newz.json"` (precisa sair `OK`; ele também diz qual mídia está estragada e não pode ser lida).
 6. Se o editor estiver aberto com esse projeto, ele **recarrega sozinho** e mostra o que mudou na aba **Mudanças**. Diga ao usuário quais trechos e legendas mudaram, com os instantes da timeline (o `validar` imprime a tabela).
 7. Nunca altere, mova ou recodifique os arquivos de mídia.
 

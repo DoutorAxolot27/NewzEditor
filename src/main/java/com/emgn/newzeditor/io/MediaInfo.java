@@ -17,32 +17,110 @@ public record MediaInfo(boolean hasVideo, boolean hasAudio, int width, int heigh
 
     public int audioStreams() { return audioCodecs.size(); }
 
-    public static MediaInfo probe(Path file) throws IOException {
-        String ffprobe = System.getenv("NEWZ_FFPROBE");
-        if (ffprobe == null || ffprobe.isBlank()) ffprobe = "ffprobe";
-        Process p = new ProcessBuilder(ffprobe, "-v", "error", "-show_entries",
-                "stream=codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate:stream_disposition=attached_pic:stream_tags=title,name,handler_name,rotate:stream_side_data=rotation",
-                "-of", "json", file.toAbsolutePath().toString()).redirectErrorStream(true).start();
-        String out;
-        try (InputStream in = p.getInputStream()) { out = new String(in.readAllBytes(), StandardCharsets.UTF_8); }
-        try {
-            if (!p.waitFor(20, TimeUnit.SECONDS)) { p.destroyForcibly(); throw new IOException("ffprobe demorou demais"); }
+    /** A mídia existe, mas não dá para ler (estragada, vazia ou de outro tipo). A mensagem diz o arquivo e o motivo. */
+    public static final class Unreadable extends IOException {
+        /** Só o motivo, sem o nome do arquivo. */
+        public final String reason;
+
+        Unreadable(Path file, String reason) {
+            super("não dá para ler " + file.getFileName() + ": " + reason);
+            this.reason = reason;
+        }
+    }
+
+    /** O que um programa respondeu: a resposta e o primeiro aviso, separados. */
+    record Answer(int exit, String out, String warning) {}
+
+    /**
+     * Roda o ffprobe e devolve a resposta sem os avisos no meio: um arquivo com um defeito pequeno (ex.: EXIF estragado) dá
+     * aviso e abre normal, e o aviso misturado quebrava a leitura. Os avisos são lidos numa thread própria, para o
+     * programa não parar esperando espaço no cano quando são muitos.
+     */
+    static Answer ask(java.util.List<String> cmd) throws IOException {
+        Process p = new ProcessBuilder(cmd).start();
+        String[] warning = {""};
+        Thread drain = new Thread(() -> {
+            try (java.io.BufferedReader r = p.errorReader(StandardCharsets.UTF_8)) {
+                for (String l; (l = r.readLine()) != null; )
+                    if (warning[0].isEmpty()) warning[0] = l.replaceFirst("^\\[[^\\]]*\\]\\s*", "").trim(); // sem o "[png @ 0000…]"
+            } catch (IOException ignored) { }
+        }, "newz-ffprobe-avisos");
+        drain.setDaemon(true);
+        drain.start();
+        java.util.concurrent.CompletableFuture<Void> late = new java.util.concurrent.CompletableFuture<Void>().orTimeout(60, TimeUnit.SECONDS);
+        late.whenComplete((x, slow) -> { if (slow != null) p.destroyForcibly(); });
+        try (InputStream in = p.getInputStream()) {
+            String out = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            int exit = p.waitFor();
+            if (late.isCompletedExceptionally()) throw new IOException("ffprobe demorou demais");
+            drain.join(2000);
+            return new Answer(exit, out, warning[0]);
         } catch (InterruptedException e) {
+            p.destroyForcibly();
             Thread.currentThread().interrupt();
             throw new IOException("interrompido", e);
+        } finally {
+            late.complete(null);
         }
-        if (p.exitValue() != 0) throw new IOException("ffprobe não leu " + file.getFileName() + ": " + out.trim());
+    }
+
+    /**
+     * A resposta do ffprobe sobre um arquivo, já conferida.
+     *
+     * @throws Unreadable se a mídia não pode ser lida; outra IOException se o ffprobe nem rodou
+     */
+    static JsonObject read(Path file, String entries) throws IOException {
+        // imagem: abre o quadro também (uma cortada no meio diz o tamanho certo, mas não abre)
+        boolean still = MediaPaths.isImage(file.toString());
+        if (still) entries += ":frame=width";
+        String ffprobe = System.getenv("NEWZ_FFPROBE");
+        if (ffprobe == null || ffprobe.isBlank()) ffprobe = "ffprobe";
+        Answer a;
+        try {
+            a = ask(java.util.List.of(ffprobe, "-v", "error", "-show_entries", entries, "-of", "json", file.toAbsolutePath().toString()));
+        } catch (IOException e) { // o ffprobe não abriu ou demorou demais
+            throw new IOException("não consegui conferir " + file.getFileName() + ": " + e.getMessage(), e);
+        }
+        JsonObject root = null;
+        try {
+            if (a.exit() == 0) root = JsonParser.parseString(a.out()).getAsJsonObject();
+        } catch (RuntimeException notJson) { /* fica null: não dá para ler */ }
+        JsonArray streams = root == null || !root.has("streams") ? new JsonArray() : root.getAsJsonArray("streams");
+        boolean ok = !streams.isEmpty();
+        for (JsonElement e : streams) {
+            JsonObject s = e.getAsJsonObject();
+            if (!isVideo(s)) continue;
+            ok = !s.has("width") || s.get("width").getAsInt() > 0; // imagem estragada: o ffprobe "lê", mas com largura 0
+            break;
+        }
+        if (ok && still) {
+            ok = false;
+            if (root.has("frames"))
+                for (JsonElement e : root.getAsJsonArray("frames")) ok |= e.getAsJsonObject().has("width"); // som com nome de .png não tem
+        }
+        if (ok) return root;
+        throw new Unreadable(file, java.nio.file.Files.size(file) == 0 ? "o arquivo está vazio"
+                : "o arquivo está estragado, incompleto ou não é do tipo que o nome diz" + (a.warning().isEmpty() ? "" : " (" + a.warning().replace(file.toAbsolutePath() + ": ", "") + ")"));
+    }
+
+    /** Faixa de imagem de verdade (e não a capa de uma música)? */
+    private static boolean isVideo(JsonObject s) {
+        return s.has("codec_type") && s.get("codec_type").getAsString().equals("video")
+                && !(s.has("disposition") && s.getAsJsonObject("disposition").has("attached_pic") && s.getAsJsonObject("disposition").get("attached_pic").getAsInt() == 1);
+    }
+
+    /** @throws Unreadable se a mídia não pode ser lida */
+    public static MediaInfo probe(Path file) throws IOException {
+        JsonArray streams = read(file, "stream=codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate:stream_disposition=attached_pic:stream_tags=title,name,handler_name,rotate:stream_side_data=rotation")
+                .getAsJsonArray("streams");
         boolean video = false, audio = false;
         int w = 0, h = 0;
         double fps = 0;
         java.util.List<String> codecs = new java.util.ArrayList<>(), titles = new java.util.ArrayList<>();
-        JsonArray streams = JsonParser.parseString(out).getAsJsonObject().getAsJsonArray("streams");
         for (JsonElement e : streams) {
             JsonObject s = e.getAsJsonObject();
             String type = s.has("codec_type") ? s.get("codec_type").getAsString() : "";
-            boolean cover = s.has("disposition") && s.getAsJsonObject("disposition").has("attached_pic")
-                    && s.getAsJsonObject("disposition").get("attached_pic").getAsInt() == 1;
-            if (type.equals("video") && !cover && !video) {
+            if (isVideo(s) && !video) {
                 video = true;
                 w = s.has("width") ? s.get("width").getAsInt() : 0;
                 h = s.has("height") ? s.get("height").getAsInt() : 0;

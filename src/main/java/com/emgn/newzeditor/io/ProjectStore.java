@@ -134,7 +134,7 @@ public final class ProjectStore {
         if (p == null) throw new IOException("JSON com erro");
         p.title = name;
         List<Problem> r = ProjectFile.save(p, file, probe);
-        Problem bad = r.stream().filter(x -> x.isError() && x.kind() != Problem.Kind.MEDIA_MISSING).findFirst().orElse(null);
+        Problem bad = r.stream().filter(Problem::blocksSave).findFirst().orElse(null);
         if (bad != null) throw new IOException(bad.message());
         Path dir = file.toAbsolutePath().normalize().getParent();
         if (!ownFolder(file, projectsFolder) || !dir.getParent().equals(projectsFolder.toAbsolutePath().normalize())) return file;

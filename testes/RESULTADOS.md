@@ -1,5 +1,31 @@
 # Resultados dos testes
 
+## 22/12/2026 (46): uma imagem com defeito pequeno derrubava a exportação inteira (bug 11)
+
+Pedido: exportar com a logo do iFood (um WebP com nome de `.png` e EXIF estragado, que abre normal), dizer o nome do arquivo quando uma mídia não puder ser lida e fazer o `validar` avisar.
+
+**Causa.** O `ffprobe` responde certo e solta um aviso; o editor lia os dois misturados e a leitura quebrava (`MalformedJsonException`, sem o nome do arquivo). A leitura da duração tinha o mesmo defeito, calada. Agora os dois usam um leitor só (`MediaInfo.ask`), com os avisos numa thread própria.
+
+| Imagem por cima do vídeo | `validar` antes | exportar antes | `validar` agora | exportar agora |
+| --- | --- | --- | --- | --- |
+| logo do iFood (arquivo original) | OK | erro do Java | OK | até o fim, com a logo na tela |
+| PNG cortado (20, 60 e 95 % do arquivo) | OK | erro do Java | ERRO com o nome | para na hora, com o nome |
+| texto com nome de `.png` | OK | erro do Java | ERRO com o nome | para na hora, com o nome |
+| som com nome de `.png` | OK | erro do ffmpeg, sem o nome | ERRO com o nome | para na hora, com o nome |
+| arquivo vazio | OK | para, com o nome | ERRO com o nome | para na hora, com o nome |
+| imagem estragada só na biblioteca, sem uso | OK | erro do Java | AVISO | exporta normal |
+
+- Um PNG cortado no meio diz o tamanho certo, então o `validar` abre o quadro da imagem em vez de confiar só no tamanho. JPG e GIF cortados abrem (com um pedaço faltando) e continuam passando.
+- Os 9 projetos de `projetos/` dão no `validar` novo exatamente o mesmo resultado de antes.
+- Imagem estragada impede de exportar, mas não de salvar (dá para trocar depois).
+- **Achado no caminho**: a prévia, a timeline e a biblioteca não mostravam WebP com nome de `.png` (o JavaFX não abre). Agora, quando ele não abre, o ffmpeg lê.
+- Varredura de 1349 mídias (projetos e pasta de memes): só a logo do iFood dá aviso, nenhuma deixa de ser lida.
+- `BrokenMediaTest`: com os avisos misturados, o teste da logo falha; sem ler os avisos à parte, o de muitos avisos (mais de 70 KB) trava.
+
+**O que acompanha um corte na faixa principal** (só conferido, nada mudou). Encurtar pelas bordas, apagar (Delete) ou acelerar um trecho puxa para trás os próximos trechos da principal, as legendas deles e o áudio vinculado. Memes, textos, sons soltos e marcadores ficam parados no mesmo instante. Dividir não anda nada. "Apagar tudo neste pedaço" (Shift+Delete) puxa tudo, menos faixa travada.
+
+182 testes automáticos OK. Autoteste completo no `NewzEditor.exe` final: 416 OK, nenhuma falha. As 229 imagens dos projetos e da pasta de memes passam na checagem nova. Não testado: mouse de verdade e o projeto comprido com a logo original (ele usa a cópia limpa).
+
 ## 22/12/2026 (45): vídeos por cima no leitor novo e o que a pesquisa nos outros editores mostrou
 
 Pedido: passar os vídeos por cima para o leitor da principal e fazer uma pesquisa grande (repositórios, notas de versão, fóruns) para usar no nosso. Olhados: OpenCut, LosslessCut, Concat, Cap, FilmCraft, Shotcut, Olive, OpenShot, Kdenlive, FreeCut, MasterSelects e o Blender (código, issues ou notas de versão).

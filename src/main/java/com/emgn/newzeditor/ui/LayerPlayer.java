@@ -327,10 +327,21 @@ final class LayerPlayer {
     private void showStill(Layer layer, Project.Clip c, long ms) {
         Path f = original(c);
         long in = ms - c.timelineStartMs;
-        Image img = f == null ? null : MediaPaths.fxShows(f.toString()) ? images.computeIfAbsent(f, p -> new Image(p.toUri().toString(), true))
+        Image img = f == null ? null : MediaPaths.fxShows(f.toString()) ? images.computeIfAbsent(f, this::openStill)
                 : animatedFor(c, f).at(c.sourceInMs + c.toSource(in));
         if (img == null) { layer.hide(); return; } // sem arquivo, ou os quadros do GIF ainda estão chegando
         show(layer, c, img, c.color, in);
+    }
+
+    private Image openStill(Path f) {
+        Image img = new Image(f.toUri().toString(), true);
+        img.errorProperty().addListener((o, a, bad) -> {
+            if (!bad) return;
+            MediaPaths.fxFailed(f); // o nome diz PNG ou JPG, mas o JavaFX não abre: o ffmpeg lê
+            images.remove(f);
+            if (!lastPlaying) update(lastMs, false);
+        });
+        return img;
     }
 
     /** As cores já vêm nos quadros (as contas do MP4, no ffmpeg); no nó fica só a opacidade. */
@@ -532,6 +543,12 @@ final class LayerPlayer {
     void dispose() { closeAll(); }
 
     // ---------- autoteste ----------
+
+    /** A imagem que está na faixa, na prévia (null = nada). */
+    Image layerImageForTest(String trackId) {
+        Layer l = layers.get(trackId);
+        return l == null || !l.box.isVisible() ? null : l.image.getImage();
+    }
 
     boolean layerVisible(String trackId) {
         Layer l = layers.get(trackId);

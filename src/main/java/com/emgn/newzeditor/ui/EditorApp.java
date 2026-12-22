@@ -3334,7 +3334,7 @@ public final class EditorApp extends Application {
         project.createdBy = "editor";
         try {
             List<Problem> result = ProjectFile.save(project, file, probe);
-            boolean blocked = result.stream().anyMatch(p -> p.isError() && p.kind() != Problem.Kind.MEDIA_MISSING);
+            boolean blocked = result.stream().anyMatch(Problem::blocksSave);
             if (blocked) {
                 project.createdBy = prevAuthor;
                 problems = result;
@@ -4194,7 +4194,8 @@ public final class EditorApp extends Application {
     /** Imagem: o próprio arquivo. Vídeo: uma miniatura de perto do começo (do cache da timeline). Áudio: nada. */
     private javafx.scene.image.Image thumbFor(Project.Media m, Path f) {
         Path src;
-        if (MediaPaths.fxShows(m.path)) src = f;
+        boolean own = MediaPaths.fxShows(f.toString());
+        if (own) src = f;
         else if (isAudioOnly(m.path)) return null;
         else {
             long dur = m.durationMs != null ? m.durationMs : 0;
@@ -4202,6 +4203,10 @@ public final class EditorApp extends Application {
             if (t == null || t.frames().isEmpty()) { if (t == null) libraryWaiting.add(f); return null; } // fica pronto daqui a pouco (a lista se atualiza)
             src = t.frames().get(Math.min(t.frames().size() - 1, t.frames().size() / 10));
         }
-        return mediaThumbs.computeIfAbsent(src, p -> new javafx.scene.image.Image(p.toUri().toString(), 0, 108, true, true, true) /* em segundo plano: uma foto grande travava a lista */);
+        return mediaThumbs.computeIfAbsent(src, p -> {
+            javafx.scene.image.Image img = new javafx.scene.image.Image(p.toUri().toString(), 0, 108, true, true, true); // em segundo plano: uma foto grande travava a lista
+            if (own) img.errorProperty().addListener((o, a, bad) -> { if (bad) { MediaPaths.fxFailed(p); mediaList.refresh(); } }); // WebP com nome de .png: usa a miniatura do ffmpeg
+            return img;
+        });
     }
 }

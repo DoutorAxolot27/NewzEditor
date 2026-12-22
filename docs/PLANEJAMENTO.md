@@ -226,7 +226,10 @@ No NewzEditor (Java):
    principal, quadros 8x mais rápidos do ffmpeg para o editor, fundo transparente, celular em pé, quadros variáveis,
    recuperação do que não foi salvo e 5 defeitos da timeline achados com edições ao acaso. No mesmo dia, a pedido do
    usuário, a prévia feita em pedaços saiu de vez: "Ver em tela cheia" é o próprio visor ocupando a tela.
-6. Próximo: os bugs da timeline que o usuário ainda vai detalhar. Ideias da pesquisa, só quando ele pedir: fechar buraco ao
+6. **Imagem com defeito derrubava a exportação** (feito em 22/12/2026, (46)): avisos do `ffprobe` separados da resposta, `validar` e
+   exportação dizem qual mídia não pode ser lida, e a prévia mostra WebP com nome de `.png`. Conferido, sem mudar: ao cortar a
+   principal, memes, textos, sons soltos e marcadores ficam parados (só o "Apagar tudo neste pedaço" puxa tudo).
+7. Próximo: os bugs da timeline que o usuário ainda vai detalhar. Ideias da pesquisa, só quando ele pedir: fechar buraco ao
    apagar nas faixas extras, apagar à esquerda/direita da agulha, tocar mais rápido (J-K-L), animação por pontos, baixar a
    música sozinha quando há voz, importar legendas SRT. Anotado: som mono sai 3 dB mais baixo (igual na prévia e no MP4;
    nenhum som dos projetos de hoje é mono) e a prévia não desconta o atraso de fone Bluetooth.

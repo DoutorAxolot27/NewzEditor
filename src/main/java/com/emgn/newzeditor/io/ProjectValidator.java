@@ -32,6 +32,8 @@ public final class ProjectValidator {
         // Mídias: IDs, caminhos e duração real
         Map<String, Long> realDuration = new HashMap<>();
         Set<String> seen = new HashSet<>();
+        Set<String> used = new HashSet<>();
+        for (Project.Clip c : p.allClips()) if (c.mediaId != null) used.add(c.mediaId);
         for (int i = 0; i < p.media.size(); i++) {
             Project.Media m = p.media.get(i);
             String w = "media[" + i + "] (" + m.id + ")";
@@ -44,7 +46,13 @@ public final class ProjectValidator {
                 if (m.durationMs != null) realDuration.put(m.id, m.durationMs);
                 continue;
             }
-            OptionalLong real = probe.durationMs(file);
+            MediaProbe.Read read = probe.read(file);
+            if (read.problem() != null) {
+                String text = "não dá para ler " + m.path + ": " + read.problem();
+                out.add(used.contains(m.id) ? Problem.error(Kind.MEDIA_BROKEN, w, text + "; a exportação não funciona com ele: troque ou tire da timeline")
+                        : Problem.warning(Kind.MEDIA_BROKEN, w, text + " (não é usado na timeline)"));
+            }
+            OptionalLong real = read.duration();
             if (real.isPresent()) {
                 realDuration.put(m.id, real.getAsLong());
                 if (m.durationMs != null && Math.abs(m.durationMs - real.getAsLong()) > DURATION_TOLERANCE_MS)

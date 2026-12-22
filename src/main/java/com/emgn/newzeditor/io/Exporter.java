@@ -227,7 +227,10 @@ public final class Exporter {
                 throw new ExportException("O MP4 não pode ter o mesmo caminho de uma mídia original (" + m.path + ").");
 
         Map<String, MediaInfo> infos = new HashMap<>();
-        for (Project.Media m : project.media) infos.put(m.id, MediaInfo.probe(MediaPaths.resolve(projectDir, m.path)));
+        java.util.Set<String> used = new java.util.HashSet<>();
+        for (Project.Clip c : project.allClips()) if (c.mediaId != null) used.add(c.mediaId);
+        for (Project.Media m : project.media) // só as usadas: uma mídia estragada parada na biblioteca não impede o vídeo
+            if (used.contains(m.id)) infos.put(m.id, MediaInfo.probe(MediaPaths.resolve(projectDir, m.path)));
 
         int w = settings.width(), h = settings.height();
         double fps = settings.fps();

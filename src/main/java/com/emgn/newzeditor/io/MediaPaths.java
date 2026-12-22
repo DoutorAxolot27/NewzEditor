@@ -49,7 +49,13 @@ public final class MediaPaths {
     }
 
     /** O JavaFX abre esta imagem sozinho? (WebP ele não abre; o GIF dele não segue a agulha.) */
-    public static boolean fxShows(String path) { return isImage(path) && !"webp".equals(ext(path)); }
+    public static boolean fxShows(String path) { return isImage(path) && !"webp".equals(ext(path)) && !FX_FAILED.contains(path); }
+
+    /** Imagens que o JavaFX tentou e não abriu (ex.: um WebP com nome de .png): daí em diante quem lê é o ffmpeg. */
+    private static final java.util.Set<String> FX_FAILED = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** @return true na primeira vez */
+    public static boolean fxFailed(Path file) { return FX_FAILED.add(file.toString()); }
 
     public static Path resolve(Path projectDir, String path) {
         if (isAbsolute(path)) return Path.of(path).toAbsolutePath().normalize();

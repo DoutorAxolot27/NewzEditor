@@ -600,13 +600,13 @@ Project.Anim a) {
 
     /**
      * Valida e grava. Erros de corte, legenda ou referência impedem a gravação.
-     * Mídia não encontrada não impede (ela pode ser relocalizada depois).
+     * Mídia não encontrada ou que não dá para ler não impede (ela pode ser trocada depois).
      * @return os problemas encontrados; se algum for erro bloqueante, nada foi gravado.
      */
     public static List<Problem> save(Project project, Path file, MediaProbe probe) throws IOException {
         Path dir = file.toAbsolutePath().getParent();
         List<Problem> problems = ProjectValidator.validate(project, dir, probe);
-        boolean blocking = problems.stream().anyMatch(pr -> pr.isError() && pr.kind() != Kind.MEDIA_MISSING);
+        boolean blocking = problems.stream().anyMatch(Problem::blocksSave);
         if (blocking) return problems;
 
         String json = toJson(project);
