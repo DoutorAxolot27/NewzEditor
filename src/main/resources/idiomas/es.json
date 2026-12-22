@@ -119,7 +119,7 @@
   "Arquivo fora do projeto": "Archivo fuera del proyecto",
   "Arrastando {0} (com Alt, não gruda)": "Arrastrando {0} (con Alt no se ajusta)",
   "Arraste um vídeo para cá\nou clique em Importar na biblioteca": "Arrastra un video aquí\no haz clic en Importar en la biblioteca",
-  "Arraste vídeos, áudios ou um projeto .newz.json": "Arrastra videos, audios o un proyecto .newz.json",
+  "Arraste vídeos, áudios, imagens ou um projeto .newz.json": "Arrastra videos, audios, imágenes o un proyecto .newz.json",
   "As mídias não são apagadas.": "Los archivos de medios no se borran.",
   "As {0} legenda(s) desse trecho também serão removidas.": "También se quitarán los {0} subtítulo(s) de este clip.",
   "Atalhos do teclado": "Atajos de teclado",
@@ -798,7 +798,6 @@
   "Perspectiva": "Perspectiva",
   "Perspectiva: puxe um canto para cima ou para baixo e a imagem fica de lado; para os lados, fica deitada. Livre: cada canto vai para onde você soltar (ou segure Ctrl).": "Perspectiva: arrastra una esquina hacia arriba o abajo y la imagen queda de lado; hacia los lados, queda inclinada hacia atrás. Libre: cada esquina va donde la sueltes (o mantén Ctrl).",
   "Pouco espaço no disco": "Poco espacio en el disco",
-  "Pouco espaço em {0}: livres {1}, e o vídeo deve ocupar uns {2} (o ideal é ter o triplo livre).": "Poco espacio en {0}: libres {1}, y el video debe ocupar unos {2} (lo ideal es tener el triple libre).",
   "Preparando a prévia…": "Preparando la vista previa…",
   "Preparando: {0} de {1} pedaços prontos": "Preparando: {0} de {1} partes listas",
   "Prévia": "Vista previa",
@@ -877,5 +876,9 @@
   "Novo": "Nuevo",
   "Clássico (como era antes)": "Clásico (como era antes)",
   "Ver em tela cheia": "Ver en pantalla completa",
-  "Ver em tela cheia, como vai sair no MP4": "Ver en pantalla completa, como quedará en el MP4"
+  "Ver em tela cheia, como vai sair no MP4": "Ver en pantalla completa, como quedará en el MP4",
+  "Lendo {0}…": "Leyendo {0}…",
+  "Não deu para fazer a cópia leve de {0}: a prévia usa o arquivo original": "No se pudo hacer la copia ligera de {0}: la vista previa usa el archivo original",
+  "Pouco espaço em {0}: {1} livres, e o vídeo deve ficar com uns {2}.": "Poco espacio en {0}: {1} libres, y el video debe quedar con unos {2}.",
+  "Pouco espaço em {0}: {1} livres. O vídeo deve ficar com uns {2} e, só enquanto exporta, os arquivos temporários usam mais uns {3}.": "Poco espacio en {0}: {1} libres. El video debe quedar con unos {2} y, solo mientras exporta, los archivos temporales usan unos {3} más."
 }

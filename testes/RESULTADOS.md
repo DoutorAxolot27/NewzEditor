@@ -1,5 +1,24 @@
 # Resultados dos testes
 
+## 21/12/2026 (44): os 10 bugs do teste com "Fazendo casa Jorge e Sérgio" e a exportação demorada
+
+Provado numa cópia do projeto (16:47, 174 trechos, 1080p60, 24 textos, 14 efeitos), com hard link das mídias.
+
+1. **Prévia atrás do som** (até 5,9 s): todo vídeo da principal agora pede a cópia leve (só os de cima pediam), e se a imagem ficar mais de 0,35 s atrás por 0,4 s o leitor recomeça lá na frente. Medido em 1:00, 5:00, 14:20 (o trecho 4x) e 16:10: 90 % das leituras até 17 ms, pior caso 20 ms. Sem espaço em disco (menos de 4 GB) a cópia não é feita.
+2. **`.jfif` sumia**: lista única de imagens em `MediaPaths` (PNG, JPG, JPEG, JFIF, JPE, WebP, BMP), usada pela prévia, pelo MP4, pela biblioteca e pelo `validar`.
+3. **Fase `congela` passava com atraso**: reprova quando 90 % das leituras passam de 200 ms. A imagem parada (tela final) não conta como atraso.
+4. **Texto comprido cortado**: quebra nas palavras e, se ainda não couber, diminui; igual na prévia e no MP4. O `validar` avisa.
+5. **Fonte que não existe**: o `validar` avisa, com a lista dos textos (nos projetos de hoje, só a "Luckiest Guy").
+6. **GIF repete** até o fim do trecho, na prévia, na timeline e no MP4.
+7. **Emoji colorido** no MP4 e na prévia (camadas da fonte de emoji do Windows).
+8. **Aviso de espaço**: separa o tamanho do vídeo do espaço dos arquivos temporários.
+9. **`validar` no terminal**: acentos certos (testado em 65001 e 850), seta `->` e o texto no lugar de `null`.
+10. **Janela parada lendo a duração**: o ffprobe roda à parte (1 ms na janela).
+
+- **Exportação**: 16 min 51 s → **5 min 31 s** no mesmo projeto. Sai em pedaços prontos, codificados uma vez só, dois ao mesmo tempo. Conferido no MP4: 60.437 quadros (os 16:47 exatos), 20 cortes contra os originais, 16 deles com imagem em movimento e no máximo 1 quadro (17 ms) de diferença; −16,2 LUFS, pico −1,4 dBFS; textos e imagens no lugar. O "antes" foi medido por outra sessão, com um autoteste rodando por 3 min.
+- **Achado no caminho**: soltar uma imagem do Windows no editor era ignorado (qualquer formato, até PNG). Corrigido; a parte `biblioteca` confere `.jfif` e GIF na janela.
+- `gradlew test`: 169 testes OK. Autoteste completo no `NewzEditor.exe`: 395 itens OK. Numa rodada anterior (pelo Java) o vídeo apareceu pausado depois de soltar um item na parte `faixas`; não se repetiu em 4 rodadas seguidas, e a causa não foi confirmada (o autoteste agora anota quem pausou).
+
 ## 21/12/2026 (43): desfocar uma parte, tirar mídia, prévia ao soltar, visual novo, tela cheia, visor nítido, memória e autoteste em partes
 
 - **Desfocar uma parte** (a caixa não ia para onde o usuário arrastava): movia a imagem da cópia junto com o recorte. Agora é uma janelinha (`model/BlurRegion`): o que se move é o recorte, os cantos mudam o tamanho e ela segue o original em cortes, velocidade, posição e perspectiva. `BlurRegionTest`; parte `desfoque`.

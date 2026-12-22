@@ -36,6 +36,16 @@ for %%i in ("%APP_HOME%") do set APP_HOME=%%~fi
 @rem Add default JVM options here. You can also use JAVA_OPTS and GRADLE_OPTS to pass JVM options to this script.
 set DEFAULT_JVM_OPTS="-Xmx64m" "-Xms64m"
 
+@rem NewzEditor: o texto sai na codificacao do terminal (sem isto, os acentos do "validar" saem quebrados)
+set NEWZ_CP=
+for /f "tokens=2 delims=:" %%i in ('chcp') do set NEWZ_CP=%%i
+if not defined NEWZ_CP goto findJava
+set NEWZ_CP=%NEWZ_CP: =%
+set NEWZ_CP=%NEWZ_CP:.=%
+if "%NEWZ_CP%"=="65001" (set NEWZ_CP=UTF-8) else (set NEWZ_CP=cp%NEWZ_CP%)
+set DEFAULT_JVM_OPTS=%DEFAULT_JVM_OPTS% "-Dstdout.encoding=%NEWZ_CP%" "-Dsun.stdout.encoding=%NEWZ_CP%"
+
+:findJava
 @rem Find java.exe
 if defined JAVA_HOME goto findJavaFromJavaHome
 

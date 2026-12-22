@@ -83,7 +83,7 @@ public final class Exporter {
             return s.intermediate()
                     // bloco de trabalho: quase sem perda e o mais rápido possível (ainda vai ser recodificado)
                     ? List.of("-c:v", "h264_nvenc", "-preset", "p1", "-rc", "constqp", "-qp", "16")
-                    : List.of("-c:v", "h264_nvenc", "-preset", "ultrafast".equals(s.preset()) ? "p1" : "p5", "-tune", "hq",
+                    : List.of("-c:v", "h264_nvenc", "-preset", "ultrafast".equals(s.preset()) ? "p1" : "p4", "-tune", "hq", // p4: 1,6 vez mais rápido que o p5, com a mesma imagem (SSIM 0,9291 x 0,9293)
                               "-rc", "vbr", "-cq", String.valueOf(s.crf() + 3), "-b:v", "0", "-bf", "2"); // +3: o NVENC gasta mais bits que o x264 no mesmo número (medido: 27 Mbps com 20)
         }
         return s.intermediate()
@@ -100,11 +100,15 @@ public final class Exporter {
     private final Settings settings;
     /**
      * Desenha os quadros de um texto animado em PNG com transparência (quem desenha é a tela, com o JavaFX,
-     * pela mesma conta da prévia). Devolve o arquivo de lista do ffmpeg (formato ffconcat, com a duração de cada quadro).
+     * pela mesma conta da prévia). Devolve o arquivo de lista do ffmpeg (formato ffconcat, com a duração de cada quadro) e
+     * onde a imagem entra no quadro do vídeo: ela tem só o pedaço em que o texto aparece.
      */
     public interface TextFrames {
-        Path render(Project.Clip clip, int width, int height, double fps, Path dir) throws IOException;
+        Drawn render(Project.Clip clip, int width, int height, double fps, Path dir) throws IOException;
     }
+
+    /** Os quadros de um texto: a lista e o canto (em cima, à esquerda) em que entram. */
+    public record Drawn(Path list, int x, int y) {}
 
     /** Nivelar o som no fim (loudnorm de 2 passadas, -16 LUFS, pico -1,5 dBTP). A janela e o terminal ligam; os testes não. */
     private boolean levelSound;
@@ -126,6 +130,8 @@ public final class Exporter {
 
     private final AtomicBoolean cancelled = new AtomicBoolean();
     private volatile Process process;
+    /** Os que estão fazendo os pedaços agora (cancelar para todos). */
+    private final java.util.Set<Exporter> helpers = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     public Exporter(Project project, Path projectDir, Settings settings) {
         this.project = project;
@@ -137,6 +143,7 @@ public final class Exporter {
         cancelled.set(true);
         Process p = process;
         if (p != null) p.destroy();
+        for (Exporter e : helpers) e.cancel();
     }
 
     /** Caminho sugerido: pasta do projeto / exportado / nome-do-projeto.mp4 */
@@ -164,22 +171,20 @@ public final class Exporter {
     }
 
     /**
-     * Tamanho aproximado do MP4 (para conferir o espaço livre antes): uns 0,1 bit por pixel por quadro no vídeo e
-     * 192 kbit/s no som; na exportação em blocos, soma o que os blocos ocupam no meio do caminho.
+     * Aviso de pouco espaço: null se no disco da pasta de saída cabem o MP4 ({@code video} bytes), os arquivos
+     * temporários ({@code work}) e uma folga. A pasta pode ainda não existir: vale o disco dela.
      */
-    /**
-     * Aviso de pouco espaço: null se o disco da pasta de saída tem pelo menos 3 vezes o tamanho estimado livre
-     * (o MP4, os arquivos de trabalho e uma folga). A pasta pode ainda não existir: vale o disco dela.
-     */
-    public static String lowSpaceWarning(Path output, long estimated) {
+    public static String lowSpaceWarning(Path output, long video, long work) {
         Path dir = output.toAbsolutePath().getParent();
         while (dir != null && !Files.exists(dir)) dir = dir.getParent();
         if (dir == null) return null;
         try {
             long free = Files.getFileStore(dir).getUsableSpace();
-            if (free >= 3 * estimated) return null;
-            return com.emgn.newzeditor.Idioma.t("Pouco espaço em {0}: livres {1}, e o vídeo deve ocupar uns {2} (o ideal é ter o triplo livre).",
-                    dir.getRoot() == null ? dir.toString() : dir.getRoot().toString(), gb(free), gb(estimated));
+            if (free / 1.5 >= (double) video + work) return null;
+            String disk = dir.getRoot() == null ? dir.toString() : dir.getRoot().toString();
+            if (work <= 0) return com.emgn.newzeditor.Idioma.t("Pouco espaço em {0}: {1} livres, e o vídeo deve ficar com uns {2}.", disk, gb(free), gb(video));
+            return com.emgn.newzeditor.Idioma.t("Pouco espaço em {0}: {1} livres. O vídeo deve ficar com uns {2} e, só enquanto exporta, os arquivos temporários usam mais uns {3}.",
+                    disk, gb(free), gb(video), gb(work));
         } catch (IOException e) {
             return null;
         }
@@ -189,17 +194,21 @@ public final class Exporter {
         return bytes >= 1e9 ? String.format(Locale.ROOT, "%.1f GB", bytes / 1e9) : String.format(Locale.ROOT, "%d MB", Math.max(1, bytes / 1_000_000));
     }
 
-    public static long estimatedBytes(Project p, Settings s) {
+    /** Tamanho aproximado do arquivo final: uns 0,17 bit por pixel por quadro no vídeo (medido em gravações de jogo) e 192 kbit/s no som. */
+    public static long estimatedBytes(Project p, Settings s) { return estimate(p, s)[0]; }
+
+    /** O que os arquivos temporários ocupam a mais durante a exportação (0 = quase nada). */
+    public static long workBytes(Project p, Settings s) { return estimate(p, s)[1]; }
+
+    private static long[] estimate(Project p, Settings s) {
         int w = p.output != null ? p.output.width : 1920, h = p.output != null ? p.output.height : 1080;
         double fps = p.output != null && p.output.fps > 0 ? p.output.fps : 30;
         if (s.fps() > 0) fps = s.fps();
         int maxH = s.audioOnly() ? 0 : s.maxHeight();
         if (maxH > 0 && h > maxH) { w = (int) Math.round((double) w * maxH / h); h = maxH; }
         long ms = new Timeline(p).mainTotalMs();
-        double bytes = ms / 1000.0 * 192_000 / 8;
-        if (!s.audioOnly()) bytes += ms / 1000.0 * w * (double) h * fps * 0.1 / 8;
-        if (!s.audioOnly() && p.clips.size() > CHUNK_THRESHOLD) bytes += chunkSpaceBytes(w, h, fps, ms);
-        return (long) bytes;
+        double sound = ms / 1000.0 * 192_000 / 8, video = s.audioOnly() ? 0 : ms / 1000.0 * w * (double) h * fps * BITS_PER_PIXEL / 8;
+        return new long[] {(long) (sound + video), !s.audioOnly() && longProject(p) ? pieceSpaceBytes(w, h, fps, ms) : 0};
     }
 
     /**
@@ -247,8 +256,11 @@ public final class Exporter {
         // os arquivos de trabalho ficam ao lado do MP4 (não no C:, que costuma ter pouco espaço): na exportação em
         // blocos eles chegam a alguns GB
         Path work = Files.createTempDirectory(output.getParent(), WORK_PREFIX);
-        if (project.clips.size() > CHUNK_THRESHOLD) {
-            long need = chunkSpaceBytes(w, h, fps, new Timeline(project).mainTotalMs());
+        List<FullPreview.Chunk> pieces = settings.audioOnly() || !longProject(project) ? List.of() : pieces();
+        if (!pieces.isEmpty() || project.clips.size() > CHUNK_THRESHOLD) {
+            long total = new Timeline(project).mainTotalMs();
+            long need = pieces.isEmpty() ? chunkSpaceBytes(w, h, fps, total)
+                    : pieceSpaceBytes(w, h, fps, total) + (long) (total / 1000.0 * w * h * fps * BITS_PER_PIXEL / 8);
             long free = Files.getFileStore(work).getUsableSpace();
             if (free < need) {
                 deleteTree(work);
@@ -262,6 +274,13 @@ public final class Exporter {
         // com o nivelamento, a montagem vai até 92 % da barra e o som, o resto
         DoubleConsumer mainPart = levelSound ? p -> progress.accept(LEVEL_FROM * p) : progress;
         try {
+            if (!pieces.isEmpty()) {
+                exportInPieces(pieces, infos, w, h, fps, work, partial, progress);
+                if (cancelled.get()) throw new ExportException("Exportação cancelada.");
+                Files.move(partial, output, StandardCopyOption.REPLACE_EXISTING);
+                progress.accept(1.0);
+                return;
+            }
             if (project.clips.size() > CHUNK_THRESHOLD) {
                 // muitos cortes: abrir centenas de entradas de uma vez esgota a memória do ffmpeg
                 exportInChunks(infos, w, h, fps, work, partial, mainPart);
@@ -327,11 +346,8 @@ public final class Exporter {
      * 1ª passada mediu (fica linear quando dá; senão o próprio loudnorm segura os picos). Silêncio: não mexe.
      */
     void levelAudio(Path file, Path work, long totalMs, DoubleConsumer progress) throws IOException {
-        Loudness m = measureLoudness(file);
-        if (cancelled.get() || m == null || !(m.inputI() > -70)) return;
-        String af = String.format(Locale.ROOT,
-                "loudnorm=I=%s:TP=%s:LRA=11:measured_I=%.2f:measured_TP=%.2f:measured_LRA=%.2f:measured_thresh=%.2f:offset=%.2f:linear=true,aresample=48000",
-                fmt(LEVEL_LUFS), fmt(LEVEL_TP), m.inputI(), m.inputTp(), m.inputLra(), m.inputThresh(), m.targetOffset());
+        String af = levelFilter(measureLoudness(file));
+        if (cancelled.get() || af == null) return;
         Path tmp = file.resolveSibling("nivelado-" + file.getFileName());
         List<String> cmd = new ArrayList<>(List.of(ffmpeg(), "-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-progress", "pipe:1", "-nostats",
                 "-i", file.toAbsolutePath().toString(), "-map", "0:v?", "-map", "0:a:0", "-c:v", "copy", "-af", af,
@@ -346,6 +362,191 @@ public final class Exporter {
             Files.deleteIfExists(tmp);
         }
     }
+
+    /** O filtro da 2ª passada, com o que a 1ª mediu (null = silêncio ou não deu para medir: não mexe). */
+    private static String levelFilter(Loudness m) {
+        if (m == null || !(m.inputI() > -70)) return null;
+        return String.format(Locale.ROOT,
+                "loudnorm=I=%s:TP=%s:LRA=11:measured_I=%.2f:measured_TP=%.2f:measured_LRA=%.2f:measured_thresh=%.2f:offset=%.2f:linear=true,aresample=48000",
+                fmt(LEVEL_LUFS), fmt(LEVEL_TP), m.inputI(), m.inputTp(), m.inputLra(), m.inputThresh(), m.targetOffset());
+    }
+
+    // ---------------------------------------------------------------- vídeo comprido: pedaços prontos
+
+    /** Bits por pixel por quadro do MP4 final (medido em gravações de jogo a 1080p60). */
+    static final double BITS_PER_PIXEL = 0.17;
+    /** Um pedaço termina num corte livre a partir de 30 s, e no próximo corte livre depois de 60 s ou de 20 trechos. */
+    static final long PIECE_MIN_MS = 30_000, PIECE_MAX_MS = 60_000;
+    static final int PIECE_CLIPS = 20;
+    /** Montagem a partir deste tamanho (ou com muitos trechos) é exportada em pedaços. */
+    static final long PIECES_FROM_MS = 180_000;
+    /** Só para os testes: usa o jeito antigo (blocos e uma 2ª passada). */
+    static boolean blocksForTest;
+
+    static boolean longProject(Project p) { return p.clips.size() > CHUNK_THRESHOLD || new Timeline(p).mainTotalMs() > PIECES_FROM_MS; }
+
+    /** Temporários: a imagem dos pedaços (do tamanho da final) e o som sem perda. */
+    static long pieceSpaceBytes(int w, int h, double fps, long totalMs) {
+        return (long) (totalMs / 1000.0 * (w * (double) h * fps * BITS_PER_PIXEL / 8 + 600_000)) + 200_000_000L;
+    }
+
+    /**
+     * Os pedaços da montagem, ou lista vazia se não dá para dividir (um item por cima que atravessa o vídeo todo deixaria
+     * um pedaço com trechos demais abertos ao mesmo tempo: aí vale o jeito dos blocos).
+     */
+    private List<FullPreview.Chunk> pieces() {
+        if (blocksForTest) return List.of();
+        List<FullPreview.Chunk> l = FullPreview.plan(project, projectDir, PIECE_MIN_MS, PIECE_MAX_MS, PIECE_CLIPS);
+        return l.size() < 2 || l.stream().anyMatch(c -> c.last() - c.first() + 1 > CHUNK_THRESHOLD) ? List.of() : l;
+    }
+
+    /** Este Exporter faz um pedaço: imagem já na qualidade final e som sem perda, com o número exato de quadros. */
+    private boolean piece;
+
+    private long pieceFrames(double fps, long lenMs) {
+        return Math.max(1, Math.round((frameBaseMs + lenMs) * fps / 1000.0) - Math.round(frameBaseMs * fps / 1000.0));
+    }
+
+    /**
+     * Exporta um vídeo comprido: cada pedaço (com os seus textos, imagens e legendas) sai pronto, codificado uma vez só, e
+     * dois são feitos ao mesmo tempo. Depois a imagem é juntada sem recodificar e o som inteiro é misturado de uma vez
+     * (música não tem emenda). Antes eram duas codificações, e na 2ª cada quadro passava por todos os itens do vídeo:
+     * 16:47 a 1080p60 com 45 itens por cima levavam 16:51.
+     */
+    private void exportInPieces(List<FullPreview.Chunk> pieces, Map<String, MediaInfo> infos, int w, int h, double fps, Path work,
+                                Path partial, DoubleConsumer progress) throws IOException {
+        long total = new Timeline(project).mainTotalMs();
+        int n = pieces.size();
+        Path[] files = new Path[n];
+        long[] frames = new long[n];
+        double[] doneMs = new double[n];
+        int workers = useGpu ? PerfProfile.current().exportWorkers() : 1; // o x264 sozinho já usa o processador todo
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(workers, r -> {
+            Thread t = new Thread(r, "newz-exportar");
+            t.setDaemon(true);
+            return t;
+        });
+        try {
+            List<java.util.concurrent.Future<Object>> jobs = new ArrayList<>();
+            for (int i = 0; i < n; i++) {
+                final int k = i;
+                FullPreview.Chunk c = pieces.get(k);
+                Project s = c.sub();
+                for (Project.Track t : s.extraTracks()) t.muted = true; // o som das faixas extras entra depois, inteiro
+                Exporter ex = new Exporter(s, projectDir, settings).withTextFrames(textFrames);
+                ex.useGpu = useGpu;
+                ex.piece = true;
+                ex.frameBaseMs = c.startMs();
+                ex.fadeInFirst = c.fadeIn();
+                ex.fadeOutLast = c.fadeOut();
+                ex.threads = workers == 1 ? 0 : Math.max(2, PerfProfile.cores() / workers);
+                files[k] = work.resolve(String.format(Locale.ROOT, "pedaco-%03d.mov", k));
+                frames[k] = ex.pieceFrames(fps, c.durationMs());
+                jobs.add(pool.submit(() -> {
+                    if (cancelled.get()) return null;
+                    helpers.add(ex);
+                    try {
+                        if (cancelled.get()) return null;
+                        Path own = Files.createDirectories(work.resolve("p" + k)); // textos e legendas de cada um, sem misturar
+                        ex.runRetrying(ex, () -> fitCommand(ex, infos, w, h, fps, own, files[k]), own, c.durationMs(), p -> {
+                            synchronized (doneMs) {
+                                doneMs[k] = p * c.durationMs();
+                                progress.accept(0.86 * java.util.Arrays.stream(doneMs).sum() / total);
+                            }
+                        });
+                        deleteTree(own);
+                    } finally {
+                        helpers.remove(ex);
+                        retries += ex.retries;
+                    }
+                    return null;
+                }));
+            }
+            for (java.util.concurrent.Future<Object> j : jobs) {
+                try {
+                    j.get();
+                } catch (java.util.concurrent.ExecutionException e) {
+                    boolean byUser = cancelled.get();
+                    for (Exporter x : helpers) x.cancel(); // um falhou: os outros não adiantam mais
+                    pool.shutdownNow();
+                    if (byUser) throw new ExportException("Exportação cancelada.");
+                    throw e.getCause() instanceof IOException io ? io : new IOException(String.valueOf(e.getCause()), e.getCause());
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    for (Exporter x : helpers) x.cancel();
+                    throw new ExportException("Exportação interrompida.");
+                }
+            }
+        } finally {
+            pool.shutdownNow();
+            try { pool.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        }
+        if (cancelled.get()) return;
+
+        Path list = work.resolve("pedacos.txt");
+        StringBuilder sb = new StringBuilder("ffconcat version 1.0\n");
+        for (int i = 0; i < n; i++)
+            sb.append("file '").append(files[i].toAbsolutePath().toString().replace('\\', '/').replace("'", "'\\''")).append("'\n")
+              .append(String.format(Locale.ROOT, "duration %.9f\n", frames[i] / fps)); // tempo exato: sem isto cada emenda somaria um arredondamento
+        Files.writeString(list, sb.toString(), StandardCharsets.UTF_8);
+
+        Path sound = work.resolve("som.mkv");
+        run(mixCommand(list, infos, total, work, sound), work, total, p -> progress.accept(0.86 + 0.04 * p));
+        String level = levelSound && !cancelled.get() ? levelFilter(measureLoudness(sound)) : null;
+        if (cancelled.get()) return;
+        progress.accept(0.93);
+        List<String> cmd = new ArrayList<>(List.of(ffmpeg(), "-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-progress", "pipe:1", "-nostats",
+                "-f", "concat", "-safe", "0", "-i", list.toAbsolutePath().toString(), "-i", sound.toAbsolutePath().toString(),
+                "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy"));
+        if (level != null) cmd.addAll(List.of("-af", level));
+        cmd.addAll(List.of("-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", "-t", secs(total), partial.toAbsolutePath().toString()));
+        run(cmd, work, total, p -> progress.accept(0.93 + 0.07 * p));
+    }
+
+    /** O som do vídeo inteiro: o da principal (nos pedaços) mais o de cada item das faixas extras, no instante dele. */
+    private List<String> mixCommand(Path list, Map<String, MediaInfo> infos, long total, Path work, Path out) throws IOException {
+        List<String> cmd = new ArrayList<>(List.of(ffmpeg(), "-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-progress", "pipe:1", "-nostats",
+                "-f", "concat", "-safe", "0", "-i", list.toAbsolutePath().toString()));
+        StringBuilder graph = new StringBuilder("[0:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[aout]");
+        List<String> extra = new ArrayList<>();
+        int input = 1;
+        for (Project.Track t : project.extraTracks()) {
+            for (Project.Clip c : t.clips) {
+                if (c.timelineStartMs == null || c.isText() || c.timelineStartMs >= total) continue;
+                Project.Media m = project.media(c.mediaId);
+                MediaInfo info = infos.get(c.mediaId);
+                double vol = extraVolume(t, c);
+                if (m == null || info == null || MediaPaths.anyLength(m.path) || !info.hasAudio() || vol <= 0.0005) continue;
+                long d = Math.min(c.durationMs(), total - c.timelineStartMs);
+                cmd.addAll(List.of("-vn", "-ss", secs(c.sourceInMs), "-t", secs(c.toSource(d)), "-i", MediaPaths.resolve(projectDir, m.path).toAbsolutePath().toString()));
+                String label = "[xa" + extra.size() + "]";
+                graph.append(';').append(extraSound("[" + input++ + ":a:0]", c, vol, d, label));
+                extra.add(label);
+            }
+        }
+        String last = "[aout]";
+        if (!extra.isEmpty()) { graph.append(mixAll(extra)); last = "[amix]"; }
+        addGraph(cmd, graph.toString(), work, graph.length() > 8000);
+        cmd.addAll(List.of("-map", last, "-c:a", "pcm_f32le", "-ar", "48000", "-t", secs(total), out.toAbsolutePath().toString()));
+        return cmd;
+    }
+
+    /** O som de um item das faixas extras no grafo: velocidade, tamanho, volume, fade e o instante em que entra. */
+    private static String extraSound(String in, Project.Clip c, double vol, long d, String label) {
+        StringBuilder g = new StringBuilder(in).append("aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo").append(speedAudio(c))
+                .append(",atrim=duration=").append(secs(d)).append(",asetpts=PTS-STARTPTS");
+        if (Math.abs(vol - 1) > 0.0005) g.append(",volume=").append(fmt(vol));
+        g.append(soundFades(c));
+        if (c.timelineStartMs > 0) g.append(",adelay=delays=").append(c.timelineStartMs).append(":all=1");
+        return g.append(label).toString();
+    }
+
+    /** Mistura sem baixar o volume de ninguém (como a prévia: cada um no seu volume): [aout] + os outros = [amix]. */
+    private static String mixAll(List<String> extra) {
+        return ";[aout]" + String.join("", extra) + "amix=inputs=" + (extra.size() + 1) + ":duration=first:dropout_transition=0:normalize=0[amix]";
+    }
+
+    // ---------------------------------------------------------------- jeito antigo, em blocos (só quando não dá para dividir em pedaços)
 
     /** Acima de tantos trechos na faixa principal, a exportação é feita em blocos. */
     static final int CHUNK_THRESHOLD = Integer.parseInt(System.getenv().getOrDefault("NEWZ_EXPORT_BLOCOS_ACIMA", "60")); // variável só para diagnóstico
@@ -578,6 +779,12 @@ public final class Exporter {
         return String.format(Locale.ROOT, "%.6f", clipFrames(grid, i, fps) / fps);
     }
 
+    /** Num pedaço, cada trecho aberto usa poucas threads: com todas, 20 trechos de 1080p ocupavam vários GB de memória. */
+    private List<String> decoder() { return piece ? List.of("-threads", "3") : List.of(); }
+
+    /** Repete para sempre o quadro único de uma imagem, na régua de quadros do vídeo. Termina com vírgula. */
+    static String stillLoop(String fps) { return "loop=loop=-1:size=1:start=0,setpts=N/(" + fps + ")/TB,fps=" + fps + ","; }
+
     /** Põe o grafo no comando: direto, ou num arquivo (-/filter_complex) quando as mídias estão dentro dele. */
     private static void addGraph(List<String> cmd, String graph, Path work, boolean inGraph) throws IOException {
         if (!inGraph) { cmd.addAll(List.of("-filter_complex", graph)); return; }
@@ -608,15 +815,17 @@ public final class Exporter {
             String v, a;
             String[] mv = null;
             int src = -1;
-            boolean image = MediaPaths.isImage(project.media(c.mediaId).path);
+            boolean gif = MediaPaths.isGif(project.media(c.mediaId).path);
+            boolean image = gif || MediaPaths.isImage(project.media(c.mediaId).path);
+            String hold = ""; // imagem: o filtro que a repete pelo tempo do trecho (o arquivo é lido uma vez só)
             if (image) {
-                // imagem na principal: repete o quadro pelo tempo do trecho (sem -loop sai um quadro só)
-                cmd.addAll(List.of("-loop", "1", "-framerate", fpsStr, "-t", dur, "-i", file));
+                cmd.addAll(List.of("-i", file));
                 src = input++;
+                hold = gif ? FrameReader.gifLoop(fpsStr, start) : stillLoop(fpsStr);
             } else if (inGraph) mv = movieSource(pre, file, c.sourceInMs, c.sourceSpanMs(), info.hasVideo(), info.hasAudio(), movies++);
-            else { cmd.addAll(List.of("-ss", start, "-t", srcDur, "-i", file)); src = input++; }
+            else { cmd.addAll(decoder()); cmd.addAll(List.of("-ss", start, "-t", srcDur, "-i", file)); src = input++; }
             if (info.hasVideo()) {
-                v = inGraph && !image ? mv[0] : "[" + src + ":v:0]";
+                v = (inGraph && !image ? mv[0] : "[" + src + ":v:0]") + hold;
             } else {
                 cmd.addAll(List.of("-f", "lavfi", "-t", srcDur, "-i", "color=c=black:s=" + w + "x" + h + ":r=" + fpsStr));
                 v = "[" + input++ + ":v]";
@@ -674,7 +883,7 @@ public final class Exporter {
                 Project.Media m = project.media(c.mediaId);
                 MediaInfo info = infos.get(c.mediaId);
                 if (m == null || info == null) continue;
-                boolean image = MediaPaths.isImage(m.path);
+                boolean gif = MediaPaths.isGif(m.path), still = MediaPaths.isImage(m.path), image = gif || still;
                 // faixas livres: cada item diz o que é; faixa abaixo da principal fica atrás dela (só o som aparece)
                 boolean video = !project.isBelowMain(t) && !t.hidden && project.kindOf(c) == Project.TrackKind.VIDEO && (image || info.hasVideo());
                 double vol = extraVolume(t, c);
@@ -686,8 +895,8 @@ public final class Exporter {
                     String[] mv = movieSource(pre, file, c.sourceInMs, c.toSource(d), video, audio, movies++);
                     vIn = mv[0]; aIn = mv[1];
                 } else {
-                    if (image) cmd.addAll(List.of("-loop", "1", "-framerate", fpsStr, "-t", secs(d), "-i", file));
-                    else cmd.addAll(List.of("-ss", secs(c.sourceInMs), "-t", secs(c.toSource(d)), "-i", file));
+                    if (image) cmd.addAll(List.of("-i", file));
+                    else { cmd.addAll(decoder()); cmd.addAll(List.of("-ss", secs(c.sourceInMs), "-t", secs(c.toSource(d)), "-i", file)); }
                     int src = input++;
                     vIn = "[" + src + ":v:0]"; aIn = "[" + src + ":a:0]";
                 }
@@ -695,10 +904,13 @@ public final class Exporter {
                     String layer = "[ov" + ov + "]", out2 = "[vo" + ov + "]";
                     ov++;
                     // igual à prévia: cabe inteiro no quadro, no meio, sem esticar
-                    graph.append(';').append(vIn).append(image ? "" : speedVideo(c)).append("scale=").append(w).append(':').append(h)
-                         .append(":force_original_aspect_ratio=decrease,fps=").append(fpsStr)
+                    // imagem parada: tamanho, cor e posição são feitos uma vez, e o quadro pronto é que repete
+                    graph.append(';').append(vIn).append(gif ? FrameReader.gifLoop(fpsStr, secs(c.sourceInMs)) : "").append(still ? "" : speedVideo(c))
+                         .append("scale=").append(w).append(':').append(h)
+                         .append(":force_original_aspect_ratio=decrease").append(still ? "" : ",fps=" + fpsStr)
                          .append(",format=").append(image ? "rgba" : "yuva420p").append(colorFilters(c.color, true, h))
                          .append(transformFilters(c.transform))
+                         .append(still ? "," + stillLoop(fpsStr).replaceFirst(",$", "") : "")
                          .append(",trim=duration=").append(secs(d))
                          .append(",setpts=PTS-STARTPTS").append(imageFades(c, true)).append(",setpts=PTS+").append(secs(s)).append("/TB").append(layer);
                     graph.append(';').append(last).append(layer)
@@ -708,12 +920,7 @@ public final class Exporter {
                 }
                 if (audio) {
                     String al = "[xa" + extraAudio.size() + "]";
-                    graph.append(';').append(aIn).append("aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo").append(speedAudio(c))
-                         .append(",atrim=duration=").append(secs(d)).append(",asetpts=PTS-STARTPTS");
-                    if (Math.abs(vol - 1) > 0.0005) graph.append(",volume=").append(fmt(vol));
-                    graph.append(soundFades(c));
-                    if (s > 0) graph.append(",adelay=delays=").append(s).append(":all=1");
-                    graph.append(al);
+                    graph.append(';').append(extraSound(aIn, c, vol, d, al));
                     extraAudio.add(al);
                 }
             }
@@ -728,15 +935,15 @@ public final class Exporter {
                 if (s >= mainTotal) continue;
                 long d = Math.min(c.durationMs(), mainTotal - s);
                 if (textFrames == null) throw new ExportException("Este projeto tem texto animado: exporte pela janela do editor.");
-                Path list = textFrames.render(c, w, h, fps, work.resolve("texto-" + c.id));
-                cmd.addAll(List.of("-f", "concat", "-safe", "0", "-i", list.toAbsolutePath().toString()));
+                Drawn drawn = textFrames.render(c, w, h, fps, work.resolve("texto-" + c.id));
+                cmd.addAll(List.of("-f", "concat", "-safe", "0", "-i", drawn.list().toAbsolutePath().toString()));
                 int src = input++;
                 String layer = "[ov" + ov + "]", out2 = "[vo" + ov + "]";
                 ov++;
                 graph.append(";[").append(src).append(":v:0]fps=").append(fpsStr).append(",format=rgba")
                      .append(",trim=duration=").append(secs(d))
                      .append(",setpts=PTS-STARTPTS+").append(secs(s)).append("/TB").append(layer);
-                graph.append(';').append(last).append(layer).append("overlay=0:0:eof_action=pass:repeatlast=0")
+                graph.append(';').append(last).append(layer).append("overlay=").append(drawn.x()).append(':').append(drawn.y()).append(":eof_action=pass:repeatlast=0")
                      .append(":enable='gte(t,").append(secs(s)).append(")*lt(t,").append(secs(s + d)).append(")'").append(out2);
                 last = out2;
             }
@@ -747,10 +954,7 @@ public final class Exporter {
         }
         String audioOut = "[aout]";
         if (!extraAudio.isEmpty()) {
-            // mistura sem baixar o volume de ninguém (como a prévia: cada um no seu volume)
-            graph.append(";[aout]");
-            for (String a : extraAudio) graph.append(a);
-            graph.append("amix=inputs=").append(extraAudio.size() + 1).append(":duration=first:dropout_transition=0:normalize=0[amix]");
+            graph.append(mixAll(extraAudio));
             audioOut = "[amix]";
         }
 
@@ -784,7 +988,10 @@ public final class Exporter {
         cmd.addAll(List.of("-map", last, "-map", audioOut));
         cmd.addAll(videoCodec(settings, useGpu));
         cmd.addAll(List.of("-pix_fmt", "yuv420p", "-r", fpsStr));
-        if (settings.intermediate()) // bloco de trabalho (.mkv): som sem perda, para não passar duas vezes pelo AAC
+        if (piece) {
+            long all = tl.mainTotalMs();
+            cmd.addAll(List.of("-c:a", "pcm_s16le", "-ar", "48000", "-t", String.format(Locale.ROOT, "%.6f", pieceFrames(fps, all) / fps), out.toAbsolutePath().toString()));
+        } else if (settings.intermediate()) // bloco de trabalho (.mkv): som sem perda, para não passar duas vezes pelo AAC
             cmd.addAll(List.of("-c:a", "pcm_s16le", "-ar", "48000", "-t", secs(tl.mainTotalMs()), out.toAbsolutePath().toString()));
         else cmd.addAll(List.of("-c:a", "aac", "-b:a", "192k", "-ar", "48000",
                 "-movflags", "+faststart", "-t", secs(tl.mainTotalMs()), out.toAbsolutePath().toString()));

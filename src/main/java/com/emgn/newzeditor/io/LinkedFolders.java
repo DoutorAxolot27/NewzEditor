@@ -28,7 +28,7 @@ public final class LinkedFolders {
     public static final String FILE = "pastas-vinculadas.json";
     /** Extensões que aparecem nas pastas (vídeo, áudio e imagem). */
     public static final Set<String> MEDIA_EXT = Set.of("mp4", "m4v", "mov", "mkv", "webm", "avi",
-            "mp3", "wav", "m4a", "aac", "ogg", "opus", "flac", "png", "jpg", "jpeg", "webp", "bmp");
+            "mp3", "wav", "m4a", "aac", "ogg", "opus", "flac", "png", "jpg", "jpeg", "jfif", "jpe", "webp", "bmp", "gif");
 
     public record Folder(String name, String path) {
         public Path dir() { return Path.of(path); }

@@ -61,11 +61,22 @@ public final class FrameReader implements AutoCloseable {
 
     /** @param filters filtros de cor do ffmpeg depois do tamanho (de {@link Exporter#previewColorFilters}) */
     public FrameReader(Path file, long startMs, double speed, boolean image, int maxWidth, String filters) {
-        this(file, startMs, speed, image, maxWidth, filters, 0);
+        this(file, startMs, speed, image, maxWidth, filters, 0, MediaPaths.isGif(file.toString()));
     }
 
-    /** @param frames quantos quadros ler (0 = até o fim; na imagem é sempre 1) */
-    private FrameReader(Path file, long startMs, double speed, boolean image, int maxWidth, String filters, int frames) {
+    /**
+     * O GIF inteiro repetindo do começo, já cortado a partir de {@code startMs}: usado igual na prévia e no MP4 (a volta
+     * tem sempre um número inteiro de quadros). Termina com vírgula.
+     */
+    public static String gifLoop(String fps, String startSecs) {
+        return "fps=" + fps + ",loop=loop=-1:size=32767:start=0,setpts=N/(" + fps + ")/TB,trim=start=" + startSecs + ",setpts=PTS-STARTPTS,";
+    }
+
+    /**
+     * @param frames quantos quadros ler (0 = até o fim; na imagem é sempre 1)
+     * @param loop GIF: repete sem fim
+     */
+    private FrameReader(Path file, long startMs, double speed, boolean image, int maxWidth, String filters, int frames, boolean loop) {
         this.filters = filters == null ? "" : filters;
         this.file = file;
         this.startMs = image ? 0 : Math.max(0, startMs);
@@ -73,15 +84,22 @@ public final class FrameReader implements AutoCloseable {
         double s = Math.max(1, speed);
         this.stepMs = 1000.0 * s / FPS;
         List<String> cmd = new ArrayList<>(List.of(Exporter.ffmpeg(), "-hide_banner", "-nostdin", "-loglevel", "info"));
-        if (!image) cmd.addAll(List.of("-ss", String.format(Locale.ROOT, "%.3f", this.startMs / 1000.0)));
-        cmd.addAll(List.of("-threads", "2", "-i", file.toString(), "-map", "0:v:0", "-an", "-sn", "-dn"));
+        if (!image && !loop) cmd.addAll(List.of("-ss", String.format(Locale.ROOT, "%.3f", this.startMs / 1000.0)));
+        cmd.addAll(List.of("-threads", String.valueOf(threadsFor(file)), "-i", file.toString(), "-map", "0:v:0", "-an", "-sn", "-dn"));
         String fps = String.format(Locale.ROOT, "%.4f", FPS / s);
-        cmd.addAll(List.of("-vf", (image ? "scale='min(" + maxWidth + ",iw)':-2" : "scale='min(" + maxWidth + ",iw)':-2,fps=" + fps) + this.filters));
+        String before = loop ? gifLoop(String.format(Locale.ROOT, "%.0f", FPS), String.format(Locale.ROOT, "%.3f", this.startMs / 1000.0)) : "";
+        cmd.addAll(List.of("-vf", before + (image ? "scale='min(" + maxWidth + ",iw)':-2" : "scale='min(" + maxWidth + ",iw)':-2,fps=" + fps) + this.filters));
         if (image || frames > 0) cmd.addAll(List.of("-frames:v", String.valueOf(image ? 1 : frames)));
         cmd.addAll(List.of("-f", "rawvideo", "-pix_fmt", "bgra", "-"));
         Thread t = new Thread(() -> run(cmd), "newz-quadros");
         t.setDaemon(true);
         t.start();
+    }
+
+    /** A cópia leve (todo quadro é quadro-chave) toca com 2; o original em 1080p60 precisa de mais para não atrasar. */
+    static int threadsFor(Path file) {
+        boolean copy = file.getParent() != null && file.getParent().endsWith(Path.of(".newz-cache", "previa"));
+        return copy || PerfProfile.current() == PerfProfile.LEVE ? 2 : 4;
     }
 
     private void run(List<String> cmd) {
@@ -181,7 +199,7 @@ public final class FrameReader implements AutoCloseable {
      * é menor e comprimida). Espera o ffmpeg; chame fora da janela. null = não deu ou {@code stop} virou true.
      */
     public static Still still(Path original, long srcMs, int maxWidth, String filters, java.util.function.BooleanSupplier stop) {
-        try (FrameReader r = new FrameReader(original, srcMs, 1, false, maxWidth, filters, 1)) {
+        try (FrameReader r = new FrameReader(original, srcMs, 1, false, maxWidth, filters, 1, MediaPaths.isGif(original.toString()))) {
             long t0 = System.nanoTime();
             while (!stop.getAsBoolean() && System.nanoTime() - t0 < 8_000_000_000L) {
                 Frame f = r.queue.poll(40, TimeUnit.MILLISECONDS);
@@ -193,6 +211,42 @@ public final class FrameReader implements AutoCloseable {
             Thread.currentThread().interrupt();
             return null;
         }
+    }
+
+    /** Os quadros de um GIF (30 por segundo; os iguais seguidos são o mesmo vetor) ou o único de uma imagem. */
+    public record Loop(int width, int height, List<byte[]> frames) {
+        /** O quadro do instante {@code srcMs}, voltando ao começo quando acaba. */
+        public int indexAt(long srcMs) { return (int) (Math.floor(Math.max(0, srcMs) * FPS / 1000 + 1e-6) % frames.size()); }
+    }
+
+    /** Lê todos os quadros de um GIF (ou o único de uma imagem) para a memória; grande demais, lê menor. null = não deu. */
+    public static Loop loop(Path file, int maxWidth, long maxBytes) {
+        List<byte[]> out = new ArrayList<>();
+        long bytes = 0;
+        int w, h;
+        try (FrameReader r = new FrameReader(file, 0, 1, false, maxWidth, ",format=bgra", 0, false)) {
+            byte[] last = null;
+            long t0 = System.nanoTime();
+            while (System.nanoTime() - t0 < 60_000_000_000L) {
+                Frame f = r.queue.poll(40, TimeUnit.MILLISECONDS);
+                if (f == null) { if (r.finished()) break; else continue; }
+                if (last == null || !java.util.Arrays.equals(last, f.bgra)) {
+                    last = f.bgra;
+                    bytes += last.length;
+                    if (bytes > maxBytes) {
+                        if (r.width > 160) return loop(file, r.width / 2, maxBytes);
+                        break;
+                    }
+                }
+                out.add(last);
+            }
+            w = r.width;
+            h = r.height;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        }
+        return out.isEmpty() ? null : new Loop(w, h, out);
     }
 
     private volatile boolean asleep;

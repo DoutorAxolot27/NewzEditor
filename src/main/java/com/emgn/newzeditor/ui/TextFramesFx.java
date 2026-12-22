@@ -75,20 +75,40 @@ public final class TextFramesFx implements Exporter.TextFrames {
         return frames;
     }
 
+    /**
+     * O pedaço do quadro em que o texto aparece, somando todos os quadros da animação: {x, y, largura, altura}, em números
+     * pares (o vídeo guarda a cor de 2 em 2 pontos). Desenhar e gravar só isto, em vez do quadro inteiro transparente,
+     * deixa um texto colorido (30 desenhos por segundo) muitas vezes mais rápido de exportar.
+     */
+    static int[] area(Project.Clip clip, int width, int height, List<Frame> frames) {
+        double x0 = width, y0 = height, x1 = 0, y1 = 0;
+        for (Frame f : frames) {
+            double[] b = TextRenderer.bounds(width, height, clip, f.atMs());
+            if (b == null) continue;
+            double m = 4 + b[3] * 0.25; // folga para o contorno, a perna das letras e a letra inclinada
+            x0 = Math.min(x0, b[0] - m); y0 = Math.min(y0, b[1] - m);
+            x1 = Math.max(x1, b[0] + b[2] + m); y1 = Math.max(y1, b[1] + b[3] + m);
+        }
+        int l = Math.max(0, (int) Math.floor(x0 / 2) * 2), t = Math.max(0, (int) Math.floor(y0 / 2) * 2);
+        int r = Math.min(width, (int) Math.ceil(x1 / 2) * 2), bt = Math.min(height, (int) Math.ceil(y1 / 2) * 2);
+        return r - l < 2 || bt - t < 2 ? new int[] {0, 0, 2, 2} : new int[] {l, t, r - l, bt - t}; // não aparece: um ponto vazio
+    }
+
     @Override
-    public Path render(Project.Clip clip, int width, int height, double fps, Path dir) throws IOException {
+    public Exporter.Drawn render(Project.Clip clip, int width, int height, double fps, Path dir) throws IOException {
         ensureFx();
         Files.createDirectories(dir);
         List<Frame> frames = plan(clip, fps);
+        int[] area = area(clip, width, height, frames);
         StringBuilder list = new StringBuilder("ffconcat version 1.0\n");
         String lastName = null;
         for (int start = 0; start < frames.size(); start += BATCH) {
             List<Frame> batch = frames.subList(start, Math.min(frames.size(), start + BATCH));
-            List<int[]> pixels = drawOnFx(clip, width, height, batch);
+            List<int[]> pixels = drawOnFx(clip, width, height, area, batch);
             for (int k = 0; k < batch.size(); k++) {
                 String name = String.format(Locale.ROOT, "q%05d.png", start + k);
-                BufferedImage img = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
-                img.setRGB(0, 0, width, height, pixels.get(k), 0, width);
+                BufferedImage img = new BufferedImage(area[2], area[3], BufferedImage.TYPE_INT_ARGB);
+                img.setRGB(0, 0, area[2], area[3], pixels.get(k), 0, area[2]);
                 ImageIO.write(img, "png", dir.resolve(name).toFile());
                 list.append("file '").append(name).append("'\n")
                     .append(String.format(Locale.ROOT, "duration %.6f%n", batch.get(k).seconds()));
@@ -100,27 +120,32 @@ public final class TextFramesFx implements Exporter.TextFrames {
         lastFrameCount = frames.size();
         Path file = dir.resolve("quadros.ffconcat");
         Files.writeString(file, list.toString(), StandardCharsets.UTF_8);
-        return file;
+        return new Exporter.Drawn(file, area[0], area[1]);
     }
 
-    /** Desenha os quadros na thread da tela e devolve os pixels (ARGB). */
-    private static List<int[]> drawOnFx(Project.Clip clip, int w, int h, List<Frame> batch) throws IOException {
+    /** Desenha os quadros na thread da tela e devolve os pixels (ARGB) do pedaço pedido. */
+    private static List<int[]> drawOnFx(Project.Clip clip, int w, int h, int[] area, List<Frame> batch) throws IOException {
         AtomicReference<List<int[]>> result = new AtomicReference<>();
         AtomicReference<Throwable> error = new AtomicReference<>();
         CountDownLatch done = new CountDownLatch(1);
         Platform.runLater(() -> {
             try {
-                Canvas canvas = new Canvas(w, h);
+                int aw = area[2], ah = area[3];
+                Canvas canvas = new Canvas(aw, ah);
+                javafx.scene.canvas.GraphicsContext g = canvas.getGraphicsContext2D();
                 SnapshotParameters sp = new SnapshotParameters();
                 sp.setFill(Color.TRANSPARENT);
-                WritableImage img = new WritableImage(w, h);
+                WritableImage img = new WritableImage(aw, ah);
                 List<int[]> out = new ArrayList<>();
                 for (Frame f : batch) {
-                    canvas.getGraphicsContext2D().clearRect(0, 0, w, h);
-                    TextRenderer.draw(canvas.getGraphicsContext2D(), w, h, clip, f.atMs());
+                    g.clearRect(0, 0, aw, ah);
+                    g.save();
+                    g.translate(-area[0], -area[1]);
+                    TextRenderer.draw(g, w, h, clip, f.atMs());
+                    g.restore();
                     canvas.snapshot(sp, img);
-                    int[] px = new int[w * h];
-                    img.getPixelReader().getPixels(0, 0, w, h, PixelFormat.getIntArgbInstance(), px, 0, w);
+                    int[] px = new int[aw * ah];
+                    img.getPixelReader().getPixels(0, 0, aw, ah, PixelFormat.getIntArgbInstance(), px, 0, aw);
                     out.add(px);
                 }
                 result.set(out);

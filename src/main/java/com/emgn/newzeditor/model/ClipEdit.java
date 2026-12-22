@@ -182,7 +182,7 @@ public final class ClipEdit {
         Project.Track from = p.trackOf(c);
         if (from.locked) return t("a faixa {0} está travada", up(from.id));
         Project.Media m = p.media(c.mediaId);
-        long mediaEnd = m == null || m.durationMs == null ? Long.MAX_VALUE : m.durationMs;
+        long mediaEnd = m == null || m.durationMs == null || com.emgn.newzeditor.io.MediaPaths.anyLength(m.path) ? Long.MAX_VALUE : m.durationMs;
         long d = op.deltaMs();
 
         if (op.kind() == Kind.MOVE) return move(p, c, from, op);
@@ -431,13 +431,6 @@ public final class ClipEdit {
             p.captions.add(y);
         }
         return made;
-    }
-
-    private static boolean isImage(Project p, Project.Clip c) {
-        Project.Media m = p.media(c.mediaId);
-        if (m == null || m.path == null) return false;
-        String s = m.path.toLowerCase(Locale.ROOT);
-        return s.endsWith(".png") || s.endsWith(".jpg") || s.endsWith(".jpeg") || s.endsWith(".webp") || s.endsWith(".bmp") || s.endsWith(".gif");
     }
 
     private static String caption(Project p, Op op) {

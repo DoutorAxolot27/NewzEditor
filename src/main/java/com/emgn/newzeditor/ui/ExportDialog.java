@@ -142,7 +142,7 @@ final class ExportDialog {
         Path out = f.toPath();
         if (!out.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(ext)) out = out.resolveSibling(out.getFileName() + ext);
         Exporter.Settings settings = settingsFor(quality);
-        String low = Exporter.lowSpaceWarning(out, Exporter.estimatedBytes(app.project, settings));
+        String low = Exporter.lowSpaceWarning(out, Exporter.estimatedBytes(app.project, settings), Exporter.workBytes(app.project, settings));
         if (low != null) {
             javafx.scene.control.Alert a = new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.CONFIRMATION, low + "\n\n" + t("Exportar mesmo assim?"),
                     javafx.scene.control.ButtonType.YES, javafx.scene.control.ButtonType.NO);

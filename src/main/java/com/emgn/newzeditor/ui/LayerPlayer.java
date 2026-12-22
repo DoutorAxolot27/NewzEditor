@@ -79,6 +79,8 @@ final class LayerPlayer {
     private final Map<String, Layer> layers = new HashMap<>();
     private final Map<String, ClipPlayer> players = new HashMap<>();
     private final Map<Path, Image> images = new HashMap<>();
+    /** GIF e WebP (o JavaFX não mostra direito): um por trecho, porque cada um está num ponto da animação. */
+    private final Map<String, AnimatedImage> animated = new HashMap<>();
     private Project project;
     private Path dir;
     private com.emgn.newzeditor.io.PreviewCopies copies;
@@ -149,6 +151,7 @@ final class LayerPlayer {
             }
             return false;
         });
+        animated.keySet().removeIf(k -> !keep.contains(k.substring(0, k.indexOf('|'))));
         // uma camada por faixa extra de vídeo, na ordem das faixas (a de depois fica por cima)
         List<Node> boxes = new ArrayList<>();
         Set<String> videoTracks = new HashSet<>();
@@ -199,13 +202,15 @@ final class LayerPlayer {
                     active = c;
                     drive(t, c, ms - s, playing, now);
                 } else if (ms < s && s - ms <= PREPARE_MS) {
+                    Path gif = isImage(c) ? file(c) : null;
+                    if (gif != null && !MediaPaths.fxShows(gif.toString())) animatedFor(c, gif); // já lê os quadros
                     prepare(c); // deixa parado na entrada
                 } else if (cp != null && cp.mp != null && cp.active) {
                     cp.mp.pause();
                     cp.active = false;
                 }
             }
-            if (layer != null) showLayer(t, layer, active);
+            if (layer != null) showLayer(t, layer, active, ms);
             // fade da imagem: o vídeo/imagem por cima some e deixa ver o que está embaixo
             if (layer != null && active != null) layer.box.setOpacity(active.fadeGain(ms - active.timelineStartMs));
             if (layer != null) {
@@ -226,11 +231,14 @@ final class LayerPlayer {
         return Math.max(0, Math.min(1, v));
     }
 
-    private void showLayer(Project.Track t, Layer layer, Project.Clip active) {
+    private void showLayer(Project.Track t, Layer layer, Project.Clip active, long ms) {
         if (active == null || t.hidden || project.kindOf(active) != Project.TrackKind.VIDEO) { layer.box.setVisible(false); return; }
         Path f = file(active);
         if (f != null && isImage(active)) {
-            Image img = images.computeIfAbsent(f, p -> new Image(p.toUri().toString(), true));
+            Image img;
+            if (MediaPaths.fxShows(f.toString())) img = images.computeIfAbsent(f, p -> new Image(p.toUri().toString(), true));
+            else img = animatedFor(active, f).at(active.sourceInMs + active.toSource(ms - active.timelineStartMs));
+            if (img == null) { layer.box.setVisible(false); return; } // os quadros ainda estão chegando
             layer.image.setImage(img);
             layer.image.setVisible(true);
             layer.view.setVisible(false);
@@ -244,6 +252,16 @@ final class LayerPlayer {
             ColorEffect.apply(layer.view, active.color);
         }
         layer.box.setVisible(true);
+    }
+
+    private AnimatedImage animatedFor(Project.Clip c, Path f) {
+        return animated.computeIfAbsent(c.id + "|" + f, k -> new AnimatedImage(f, () -> { if (!lastPlaying) update(lastMs, false); }));
+    }
+
+    /** Quadro do GIF à mostra (para o autoteste; -1 = nenhum). */
+    int gifFrameForTest(String clipId) {
+        for (Map.Entry<String, AnimatedImage> e : animated.entrySet()) if (e.getKey().startsWith(clipId + "|")) return e.getValue().shownForTest();
+        return -1;
     }
 
     private void drive(Project.Track t, Project.Clip c, long inClip, boolean playing, long now) {
@@ -386,7 +404,7 @@ final class LayerPlayer {
 
     private boolean isImage(Project.Clip c) {
         Project.Media m = project.media(c.mediaId);
-        return m != null && MediaPaths.isImage(m.path);
+        return m != null && MediaPaths.anyLength(m.path);
     }
 
     /** Arquivo que o player abre: a cópia da prévia, se o original precisa de uma (ou null enquanto ela não fica pronta). */

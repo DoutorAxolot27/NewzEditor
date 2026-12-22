@@ -1722,7 +1722,7 @@ public final class TimelineView extends Pane {
         Color base = theme.surface();
         double k = theme.dark() ? 0.34 : 0.24;
         Project.Media m = project.media(c.mediaId);
-        if (m != null && MediaPaths.isImage(m.path)) return base.interpolate(Color.web("#d4a24c"), k);
+        if (m != null && MediaPaths.anyLength(m.path)) return base.interpolate(Color.web("#d4a24c"), k);
         Project.TrackKind kind = project.kindOf(c); // a cor vem do item (as faixas não têm tipo)
         if (kind == Project.TrackKind.AUDIO) return base.interpolate(Color.web("#5fa874"), k - (i % 2) * 0.06);
         if (kind == Project.TrackKind.TEXT) return base.interpolate(Color.web("#c77dba"), k - (i % 2) * 0.06);
@@ -1745,7 +1745,7 @@ public final class TimelineView extends Pane {
         // os cantos arredondados são pintados por cima no fim, com a cor do fundo da faixa
         Path file = mediaFile(c);
         Project.Media m = project.media(c.mediaId);
-        boolean image = m != null && MediaPaths.isImage(m.path);
+        boolean image = m != null && MediaPaths.anyLength(m.path);
         // miniaturas (vídeo e imagem) na parte de cima
         double thumbH = 0;
         Project.TrackKind kind = project.kindOf(c);
@@ -1921,7 +1921,10 @@ public final class TimelineView extends Pane {
     private void drawThumbs(GraphicsContext g, Project.Clip c, Path file, boolean image, double x0, double x1, double top, double h) {
         List<Path> frames;
         long interval;
-        if (image) {
+        Project.Media gif = MediaPaths.isGif(file.toString()) ? project.media(c.mediaId) : null;
+        // GIF: as miniaturas dele, repetindo do começo como na prévia
+        long loopMs = gif == null || gif.durationMs == null ? 0 : Math.max(1, gif.durationMs);
+        if (image && MediaPaths.fxShows(file.toString())) {
             frames = List.of(file);
             interval = Long.MAX_VALUE;
         } else {
@@ -1946,7 +1949,8 @@ public final class TimelineView extends Pane {
         for (double x = origin + k0 * tw; x < Math.min(x1, canvas.getWidth()); x += tw) {
             double mid = x + tw / 2;
             double srcMs = c.sourceInMs + (mid - x0) / pxPerMs * c.speed();
-            int idx = image ? 0 : (int) Math.max(0, Math.min(frames.size() - 1, Math.round(srcMs / interval)));
+            if (loopMs > 0) srcMs %= loopMs;
+            int idx = image && loopMs == 0 ? 0 : (int) Math.max(0, Math.min(frames.size() - 1, Math.round(srcMs / interval)));
             Path exact = exactOnes ? cache.exactThumb(projectDir.resolve(".newz-cache"), file, Math.round(srcMs)) : null;
             Image img = exact == null ? null : image(exact, h);
             if ((img == null || img.getProgress() < 1 || img.isError()) && !frames.isEmpty()) img = image(frames.get(idx), h); // a exata ainda carregando

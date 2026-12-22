@@ -97,7 +97,7 @@ public final class PreviewCopies {
 
     /** Pede a cópia (uma vez por arquivo). Ao terminar, avisa a tela. */
     public void request(Path original) {
-        if (original == null || hasCopy(original) || failed.contains(original) || !pending.add(original)) return;
+        if (original == null || failed.contains(original) || pending.contains(original) || hasCopy(original) || !pending.add(original)) return;
         Path out = target(original);
         if (out == null) { pending.remove(original); return; }
         fx.accept(() -> listener.started(original));
@@ -118,7 +118,6 @@ public final class PreviewCopies {
         Path dir = cacheDir;
         if (dir == null) return null;
         try {
-            // "-p2": cópia de vídeo no jeito novo (até 720p, 30 quadros, chave a cada 0,5 s); a antiga é refeita
             return dir.resolve(MediaCache.key(original) + (isAudio(original) ? ".m4a" : COPY_TAG + ".mp4"));
         } catch (IOException e) {
             return null;
@@ -152,6 +151,8 @@ public final class PreviewCopies {
         Path part = out.resolveSibling(out.getFileName() + ".part");
         try {
             Files.createDirectories(out.getParent());
+            // disco quase cheio: a prévia fica com o original (a cópia de 20 min ocupa uns 1,5 GB)
+            if (Files.getFileStore(out.getParent()).getUsableSpace() < 4L << 30) return false;
             Process p = new ProcessBuilder(command(original, part, !isAudio(original) && Exporter.gpuAvailable())).redirectErrorStream(true).start();
             try (InputStream in = p.getInputStream()) { in.transferTo(java.io.OutputStream.nullOutputStream()); }
             if (p.waitFor() != 0 || !Files.isRegularFile(part) || Files.size(part) == 0) {

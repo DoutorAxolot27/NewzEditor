@@ -24,11 +24,32 @@ public final class MediaPaths {
         return path != null && (path.startsWith("/") || WINDOWS_DRIVE.matcher(path).matches());
     }
 
-    /** Imagem parada (PNG, JPG…): não tem duração própria. */
-    public static boolean isImage(String path) {
+    /** Extensões de imagem parada (.jfif e .jpe são JPG comuns, com outro nome). A lista vale para o editor inteiro. */
+    public static final java.util.Set<String> IMAGE_EXT = java.util.Set.of("png", "jpg", "jpeg", "jfif", "jpe", "webp", "bmp");
+
+    private static String ext(String path) {
         String s = path == null ? "" : path.toLowerCase(java.util.Locale.ROOT);
-        return s.endsWith(".png") || s.endsWith(".jpg") || s.endsWith(".jpeg") || s.endsWith(".webp") || s.endsWith(".bmp");
+        return s.substring(s.lastIndexOf('.') + 1);
     }
+
+    /** Imagem parada (PNG, JPG…): não tem duração própria. */
+    public static boolean isImage(String path) { return IMAGE_EXT.contains(ext(path)); }
+
+    /** GIF: tem quadros e duração, mas repete do começo até o fim do trecho. */
+    public static boolean isGif(String path) { return "gif".equals(ext(path)); }
+
+    /** Pode ficar na tela o tempo que quiser: imagem parada ou GIF (que repete). */
+    public static boolean anyLength(String path) { return isImage(path) || isGif(path); }
+
+    /** Tempo com que a mídia entra na timeline: imagem, 5 s; GIF, 5 s ou o tempo dele, se for maior; -1 = não se sabe. */
+    public static long startLength(String path, Long durationMs) {
+        if (isImage(path)) return 5000;
+        if (isGif(path)) return Math.max(5000, durationMs == null ? 0 : durationMs);
+        return durationMs == null ? -1 : durationMs;
+    }
+
+    /** O JavaFX abre esta imagem sozinho? (WebP ele não abre; o GIF dele não segue a agulha.) */
+    public static boolean fxShows(String path) { return isImage(path) && !"webp".equals(ext(path)); }
 
     public static Path resolve(Path projectDir, String path) {
         if (isAbsolute(path)) return Path.of(path).toAbsolutePath().normalize();

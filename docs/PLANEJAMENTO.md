@@ -219,7 +219,10 @@ No NewzEditor (Java):
 3. **Pedidos de 21/12/2026** (feitos, (43)): desfocar uma parte acompanha o mouse, tirar mídia da biblioteca, prévia de onde o
    item vai cair, tela cheia direta no lugar do botão Prévia, visor nítido, autoteste em partes, memória menor, nome e
    logo no Windows.
-4. Próximo: vídeos por cima no leitor novo da prévia (ainda usam o player do JavaFX: `LayerPlayer`; ao fechar um deles a
+4. **Lista de bugs do teste com o vídeo do Jorge e Sérgio** (feita em 21/12/2026, (44)): prévia acompanha o som, `.jfif`, texto
+   comprido, fonte que falta, GIF repetindo, emoji colorido, avisos do `validar`, janela sem parar ao importar e exportação
+   em pedaços prontos (16:51 → 5:31).
+5. Próximo: vídeos por cima no leitor novo da prévia (ainda usam o player do JavaFX: `LayerPlayer`; ao fechar um deles a
    janela às vezes para uns 0,4 s) e os bugs da timeline que o usuário ainda vai detalhar.
 
 ## Decisões tomadas

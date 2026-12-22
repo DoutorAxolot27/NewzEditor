@@ -49,6 +49,7 @@ public final class Main {
         if (args.length >= 2 && args[0].equals("autoteste")) {
             args = new String[] { "--autoteste", args[1], args.length > 2 ? args[2] : "testes" };
         }
+        com.emgn.newzeditor.io.Fonts.warmUp(); // enquanto a janela abre
         Application.launch(EditorApp.class, args);
     }
 
@@ -84,7 +85,8 @@ public final class Main {
         ProjectFile.Loaded loaded = ProjectFile.read(file, MediaProbe.ffprobe());
         out.println("Projeto: " + file.toAbsolutePath());
         Project p = loaded.project();
-        if (p != null) out.println(describe(p));
+        // a seta não existe na codificação antiga do terminal do Windows (saía "?")
+        if (p != null) out.println(describe(p).replace("→", "->"));
         if (loaded.problems().isEmpty()) out.println("OK: nenhum problema encontrado.");
         else loaded.problems().forEach(pr -> out.println(pr));
         return loaded.hasErrors() ? 1 : 0;
@@ -103,7 +105,8 @@ public final class Main {
         con.println("Exportando para " + target.toAbsolutePath());
         com.emgn.newzeditor.io.Exporter.Settings settings = com.emgn.newzeditor.io.Exporter.Settings.auto().withEncoder(cpu ? "cpu" : "auto");
         if (draft) settings = settings.draft();
-        String low = com.emgn.newzeditor.io.Exporter.lowSpaceWarning(target, com.emgn.newzeditor.io.Exporter.estimatedBytes(loaded.project(), settings));
+        String low = com.emgn.newzeditor.io.Exporter.lowSpaceWarning(target,
+                com.emgn.newzeditor.io.Exporter.estimatedBytes(loaded.project(), settings), com.emgn.newzeditor.io.Exporter.workBytes(loaded.project(), settings));
         if (low != null) con.println("AVISO  " + low);
         con.println("Codificador: " + (!cpu && com.emgn.newzeditor.io.Exporter.gpuAvailable() ? "placa de vídeo (h264_nvenc)" : "processador (x264)")
                 + (draft ? " · teste rápido 720p30" : "") + (level ? " · som nivelado (-16 LUFS)" : ""));
@@ -139,6 +142,10 @@ public final class Main {
             sb.append("  TRECHO MIDIA    no arquivo original          na timeline\n");
             for (Project.Clip c : t.clips) {
                 long s = tl.clipStartMs(c.id);
+                if (c.isText()) { // texto não tem mídia: mostra o que está escrito
+                    sb.append(String.format("  %-6s texto  %-24s    %9s → %-9s%n", c.id, quoted(c.text.content), s < 0 ? "?" : fmt(s), s < 0 ? "?" : fmt(s + c.durationMs())));
+                    continue;
+                }
                 sb.append(String.format("  %-6s %-5s  %9s → %-9s     %9s → %-9s%n", c.id, c.mediaId,
                         fmt(c.sourceInMs), fmt(c.sourceOutMs), s < 0 ? "?" : fmt(s), s < 0 ? "?" : fmt(s + c.durationMs())));
             }
@@ -161,6 +168,13 @@ public final class Main {
             }
         }
         return sb.toString();
+    }
+
+    /** O texto entre aspas, numa linha só e cortado para caber na coluna. */
+    private static String quoted(String s) {
+        String one = String.valueOf(s).replace('\n', ' ').trim();
+        int n = one.codePointCount(0, one.length());
+        return '"' + (n <= 22 ? one : one.substring(0, one.offsetByCodePoints(0, 19)) + "...") + '"';
     }
 
     /** 4200 → "0:04.200" */

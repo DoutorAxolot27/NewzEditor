@@ -158,8 +158,11 @@ public final class EditorApp extends Application {
                 }
                 @Override public void finished(Path original, boolean ok) {
                     setStatus(ok ? t("{0} pronto na prévia", original.getFileName())
-                            : t("A prévia não consegue tocar {0} (o MP4 usa o arquivo original)", original.getFileName()));
-                    if (ok) reloadPlayers();
+                            : com.emgn.newzeditor.io.PreviewCopies.needsCopy(original)
+                            ? t("A prévia não consegue tocar {0} (o MP4 usa o arquivo original)", original.getFileName())
+                            : t("Não deu para fazer a cópia leve de {0}: a prévia usa o arquivo original", original.getFileName()));
+                    // tocando, a principal já pega a cópia no próximo corte: recarregar agora daria um engasgo no meio
+                    if (ok && !(player.isPlaying() && !usedOnExtraTracks(original))) reloadPlayers();
                 }
             });
     /** Pastas vinculadas (ex.: Músicas): as mesmas em todos os projetos; o Claude lê o mesmo arquivo. */
@@ -486,13 +489,8 @@ public final class EditorApp extends Application {
 
     // ---------------------------------------------------------------- arrastar arquivos
 
-    private static final java.util.Set<String> MEDIA_EXT = java.util.Set.of("mp4", "m4v", "mov", "mkv", "webm", "avi", "mp3", "wav", "m4a", "aac", "ogg", "flac");
-
-    static boolean isMediaFile(Path p) {
-        String n = p.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
-        int dot = n.lastIndexOf('.');
-        return dot > 0 && MEDIA_EXT.contains(n.substring(dot + 1));
-    }
+    /** O que o editor aceita do Windows: a mesma lista das pastas vinculadas e da janela de abrir (vídeo, som e imagem). */
+    static boolean isMediaFile(Path p) { return com.emgn.newzeditor.io.LinkedFolders.isMedia(p); }
 
     private void setupDragAndDrop() {
         shell.setOnDragOver(e -> {
@@ -510,7 +508,7 @@ public final class EditorApp extends Application {
             // o diálogo não pode abrir dentro do evento de soltar
             javafx.application.Platform.runLater(() -> {
                 if (projectFile != null) { if (confirmDiscard(t("Abrir o projeto arrastado?"))) open(projectFile); }
-                else if (media.isEmpty()) setStatus(t("Arraste vídeos, áudios ou um projeto .newz.json"));
+                else if (media.isEmpty()) setStatus(t("Arraste vídeos, áudios, imagens ou um projeto .newz.json"));
                 else if (project == null) newProjectFromMedia(media);
                 else addMediaFiles(media);
             });
@@ -2648,7 +2646,8 @@ public final class EditorApp extends Application {
         if (mode == null) return;
         if (inside || mode == ProjectStore.ImportMode.KEEP) {
             try {
-                done.accept(ProjectStore.importMedia(dir, f, mode), f);
+                String path = ProjectStore.importMedia(dir, f, mode);
+                whenProbed(f, () -> done.accept(path, f));
             } catch (IOException e) {
                 alert(Alert.AlertType.ERROR, t("Não consegui usar o arquivo"), e.getMessage());
             }
@@ -2660,6 +2659,7 @@ public final class EditorApp extends Application {
             try {
                 String path = ProjectStore.importMedia(dir, f, mode);
                 Path copied = MediaPaths.resolve(dir, path);
+                if (!MediaPaths.isImage(path)) probe.durationMs(copied); // já deixa a duração lida: a janela não espera
                 javafx.application.Platform.runLater(() -> {
                     if (!projectAtStart.equals(file)) return; // trocou de projeto no meio da cópia
                     setStatus(t("Copiado para {0} (o original não foi alterado)", path));
@@ -2671,6 +2671,35 @@ public final class EditorApp extends Application {
         }, "newz-copia");
         t.setDaemon(true);
         t.start();
+    }
+
+    /** Só no autoteste: lê a duração à parte, como no uso normal (sem isto ele espera, para conferir logo em seguida). */
+    static boolean probeApart;
+    /** Lê as durações uma de cada vez, na ordem em que os arquivos chegaram. */
+    private final java.util.concurrent.ExecutorService probing = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "newz-duracao");
+        t.setDaemon(true);
+        return t;
+    });
+    private int probesWaiting;
+
+    /**
+     * Chama {@code then} com a duração do arquivo já lida. O ffprobe leva de 0,1 a 0,7 s (mais com o computador ocupado) e
+     * parava a janela: agora roda à parte. O que já foi lido segue na hora, a não ser que haja outro arquivo na frente.
+     */
+    private void whenProbed(Path real, Runnable then) {
+        boolean ready = probesWaiting == 0 && (MediaPaths.isImage(real.toString()) || ((MediaProbe.Ffprobe) probe).knows(real));
+        if (ready || AutoTest.running && !probeApart) { then.run(); return; }
+        Path projectNow = file;
+        probesWaiting++;
+        setStatus(t("Lendo {0}…", real.getFileName()));
+        probing.execute(() -> {
+            if (!MediaPaths.isImage(real.toString())) probe.durationMs(real);
+            javafx.application.Platform.runLater(() -> {
+                probesWaiting--;
+                if (project != null && projectNow.equals(file)) then.run();
+            });
+        });
     }
 
     /** Arquivo fora do projeto: copiar para midia/ (recomendado) ou usar de onde está. null = cancelou. */
@@ -2772,7 +2801,7 @@ public final class EditorApp extends Application {
         for (String ext : new java.util.TreeSet<>(com.emgn.newzeditor.io.LinkedFolders.MEDIA_EXT)) {
             String pat = "*." + ext;
             all.add(pat);
-            if (java.util.Set.of("png", "jpg", "jpeg", "webp", "bmp").contains(ext)) image.add(pat);
+            if (MediaPaths.anyLength("x." + ext)) image.add(pat);
             else if (java.util.Set.of("mp3", "wav", "m4a", "aac", "ogg", "opus", "flac").contains(ext)) audio.add(pat);
             else video.add(pat);
         }
@@ -2823,13 +2852,12 @@ public final class EditorApp extends Application {
             if (s.startsWith(DRAG_MEDIA)) {
                 Project.Media m = project.media(s.substring(DRAG_MEDIA.length()));
                 if (m == null) return null;
-                long len = MediaPaths.isImage(m.path) ? 5000 : m.durationMs != null ? m.durationMs : -1;
+                long len = MediaPaths.startLength(m.path, m.durationMs);
                 return dragged(m, List.of(), false, m.path, len);
             }
             if (s.startsWith(DRAG_FILE)) {
                 Path f = Path.of(s.substring(DRAG_FILE.length()));
-                String n = f.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
-                if (!com.emgn.newzeditor.io.LinkedFolders.MEDIA_EXT.contains(n.substring(n.lastIndexOf('.') + 1))) return null;
+                if (!isMediaFile(f)) return null;
                 return dragged(null, List.of(f), true, f.toString(), probeWhileDragging(f));
             }
         }
@@ -2841,11 +2869,11 @@ public final class EditorApp extends Application {
     }
 
     private Dragged dragged(Project.Media m, List<Path> files, boolean linked, String path, long len) {
-        boolean image = MediaPaths.isImage(path);
+        boolean image = MediaPaths.anyLength(path);
         Project.TrackKind kind = isAudioOnly(path) ? Project.TrackKind.AUDIO : Project.TrackKind.VIDEO;
         String name = path.replace('\\', '/').replaceFirst("^.*/", "");
         if (files.size() > 1) name = t("{0} arquivos", files.size());
-        return new Dragged(m, files, linked, kind, image, image ? 5000 : len, name);
+        return new Dragged(m, files, linked, kind, image, len, name);
     }
 
     /** Duração de um arquivo arrastado de fora: lida uma vez, em segundo plano (o arrasto não pode travar). */
@@ -2857,6 +2885,7 @@ public final class EditorApp extends Application {
         dragProbeMs = -1;
         Thread th = new Thread(() -> {
             long ms = probe.durationMs(real).orElse(-1);
+            if (MediaPaths.isGif(real.toString()) && ms > 0) ms = MediaPaths.startLength(real.toString(), ms);
             if (real.equals(dragProbeFile)) dragProbeMs = ms;
         }, "newz-ffprobe-arrasto");
         th.setDaemon(true);
@@ -2919,7 +2948,10 @@ public final class EditorApp extends Application {
             e.setDropCompleted(drop != null);
             e.consume();
             // perguntas (copiar? separar os áudios?) não podem abrir dentro do evento de soltar
-            if (drop != null) javafx.application.Platform.runLater(() -> dropMedia(d, drop));
+            if (drop != null) javafx.application.Platform.runLater(() -> {
+                if (d.media() == null && d.linked()) whenProbed(d.files().get(0).toAbsolutePath().normalize(), () -> dropMedia(d, drop));
+                else dropMedia(d, drop);
+            });
         });
     }
 
@@ -3012,6 +3044,10 @@ public final class EditorApp extends Application {
         if (project == null) { setStatus(t("Abra um projeto primeiro")); return; }
         Path real = f.toAbsolutePath().normalize();
         if (!Files.isRegularFile(real)) { setStatus(t("Arquivo não encontrado: {0}", real)); return; }
+        whenProbed(real, () -> placeFromFolder(real, kind));
+    }
+
+    private void placeFromFolder(Path real, Project.TrackKind kind) {
         Project.Media existing = project.media.stream()
                 .filter(m -> MediaPaths.portabilityIssue(m.path) == null && MediaPaths.resolve(file.getParent(), m.path).equals(real))
                 .findFirst().orElse(null);
@@ -3020,12 +3056,12 @@ public final class EditorApp extends Application {
         catch (IOException e) { setStatus(e.getMessage()); return; }
         if (existing == null && kind == null) { addMediaEntry(path, real, true); return; }
         if (kind == null && isAudioOnly(path)) kind = Project.TrackKind.AUDIO;
-        if (kind == null && MediaPaths.isImage(path)) kind = Project.TrackKind.VIDEO; // imagem vai por cima (dá para arrastar para a principal)
+        if (kind == null && MediaPaths.anyLength(path)) kind = Project.TrackKind.VIDEO; // imagem vai por cima (dá para arrastar para a principal)
         if (existing == null) existing = addFolderMedia(real, path);
         if (existing == null) return;
         if (kind != null) { placeOnTrack(existing, kind); return; }
         Project.Media m = existing;
-        long len = MediaPaths.isImage(m.path) ? 5000 : m.durationMs != null ? m.durationMs : probe.durationMs(real).orElse(5000);
+        long len = m.durationMs != null || MediaPaths.isImage(m.path) ? MediaPaths.startLength(m.path, m.durationMs) : probe.durationMs(real).orElse(5000);
         String cid = nextId("c", project.allClips().stream().map(x -> x.id).toList());
         int at = insertIndexAtCursor();
         edit(t("pôs {0} na timeline, no corte mais perto do cursor", real.getFileName()), () -> {
@@ -3076,10 +3112,10 @@ public final class EditorApp extends Application {
             mediaList.scrollTo(m.id);
             setStatus(fresh ? t("{0} está na biblioteca: arraste para a timeline", real.getFileName())
                     : t("{0} já estava na biblioteca", real.getFileName()));
-            if (fresh && !isAudioOnly(path) && !MediaPaths.isImage(path)) offerSplitAudio(real);
+            if (fresh && !isAudioOnly(path) && !MediaPaths.anyLength(path)) offerSplitAudio(real);
             return;
         }
-        if (MediaPaths.isImage(path)) {
+        if (MediaPaths.anyLength(path)) {
             // imagem não tem duração (o ffprobe lê 1 quadro, 40 ms): entra por cima, no cursor, com 5 s
             Project.Media im = project.media.stream().filter(x -> x.path.equals(path)).findFirst().orElse(null);
             if (im == null) im = addFolderMedia(real, path);
@@ -3495,7 +3531,7 @@ public final class EditorApp extends Application {
      */
     String placeAt(Project.Media m, Project.TrackKind kind, long start, String trackId0, String nearId, boolean exact) {
         if (project == null || m == null) return null;
-        long dur = MediaPaths.isImage(m.path) ? 5000 : m.durationMs != null ? m.durationMs : -1;
+        long dur = MediaPaths.startLength(m.path, m.durationMs);
         if (dur <= 0) {
             Path f = MediaPaths.resolve(file.getParent(), m.path);
             dur = Files.isRegularFile(f) ? probe.durationMs(f).orElse(-1) : -1;
@@ -3990,6 +4026,18 @@ public final class EditorApp extends Application {
     }
 
     /** Uma cópia da prévia ficou pronta: os players reabrem com ela, no mesmo ponto. */
+    private boolean usedOnExtraTracks(Path original) {
+        if (project == null || file == null) return false;
+        for (Project.Track t : project.tracks) {
+            if (t.main) continue;
+            for (Project.Clip c : t.clips) {
+                Project.Media m = c.mediaId == null ? null : project.media(c.mediaId);
+                if (m != null && m.path != null && MediaPaths.resolve(file.getParent(), m.path).equals(original)) return true;
+            }
+        }
+        return false;
+    }
+
     private void reloadPlayers() {
         if (project == null || file == null) return;
         layers.setProject(project, file.getParent(), soloTracks);
@@ -4086,7 +4134,7 @@ public final class EditorApp extends Application {
     /** Imagem: o próprio arquivo. Vídeo: uma miniatura de perto do começo (do cache da timeline). Áudio: nada. */
     private javafx.scene.image.Image thumbFor(Project.Media m, Path f) {
         Path src;
-        if (MediaPaths.isImage(m.path)) src = f;
+        if (MediaPaths.fxShows(m.path)) src = f;
         else if (isAudioOnly(m.path)) return null;
         else {
             long dur = m.durationMs != null ? m.durationMs : 0;

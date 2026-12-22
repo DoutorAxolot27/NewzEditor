@@ -18,7 +18,7 @@ Esquema: `formato/newzeditor-projeto.v13.schema.json`. A v13 é a v12 com o **re
 3. **Faixas** (`tracks`): cada uma tem `id`, `kind` e `clips`. A principal é `"kind": "video"`; todas as outras são `"kind": "any"` (livres: vídeo, imagem, som e texto podem ficar na mesma faixa). A ordem da lista é a ordem das camadas: as que vêm **depois** da principal ficam por cima dela; as que vêm **antes** ficam atrás (delas só se ouve o som).
 4. **Faixa principal:** exatamente uma faixa tem `"main": true`, e ela é de vídeo. Nela, a **ordem dos trechos é a ordem na timeline**, sem buracos, como na v1. A posição não é escrita: o 1º trecho começa em 0 e cada um começa onde o anterior terminou.
 5. **Outras faixas** (música, vídeo por cima, texto): cada trecho diz onde começa na timeline (`timelineStartMs`). Na mesma faixa, dois trechos não podem ocupar o mesmo tempo.
-6. **Trecho:** aponta para uma mídia (`mediaId`) e diz onde começa e termina **dentro do arquivo original** (`sourceInMs` e `sourceOutMs`; a saída é exclusiva). Para imagem (PNG, JPG), `sourceOutMs − sourceInMs` é o tempo na tela.
+6. **Trecho:** aponta para uma mídia (`mediaId`) e diz onde começa e termina **dentro do arquivo original** (`sourceInMs` e `sourceOutMs`; a saída é exclusiva). Para imagem (PNG, JPG, JFIF, WebP, BMP), `sourceOutMs − sourceInMs` é o tempo na tela. GIF anda e **repete** até o fim do trecho: `sourceOutMs` pode passar da duração dele (`sourceInMs` diz em que ponto ele começa).
 7. **Legendas** (`captions`): cada uma fica presa a um trecho de qualquer faixa (`clipId`). `startMs` e `endMs` contam a partir do **início daquele trecho na timeline**. A legenda pode passar do fim do trecho, mas não do fim da montagem.
 8. **IDs** são curtos: `m1`, `v1`, `a1`, `c1`, `t1`… Letras, números, `_` e `-`. Os IDs de trecho são únicos no projeto inteiro (as legendas apontam para eles).
 9. **Campos desconhecidos são erro.** Isso pega erros de digitação das IAs (ex.: `sourceIn` em vez de `sourceInMs`).
@@ -170,7 +170,9 @@ Marcadores são **pedidos que o usuário deixa em pontos do vídeo** para a IA f
 
 - `content`: o texto (uma quebra de linha vira linha nova). Obrigatório.
 - `sizePct`: altura da letra em % da altura do vídeo (1 a 50; padrão 8). `x` e `y`: centro do texto no quadro, de 0 a 1 (padrão 0,5 e 0,5; `y` 0 = topo).
-- `font` (padrão Segoe UI), `bold`, `italic`, `align` (`left`, `center`, `right`).
+- Texto que não cabe na largura do vídeo é quebrado nas palavras, em linhas parecidas; se ainda não couber, a letra diminui (igual na prévia e no MP4). Para escolher onde quebra, ponha `\n` no `content`. O `validar` avisa.
+- Emoji sai colorido (com as cores do Windows), qualquer que seja o `color`.
+- `font` (padrão Segoe UI; precisa estar instalada no computador, senão sai com a padrão e o `validar` avisa), `bold`, `italic`, `align` (`left`, `center`, `right`).
 - Cores `#RRGGBB` ou `#RRGGBBAA` (as duas últimas letras são a transparência): `color` (padrão branco), `outlineColor` (contorno), `background` (caixa atrás do texto).
 - `animIn` começa no início do trecho; `animOut` termina no fim. Tipos: `slide-up`, `slide-down`, `slide-left`, `slide-right`, `zoom`, `pop`, `typewriter` (digitando). O tipo `fade` ainda é aceito, mas prefira `fadeInMs`/`fadeOutMs` (ver [Fade](#fade-v7)).
 - Texto nunca vai na faixa principal. Pode dividir a faixa com vídeos e imagens (sem se sobrepor no tempo); as faixas de depois ficam por cima.

@@ -97,6 +97,7 @@ public final class ProjectValidator {
                     out.add(Problem.error(Kind.STRUCTURE, w, "texto não vai na faixa principal: ponha numa faixa extra (kind \"any\")"));
                 if (c.isText()) {
                     checkText(c, w, out);
+                    checkTextFits(p, c, w, out);
                     if (c.timelineStartMs == null)
                         out.add(Problem.error(Kind.STRUCTURE, w, "fora da faixa principal o trecho precisa de \"timelineStartMs\""));
                     else if (c.timelineStartMs < 0)
@@ -115,7 +116,7 @@ public final class ProjectValidator {
                     out.add(Problem.error(Kind.RANGE, w, "sourceOutMs (" + c.sourceOutMs
                             + ") precisa ser maior que sourceInMs (" + c.sourceInMs + ")"));
                 Long dur = realDuration.get(c.mediaId);
-                if (dur != null && c.sourceOutMs > dur && !(m != null && MediaPaths.isImage(m.path)))
+                if (dur != null && c.sourceOutMs > dur && !(m != null && MediaPaths.anyLength(m.path)))
                     out.add(Problem.error(Kind.RANGE, w, "sourceOutMs (" + c.sourceOutMs
                             + ") passa da duração da mídia " + c.mediaId + " (" + dur + ")"));
                 checkColor(c.color, w, out);
@@ -165,6 +166,8 @@ public final class ProjectValidator {
                 out.add(Problem.warning(Kind.RANGE, w, "o marcador está depois do fim do vídeo (" + m.atMs + " > " + tl.totalMs() + " ms)"));
         }
 
+        checkFonts(p, out);
+
         // Legendas
         seen.clear();
         for (int i = 0; i < p.captions.size(); i++) {
@@ -193,6 +196,35 @@ public final class ProjectValidator {
     }
 
     private static final Pattern COLOR = Pattern.compile("^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$");
+
+    /** Um aviso por letra que falta no computador, com os textos que a usam. */
+    private static void checkFonts(Project p, List<Problem> out) {
+        Map<String, List<String>> gone = new java.util.TreeMap<>();
+        for (Project.Track t : p.tracks)
+            for (Project.Clip c : t.clips)
+                if (c.isText() && Fonts.missing(c.text.font)) gone.computeIfAbsent(c.text.font, k -> new ArrayList<>()).add(c.id);
+        gone.forEach((font, ids) -> out.add(Problem.warning(Kind.MEDIA_INFO, "textos (" + ids.get(0) + ")", "a fonte \"" + font
+                + "\" não está instalada neste computador: " + (ids.size() == 1 ? "o texto " + ids.get(0) + " sai" : "os textos " + String.join(", ", ids) + " saem")
+                + " com a " + Fonts.DEFAULT + " (instale a fonte ou escolha outra)")));
+    }
+
+    /** Avisos de um texto que não cabe no quadro. */
+    private static void checkTextFits(Project p, Project.Clip c, String w, List<Problem> out) {
+        Project.Text t = c.text;
+        if (t.content == null || t.content.isBlank()) return;
+        double size = t.sizePct == null ? 8 : t.sizePct;
+        if (!(size >= 1 && size <= 50)) return; // já é erro
+        boolean sized = p.output != null && p.output.width > 0 && p.output.height > 0;
+        double aspect = sized ? (double) p.output.width / p.output.height : 16 / 9.0;
+        // largura do texto em fração da largura do quadro
+        double part = Fonts.width(t.content, t.font, Boolean.TRUE.equals(t.bold), Boolean.TRUE.equals(t.italic), size / 100) / aspect;
+        if (part > 0.98)
+            out.add(Problem.warning(Kind.RANGE, w + ".text", "texto comprido (" + Math.round(part * 100) + " % da largura do vídeo): sai quebrado em mais linhas"
+                    + " e, se preciso, com a letra menor (para escolher onde quebra, use \\n)"));
+        double half = Math.min(part, 0.92) / 2, x = t.x == null ? 0.5 : t.x;
+        if (x - half < -0.01 || x + half > 1.01)
+            out.add(Problem.warning(Kind.RANGE, w + ".text", "o texto passa da borda " + (x < 0.5 ? "esquerda" : "direita") + " do vídeo: mude x ou diminua sizePct"));
+    }
 
     /** Texto e animação de um trecho de texto. */
     private static void checkText(Project.Clip c, String w, List<Problem> out) {

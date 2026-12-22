@@ -74,6 +74,9 @@ public enum PerfProfile {
     /** Pedaços da Prévia feitos ao mesmo tempo. */
     public int previewWorkers() { return this == MAXIMO ? 2 : 1; }
 
+    /** Pedaços do MP4 feitos ao mesmo tempo com a placa de vídeo. */
+    public int exportWorkers() { return this == LEVE ? 1 : 2; }
+
     /** Threads do ffmpeg num trabalho de fundo (prévia, miniaturas): sobra processador para a janela. */
     public int backgroundThreads() {
         int c = cores();

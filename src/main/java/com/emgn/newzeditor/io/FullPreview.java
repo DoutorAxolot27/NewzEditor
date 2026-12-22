@@ -51,7 +51,10 @@ public final class FullPreview {
     /** Divide o projeto em pedaços. Projeto sem trechos na principal: lista vazia. */
     public static List<Chunk> plan(Project p, Path projectDir) { return plan(p, projectDir, MIN_MS, MAX_MS); }
 
-    public static List<Chunk> plan(Project p, Path projectDir, long minMs, long maxMs) {
+    public static List<Chunk> plan(Project p, Path projectDir, long minMs, long maxMs) { return plan(p, projectDir, minMs, maxMs, Integer.MAX_VALUE); }
+
+    /** @param maxClips com tantos trechos da principal, o pedaço também termina no próximo corte livre */
+    static List<Chunk> plan(Project p, Path projectDir, long minMs, long maxMs, int maxClips) {
         List<Chunk> out = new ArrayList<>();
         int n = p.clips.size();
         if (n == 0) return out;
@@ -65,7 +68,7 @@ public final class FullPreview {
             boolean cut = last;
             if (!last && free(blocked, end)) {
                 boolean lucky = (p.clips.get(i).id.hashCode() & 3) == 0;
-                cut = (len >= minMs && lucky) || len >= maxMs;
+                cut = (len >= minMs && lucky) || len >= maxMs || i - first + 1 >= maxClips;
             }
             if (!cut) continue;
             out.add(chunk(p, projectDir, out.size(), start, end, first, i));

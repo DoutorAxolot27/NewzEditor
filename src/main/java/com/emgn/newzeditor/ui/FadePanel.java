@@ -90,7 +90,7 @@ final class FadePanel {
         if (c.isText()) return t("O texto aparece aos poucos no começo e some aos poucos no fim.");
         Project.Media m = app.project == null ? null : app.project.media(c.mediaId);
         boolean main = app.project != null && app.project.trackOf(c) != null && app.project.trackOf(c).main;
-        if (m != null && MediaPaths.isImage(m.path))
+        if (m != null && MediaPaths.anyLength(m.path))
             return main ? t("A imagem vem do preto no começo e volta ao preto no fim.") : t("A imagem aparece aos poucos no começo e some aos poucos no fim.");
         if (app.project != null && app.project.kindOf(c) == Project.TrackKind.AUDIO)
             return t("O som sobe do zero no começo e desce até o zero no fim.");

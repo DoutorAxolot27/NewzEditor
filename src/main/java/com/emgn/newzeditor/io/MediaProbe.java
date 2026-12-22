@@ -42,6 +42,15 @@ public interface MediaProbe {
             return cache.computeIfAbsent(key, k -> run(file));
         }
 
+        /** Já leu este arquivo? (aí {@link #durationMs} responde na hora) */
+        public boolean knows(Path file) {
+            try {
+                return cache.containsKey(file.toAbsolutePath() + "|" + Files.getLastModifiedTime(file).toMillis() + "|" + Files.size(file));
+            } catch (IOException e) {
+                return true; // sumiu: não há o que esperar
+            }
+        }
+
         private final java.util.Set<String> pending = ConcurrentHashMap.newKeySet();
         private final java.util.concurrent.ExecutorService worker = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
             Thread t = new Thread(r, "newz-ffprobe");

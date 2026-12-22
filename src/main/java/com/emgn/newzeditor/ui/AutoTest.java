@@ -88,7 +88,7 @@ final class AutoTest {
             case "telacheia" -> this::phaseFullPreview;
             case "velocidade" -> this::phaseSpeed;
             case "faixas" -> this::phaseF;
-            case "biblioteca" -> () -> { testMusic(); linkedFoldersTest(() -> libraryDropTest(this::nextPart)); };
+            case "biblioteca" -> () -> { testMusic(); linkedFoldersTest(() -> libraryDropTest(() -> gifTest(this::nextPart))); };
             case "blocos" -> () -> blocksTest(() -> shiftVolumeTest(this::nextPart));
             case "modelos" -> () -> modelsTest(this::nextPart);
             case "texto" -> () -> textTrackTest(() -> textPreviewTest(this::nextPart));
@@ -1234,6 +1234,60 @@ final class AutoTest {
         });
     }
 
+    /** GIF (0,6 s: 6 quadros) por cima durante 4 s e uma foto .jfif: os dois aparecem na prévia, e o GIF repete no relógio dela. */
+    private void gifTest(Runnable then) {
+        Path midia = app.file.getParent().resolve("midia"), gif = midia.resolve("cores.gif"), jpg = midia.resolve("foto.jpg"), photo = midia.resolve("foto.jfif");
+        try {
+            ffmpegForTest("-f", "lavfi", "-i", "testsrc=s=160x90:r=10:d=0.6", gif.toString());
+            ffmpegForTest("-f", "lavfi", "-i", "color=c=red:s=160x90", "-frames:v", "1", jpg.toString());
+            Files.move(jpg, photo, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) { fail("não consegui gerar o GIF: " + e.getMessage()); then.run(); return; }
+        check(EditorApp.isMediaFile(photo) && EditorApp.isMediaFile(gif), "a biblioteca aceita .jfif e .gif");
+        app.edit("teste: GIF e .jfif por cima", () -> {
+            for (Path f : List.of(gif, photo)) {
+                Project.Media m = new Project.Media();
+                m.id = f == gif ? "gif1" : "jfif1";
+                m.path = "midia/" + f.getFileName();
+                if (f == gif) m.durationMs = 600L;
+                app.project.media.add(m);
+                Project.Clip c = new Project.Clip();
+                c.id = f == gif ? "cg1" : "cj1";
+                c.mediaId = m.id;
+                c.sourceInMs = 0;
+                c.sourceOutMs = f == gif ? 4000 : 1000;
+                c.timelineStartMs = f == gif ? 1000L : 5500L;
+                com.emgn.newzeditor.model.ClipEdit.placeOnFreeTrack(app.project, c, Project.TrackKind.VIDEO);
+            }
+        });
+        check(app.problems.stream().noneMatch(com.emgn.newzeditor.model.Problem::isError), "GIF mais comprido que o arquivo não é erro (ele repete)");
+        String gt = app.project.trackOf(app.project.clip("cg1")).id, jt = app.project.trackOf(app.project.clip("cj1")).id;
+        List<Integer> seen = new ArrayList<>();
+        long[] at = {1050, 1250, 1650, 1850, 4650, 4850}; // o 1º e o 3º desenho (quadros 1 e 7, a 30 por segundo), em três voltas
+        app.player.seek(at[0]);
+        after(1200, () -> gifStep(at, 0, seen, () -> {
+            check(seen.equals(List.of(1, 7, 1, 7, 1, 7)) && app.layers.layerVisible(gt), "o GIF anda e repete na prévia até o fim do trecho: quadros " + seen);
+            app.player.seek(6000);
+            after(500, () -> {
+                check(app.layers.layerVisible(jt), "a foto .jfif aparece por cima na prévia");
+                then.run();
+            });
+        }));
+    }
+
+    private void gifStep(long[] at, int i, List<Integer> seen, Runnable then) {
+        if (i == at.length) { then.run(); return; }
+        app.player.seek(at[i]);
+        after(150, () -> { seen.add(app.layers.gifFrameForTest("cg1")); gifStep(at, i + 1, seen, then); });
+    }
+
+    private static void ffmpegForTest(String... args) throws IOException {
+        List<String> cmd = new ArrayList<>(List.of(com.emgn.newzeditor.io.Exporter.ffmpegCommand(), "-hide_banner", "-loglevel", "error", "-nostdin", "-y"));
+        cmd.addAll(List.of(args));
+        Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+        String log = new String(p.getInputStream().readAllBytes());
+        try { if (p.waitFor() != 0) throw new IOException(log); } catch (InterruptedException e) { throw new IOException(e); }
+    }
+
     /** Vídeo em MKV por cima (o JavaFX não toca MKV): a prévia faz uma cópia em .newz-cache/previa e mostra o vídeo. */
     private void mkvOverlayTest(Runnable then) {
         Path mkv = app.file.getParent().resolve("midia").resolve("por-cima.mkv");
@@ -1995,12 +2049,14 @@ final class AutoTest {
             after(secs * 1000, () -> {
                 probe.stop();
                 String lagNow = app.player.lagStats();
+                long p90 = app.player.lagP90();
                 app.player.pause();
                 events.stream().limit(30).forEach(this::line);
-                line("   som × imagem: " + lagNow + "; imagem recolocada no relógio do som: " + app.player.videoResyncs() + " vez(es)");
+                line("   som × imagem: " + lagNow + "; imagem recolocada no relógio do som: " + app.player.videoResyncs() + " vez(es), adiantada por atraso: " + app.player.catchUps());
                 line("   maior parada da imagem com a agulha andando: " + st[3] + " ms (" + worst[0] + "); paradas acima de 0,5 s: " + st[4]
                         + "; agulha andou " + Main.fmt(app.player.positionMs() - from) + " em " + (System.nanoTime() - t0) / 1_000_000 / 1000 + " s" + "; players trocados pelo vigia: " + app.player.videoRevives());
                 check(st[4] == 0, "a imagem da prévia não congela com a agulha andando");
+                check(p90 >= 0 && p90 <= 200, "a imagem acompanha o som (90 % das leituras até 200 ms: deu " + p90 + " ms)");
                 then.run();
             });
         });
@@ -2350,7 +2406,7 @@ final class AutoTest {
                     boolean changed = !ProjectFile.toJson(app.project).equals(before);
                     after(1500, () -> {
                 line(String.format(java.util.Locale.ROOT, "   %s: maior parada arrastando %.0f ms; soltar %.0f ms; maior parada depois %.0f ms; tocando: %s",
-                        name, dragMax[0], release, gap.maxMs(), app.player.isPlaying() ? "sim" : "não"));
+                        name, dragMax[0], release, gap.maxMs(), app.player.isPlaying() ? "sim" : "não (parou em " + app.player.lastPauseForTest + ")"));
                 check(changed, "arrastar " + name + " tocando mudou o projeto");
                 check(dragMax[0] < 120, "arrastar " + name + " tocando é liso (nenhum quadro acima de 120 ms)");
                 check(release < 250 && gap.maxMs() < 250, "arrastar " + name + " tocando não trava a janela (menos de 250 ms)");
@@ -2590,7 +2646,14 @@ final class AutoTest {
         String start = ProjectFile.toJson(app.project);
         long mainEnd = new Timeline(app.project).mainTotalMs();
         EditorApp.testSplitAnswer = true;
-        app.addMediaFiles(List.of(two)); // importar: só na biblioteca
+        // importar: só na biblioteca. A duração é lida à parte: a janela não espera o ffprobe
+        EditorApp.probeApart = true;
+        long t0 = System.nanoTime();
+        app.addMediaFiles(List.of(two));
+        long waited = (System.nanoTime() - t0) / 1_000_000;
+        EditorApp.probeApart = false;
+        check(app.project.media.stream().noneMatch(mm -> mm.path.endsWith("dois-audios.mp4")) && waited < 60,
+                "importar não para a janela enquanto lê a duração (" + waited + " ms)");
         waitSplit(0, () -> {
             Project.Media micM = app.project.media.stream().filter(mm -> mm.path.endsWith("(áudio 2).m4a")).findFirst().orElse(null);
             Project.Media vidM = app.project.media.stream().filter(mm -> mm.path.endsWith("dois-audios.mp4")).findFirst().orElse(null);
@@ -3201,7 +3264,13 @@ final class AutoTest {
             for (Path p : s.toList()) {
                 Path target = to.resolve(from.relativize(p).toString());
                 if (Files.isDirectory(p)) Files.createDirectories(target);
-                else Files.copy(p, target, StandardCopyOption.REPLACE_EXISTING);
+                else {
+                    // cópias leves e som em PCM têm centenas de MB e o editor nunca escreve por cima deles (faz outro e troca): só um atalho
+                    if (Files.size(p) > 20_000_000 && p.toString().contains(".newz-cache")) {
+                        try { Files.createLink(target, p); continue; } catch (IOException | UnsupportedOperationException outroDisco) { /* copia */ }
+                    }
+                    Files.copy(p, target, StandardCopyOption.REPLACE_EXISTING);
+                }
             }
         }
     }

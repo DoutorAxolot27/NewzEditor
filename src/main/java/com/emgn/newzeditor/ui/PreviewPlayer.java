@@ -42,6 +42,8 @@ public final class PreviewPlayer {
     static final long PREFETCH_MS = 1500;
     /** Tocando sem quadro novo por este tempo: o leitor é recomeçado do ponto da agulha. */
     static final long STALL_MS = 700;
+    /** Imagem atrás do som mais que isto, por {@link #LATE_HOLD_MS} seguidos: o leitor não dá conta e recomeça lá na frente. */
+    static final long LATE_MS = 350, LATE_HOLD_MS = 400;
     /** Arrastando a agulha: no máximo um leitor novo a cada 70 ms. */
     static final long SCRUB_SEEK_NANOS = 70_000_000L;
 
@@ -69,7 +71,8 @@ public final class PreviewPlayer {
     private boolean cutPreloaded;
     private boolean scrubHeld;
     private String lastError;
-    private int restarts, stills;
+    private int restarts, stills, catchUps;
+    private long lateSinceNs;
     private final List<CutInfo> cuts = new ArrayList<>();
     private final List<Long> lagSamples = new ArrayList<>();
     private long lastLagMs;
@@ -114,9 +117,9 @@ public final class PreviewPlayer {
     /** Arquivo que a prévia lê para a mídia: a cópia leve, se já existe (senão o original, e a cópia é pedida). */
     private Path fileOf(Project.Media m) {
         Path f = MediaPaths.resolve(dir, m.path);
-        if (copies == null || MediaPaths.isImage(m.path)) return f;
+        if (copies == null || MediaPaths.anyLength(m.path)) return f;
         Path p = copies.playable(f);
-        if (p.equals(f) && com.emgn.newzeditor.io.PreviewCopies.needsCopy(f)) copies.request(f);
+        if (p.equals(f)) copies.request(f); // todo vídeo da principal ganha a cópia, também o .mp4 (ver PreviewCopies.heavy)
         return p;
     }
 
@@ -144,9 +147,10 @@ public final class PreviewPlayer {
     /** O que a principal mostra: pasta, e de cada trecho o arquivo, o pedaço e a velocidade. */
     private String mainSignature(Project p, Path dir) {
         StringBuilder sb = new StringBuilder(String.valueOf(dir));
+        java.util.Map<String, Path> files = new java.util.HashMap<>(); // uma ida ao disco por mídia, não por trecho
         for (Project.Clip c : p.clips) {
             Project.Media m = p.media(c.mediaId);
-            Path f = m == null ? null : fileOf(m);
+            Path f = m == null ? null : files.computeIfAbsent(m.id, id -> fileOf(m));
             sb.append('|').append(c.id).append(',').append(f).append(',').append(c.sourceInMs).append(',').append(c.sourceOutMs).append(',').append(c.speed());
         }
         return sb.toString();
@@ -173,7 +177,14 @@ public final class PreviewPlayer {
         onPlayingChanged.run();
     }
 
+    /** Autoteste: onde e quem pausou por último (para saber se foi o fim, uma tecla ou um defeito). */
+    String lastPauseForTest = "";
+
     private void pauseInternal() {
+        if (AutoTest.running && playing) {
+            lastPauseForTest = positionMs + " de " + timeline.mainTotalMs() + " ms, por " + StackWalker.getInstance().walk(s -> s.skip(1).limit(6)
+                    .map(f -> f.getMethodName() + ":" + f.getLineNumber()).collect(java.util.stream.Collectors.joining(" < ")));
+        }
         if (audio != null && playing) {
             long clock = audio.positionMs();
             audio.pause();
@@ -343,7 +354,7 @@ public final class PreviewPlayer {
     private long headStart(Timeline.Position pos) {
         if (!playing) return 0;
         Project.Clip c = project.clips.get(pos.clipIndex());
-        long want = Math.round(Math.min(380, openDelayMs) * c.speed());
+        long want = Math.round(Math.min(700, openDelayMs) * c.speed());
         return Math.max(0, Math.min(want, c.sourceOutMs - 100 - pos.sourceMs()));
     }
 
@@ -412,7 +423,8 @@ public final class PreviewPlayer {
             }
         }
         if (playing) {
-            long lag = shown == null ? 0 : Math.round((src - (shownBy == reader ? shown.srcMs() : reader == null ? src : Math.min(src, reader.startMs))) / Math.max(1, project.clips.get(idx).speed()));
+            // imagem parada (tela final): é sempre o mesmo quadro, não existe atraso
+            long lag = shown == null || reader != null && reader.image && shownBy == reader ? 0 : Math.round((src - (shownBy == reader ? shown.srcMs() : reader == null ? src : Math.min(src, reader.startMs))) / Math.max(1, project.clips.get(idx).speed()));
             lastLagMs = lag;
             if (lagSamples.size() < 20000) lagSamples.add(lag);
             watch(now, src);
@@ -448,6 +460,17 @@ public final class PreviewPlayer {
     /** Tocando sem quadro novo: anota no diário e, passando de 0,7 s, recomeça o leitor do ponto da agulha. */
     private void watch(long now, long src) {
         if (reader == null || reader.image) return;
+        // chegam quadros, mas cada vez mais atrasados (vídeo pesado, trecho acelerado, computador ocupado): sem isto o atraso só crescia
+        if (lastLagMs <= LATE_MS) lateSinceNs = 0;
+        else if (lateSinceNs == 0) lateSinceNs = now;
+        else if (now - lateSinceNs > LATE_HOLD_MS * 1_000_000L && now - lastReaderStartNs > 1_200_000_000L) {
+            catchUps++;
+            lateSinceNs = 0;
+            openAt(positionMs);
+            shownSinceNs = now;
+            shownSincePos = positionMs;
+            return;
+        }
         if (shownSinceNs == 0) { shownSinceNs = now; shownSincePos = positionMs; return; }
         long stillMs = (now - shownSinceNs) / 1_000_000;
         // quadro de outro leitor (o trecho de antes do corte): as contas de tempo são de outro arquivo, então conta como atrasado
@@ -516,6 +539,17 @@ public final class PreviewPlayer {
     }
 
     // ---------- autoteste ----------
+
+    /** Vezes que a imagem ficou para trás do som e o leitor recomeçou lá na frente. */
+    int catchUps() { return catchUps; }
+    /** Atraso (ms) que 90 % das leituras não passam, desde o último play (-1 sem leituras). */
+    long lagP90() {
+        if (lagSamples.isEmpty()) return -1;
+        List<Long> a = new ArrayList<>();
+        for (long v : lagSamples) a.add(Math.abs(v));
+        java.util.Collections.sort(a);
+        return a.get(a.size() * 9 / 10);
+    }
 
     /** Diferença entre o som e a imagem desde o último play: mediana, 90 % e pior (ms, + = imagem atrás). */
     String lagStats() {

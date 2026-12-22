@@ -128,7 +128,7 @@ public final class AudioEngine implements AutoCloseable {
     private void add(List<Voice> out, Project p, Path dir, Project.Track t, Project.Clip c, long tlStartMs) {
         if (c.isText()) return;
         Project.Media m = p.media(c.mediaId);
-        if (m == null || MediaPaths.isImage(m.path)) return;
+        if (m == null || MediaPaths.anyLength(m.path)) return;
         Path f = MediaPaths.resolve(dir, m.path);
         String base = keys.computeIfAbsent(f, AudioEngine::keyOf); // o mesmo arquivo aparece em muitos trechos
         if (base.isEmpty()) return;
