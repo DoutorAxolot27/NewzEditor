@@ -515,7 +515,7 @@ final class LayerPlayer {
     private Path playable(Path original) {
         if (copies == null) return original;
         Path p = copies.playable(original);
-        if (p.equals(original)) copies.request(original);
+        if (!copies.hasCopy(original)) copies.request(original);
         return p;
     }
 

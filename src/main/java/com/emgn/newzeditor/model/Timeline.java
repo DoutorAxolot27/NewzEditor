@@ -37,6 +37,13 @@ public final class Timeline {
 
     public long clipEndMs(int index) { return starts[index] + project.clips.get(index).durationMs(); }
 
+    /** Quanto passou desde o último corte da principal (o começo do vídeo também conta), ou -1 sem trechos ou depois do fim. */
+    public long sinceCutMs(long timelineMs) {
+        if (starts.length == 0 || timelineMs < 0 || timelineMs >= mainTotal) return -1;
+        int i = java.util.Arrays.binarySearch(starts, timelineMs);
+        return timelineMs - starts[i >= 0 ? i : -i - 2];
+    }
+
     /** Início de um trecho de qualquer faixa na timeline, ou -1. */
     public long clipStartMs(String clipId) {
         int i = project.clipIndex(clipId);

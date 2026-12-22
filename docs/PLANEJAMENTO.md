@@ -229,10 +229,18 @@ No NewzEditor (Java):
 6. **Imagem com defeito derrubava a exportação** (feito em 22/12/2026, (46)): avisos do `ffprobe` separados da resposta, `validar` e
    exportação dizem qual mídia não pode ser lida, e a prévia mostra WebP com nome de `.png`. Conferido, sem mudar: ao cortar a
    principal, memes, textos, sons soltos e marcadores ficam parados (só o "Apagar tudo neste pedaço" puxa tudo).
-7. Próximo: os bugs da timeline que o usuário ainda vai detalhar. Ideias da pesquisa, só quando ele pedir: fechar buraco ao
+7. **Tema próprio e três pedidos** (feito em 22/12/2026, (47)): tema Película (fita de filme e claquete, claro e escuro) e botão Temas;
+   se o usuário gostar, vira o principal e o Original sai. Marca "Editado, falta exportar" no menu inicial, janelas de arquivo na
+   última pasta usada e agulha que rola a timeline na beirada. Guardado para depois: ligar com o NewzStudio (ele ainda está
+   fazendo o programa).
+8. Próximo: os bugs da timeline que o usuário ainda vai detalhar. Ideias da pesquisa, só quando ele pedir: fechar buraco ao
    apagar nas faixas extras, apagar à esquerda/direita da agulha, tocar mais rápido (J-K-L), animação por pontos, baixar a
    música sozinha quando há voz, importar legendas SRT. Anotado: som mono sai 3 dB mais baixo (igual na prévia e no MP4;
    nenhum som dos projetos de hoje é mono) e a prévia não desconta o atraso de fone Bluetooth.
+
+8. **Visor nítido e pedidos de quem está editando** (feito em 22/12/2026, (48)): cópia da prévia "-p5" (quadro-chave a cada 15,
+   sem os borrões), projeto reabre onde a agulha estava, música do PC abaixa no play (`ajudantes/SomDoPC.cs`), janela maximizada
+   não esconde mais a barra de tarefas nem as notificações, e cantos arredondados na Película.
 
 ## Decisões tomadas
 

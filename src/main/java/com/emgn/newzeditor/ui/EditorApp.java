@@ -34,7 +34,6 @@ import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
-import javafx.scene.control.MenuButton;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.SplitPane;
@@ -58,7 +57,6 @@ import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.media.MediaView;
 import javafx.scene.paint.Color;
-import javafx.scene.shape.Circle;
 import javafx.scene.text.Text;
 import javafx.scene.text.TextFlow;
 import javafx.stage.FileChooser;
@@ -101,7 +99,7 @@ public final class EditorApp extends Application {
         p.setOnFinished(e -> { probeRefreshQueued = false; if (this.project != null) refreshAll(lastParse); });
         p.play();
     }));
-    final Theme theme = new Theme(PREFS);
+    Theme theme = new Theme(PREFS);
     Stage stage;
     WindowChrome chrome;
     Stage exportStage;
@@ -148,6 +146,7 @@ public final class EditorApp extends Application {
     final Set<String> soloTracks = new HashSet<>();
     /** Som da prévia: um misturador e um relógio só (o vídeo segue ele). */
     final com.emgn.newzeditor.io.AudioEngine audio = new com.emgn.newzeditor.io.AudioEngine();
+    com.emgn.newzeditor.io.PcVolume pcVolume;
     /** Painel que mostra quando o Claude está editando este projeto. */
     final ClaudePanel claude = new ClaudePanel(this::copyAiPrompt);
     final com.emgn.newzeditor.io.MediaCache mediaCache = new com.emgn.newzeditor.io.MediaCache(
@@ -247,7 +246,10 @@ public final class EditorApp extends Application {
         timelineView.setOnAddText(this::addTextAtCursor); // faixa "+ Adicionar texto": texto novo no cursor
 
         boolean autotest = !getParameters().getRaw().isEmpty() && getParameters().getRaw().get(0).equals("--autoteste");
+        // no autoteste ele não mexe no som do computador de ninguém: sem ajudante, só anota a ordem
+        pcVolume = new com.emgn.newzeditor.io.PcVolume(autotest ? null : com.emgn.newzeditor.io.PcVolume.helper(), Path.of(System.getProperty("user.dir"), ".newz-cache", "som-do-pc.txt"));
         keys = new Shortcuts(autotest ? null : PREFS.node("atalhos"));
+        if (autotest) theme = new Theme(new AutoTest.MemoryPrefs()); // começa sempre igual e nunca grava nas suas cores
         registerShortcuts();
         keys.options = () -> {
             Label title = new Label(t("OPÇÕES"));
@@ -318,6 +320,8 @@ public final class EditorApp extends Application {
             shutdown();
         });
         chrome.setMaximized(PREFS.getBoolean("janelaMax", false) || autotest);
+        // autoteste quieto: a janela fica fora da tela, para não cobrir o que você está fazendo
+        if (autotest && System.getenv("NEWZ_AUTOTESTE_QUIETO") != null) stage.setX(-20000);
         stage.show();
         // a barra de tarefas pede o ícone na hora em que a janela aparece; se o editor ainda está ocupado abrindo,
         // ela fica com o ícone padrão do Windows. Mandar o ícone de novo depois de abrir faz ela redesenhar o botão.
@@ -422,6 +426,16 @@ public final class EditorApp extends Application {
         PREFS.put("recentes", String.join("\n", list));
     }
 
+    /** O MP4 saiu: quem estava como "editado, falta exportar" passa para "exportado". Os outros ficam como estão. */
+    void markExported(Path project) {
+        try {
+            if (com.emgn.newzeditor.io.ProjectStatus.of(project) == com.emgn.newzeditor.io.ProjectStatus.EDITED)
+                com.emgn.newzeditor.io.ProjectStatus.set(project, com.emgn.newzeditor.io.ProjectStatus.EXPORTED);
+        } catch (IOException e) {
+            log(t("Não consegui guardar a situação do projeto"), List.of(String.valueOf(e.getMessage())));
+        }
+    }
+
     void newProjectDialog() {
         javafx.scene.control.TextInputDialog d = new javafx.scene.control.TextInputDialog(t("Meu vídeo"));
         d.setTitle(t("Novo projeto"));
@@ -451,30 +465,7 @@ public final class EditorApp extends Application {
 
     List<Node> themeControls() {
         Button themeB = iconButton(Icons.THEME, t("Tema escuro / claro"), () -> { theme.setDark(!theme.dark()); applyTheme(); });
-        MenuButton colors = new MenuButton(null, Icons.icon(Icons.PALETTE));
-        colors.setTooltip(new Tooltip(t("Estilo e cor de destaque")));
-        javafx.scene.control.CustomMenuItem styleTitle = new javafx.scene.control.CustomMenuItem(new Label(t("Estilo")), false);
-        styleTitle.getStyleClass().add("titulo-menu");
-        colors.getItems().add(styleTitle);
-        for (Theme.Style s : Theme.STYLES) {
-            // amostra: fundo do estilo (no lado escuro) com a cor dele por cima
-            javafx.scene.layout.StackPane chip = new javafx.scene.layout.StackPane(new Circle(5, Color.web(s.accent())));
-            chip.setStyle("-fx-background-color: " + s.dark().superficie() + "; -fx-background-radius: 4; -fx-border-color: " + s.dark().borda() + "; -fx-border-radius: 4;");
-            chip.setPrefSize(22, 16);
-            MenuItem mi = new MenuItem(t(s.name()), chip);
-            mi.setOnAction(e -> { theme.setStyle(s); applyTheme(); setStatus(t("Estilo: {0} (a cor de destaque pode ser trocada aqui embaixo)", t(s.name()))); });
-            colors.getItems().add(mi);
-        }
-        colors.getItems().add(new javafx.scene.control.SeparatorMenuItem());
-        javafx.scene.control.CustomMenuItem accentTitle = new javafx.scene.control.CustomMenuItem(new Label(t("Cor de destaque")), false);
-        accentTitle.getStyleClass().add("titulo-menu");
-        colors.getItems().add(accentTitle);
-        for (Theme.Accent a : Theme.ACCENTS) {
-            MenuItem mi = new MenuItem(t(a.name()), new Circle(7, Color.web(a.hex())));
-            mi.setOnAction(e -> { theme.setAccent(a); applyTheme(); });
-            colors.getItems().add(mi);
-        }
-        return List.of(themeB, colors);
+        return List.of(themeB, new ThemeMenu(this));
     }
 
     void showInFolder(Path f) {
@@ -522,6 +513,7 @@ public final class EditorApp extends Application {
         Text dot = new Text(".");
         dot.getStyleClass().addAll("marca", "marca-ponto");
         TextFlow brand = new TextFlow(name, dot);
+        brand.setMaxHeight(Region.USE_PREF_SIZE); // no meio da barra, não no alto
         fileLabel.getStyleClass().add("arquivo");
 
         Button homeB = keyButton(Icons.HOME, t("Voltar ao início: seus projetos"), this::showHome, "Fechar projeto (voltar ao início)");
@@ -883,6 +875,7 @@ public final class EditorApp extends Application {
         fwd5 = keyButton(Icons.REPLAY, t("Avançar 5 segundos"), () -> seekTo(player.positionMs() + 5000), "Avançar 5 segundos");
         fwd5.setGraphic(skipIcon(true));
         timeLabel.getStyleClass().add("tempo");
+        timeLabel.setMinWidth(Region.USE_PREF_SIZE); // o tempo nunca é cortado com "…"
         sourceLabel.getStyleClass().add("dica");
         Button full = keyButton(Icons.FULLSCREEN, t("Ver em tela cheia"), () -> FullScreen.open(this), "Ver em tela cheia");
         full.setId("tela-cheia");
@@ -905,6 +898,7 @@ public final class EditorApp extends Application {
         HBox right = new HBox(4, sourceLabel, gap(8), addTrackB, gap(8), heightBox, gap(8), zoomOut, zoomIn, fitB);
         right.setAlignment(Pos.CENTER_RIGHT);
         for (Node n : List.of(zoomOut, zoomIn, fitB, addTrackB, rowHeight)) n.setFocusTraversable(false);
+        for (Region r : List.of(zoomOut, zoomIn, fitB, addTrackB)) r.setMinWidth(Region.USE_PREF_SIZE); // quem encolhe é o texto do trecho, nunca o nome do botão
 
         // tocar no meio de verdade: os dois lados têm a mesma largura (a do maior), então o centro fica no centro da linha
         StackPane leftSide = new StackPane(tools), rightSide = new StackPane(right);
@@ -1465,12 +1459,23 @@ public final class EditorApp extends Application {
         if (exportStage != null && exportStage.getScene() != null) theme.apply(exportStage.getScene().getRoot());
         timelineView.setTheme(theme);
         handles.setTheme(theme);
+        settings.syncTheme();
+        mediaList.refresh(); // o canto das miniaturas muda com o tema
+    }
+
+    /** Tocando: a música e os outros programas do PC ficam baixos (Configurações); parou: voltam. */
+    void updatePcVolume() {
+        if (pcVolume == null) return;
+        if (player != null && player.isPlaying() && PREFS.getBoolean(com.emgn.newzeditor.io.PcVolume.PREF_ON, true))
+            pcVolume.lower(PREFS.getInt(com.emgn.newzeditor.io.PcVolume.PREF_LEVEL, com.emgn.newzeditor.io.PcVolume.DEFAULT_LEVEL));
+        else pcVolume.restore();
     }
 
     private void updatePlayIcon() {
         Node n = Icons.icon(player != null && player.isPlaying() ? Icons.PAUSE : Icons.PLAY);
         playButton.setGraphic(n);
         mediaCache.setHold(player != null && player.isPlaying());
+        updatePcVolume();
         if (layers != null && player != null && project != null) {
             layers.update(player.positionMs(), player.isPlaying());
         }
@@ -1485,10 +1490,24 @@ public final class EditorApp extends Application {
         fc.getExtensionFilters().addAll(
                 new FileChooser.ExtensionFilter(t("Projeto NewzEditor"), "*.newz.json", "*.json"),
                 new FileChooser.ExtensionFilter(t("Todos os arquivos"), "*.*"));
-        File last = new File(PREFS.get("ultimaPasta", System.getProperty("user.home")));
-        if (last.isDirectory()) fc.setInitialDirectory(last);
+        fc.setInitialDirectory(startFolder("ultimaPastaAbrir", false));
         File f = fc.showOpenDialog(stage);
-        if (f != null) open(f.toPath());
+        if (f == null) return;
+        rememberFolder("ultimaPastaAbrir", f);
+        open(f.toPath());
+    }
+
+    /**
+     * Onde abre uma janela de escolher arquivo: a última pasta usada nela, senão a pasta Vídeos. outsideOnly: uma pasta de
+     * dentro do editor (as dos projetos) não vale como última: quem procura mídia quer a pasta dos vídeos, não a do projeto.
+     */
+    static File startFolder(String pref, boolean outsideOnly) {
+        return com.emgn.newzeditor.io.StartFolder.pick(PREFS.get(pref, ""), outsideOnly ? Path.of("") : null,
+                com.emgn.newzeditor.io.StartFolder.videos()).toFile();
+    }
+
+    static void rememberFolder(String pref, File chosen) {
+        if (!AutoTest.running && chosen.getParent() != null) PREFS.put(pref, chosen.getParent());
     }
 
     /** Abre (ou reabre) o projeto do disco. */
@@ -1521,7 +1540,6 @@ public final class EditorApp extends Application {
         undo.clear();
         redo.clear();
         jsonTouched = false;
-        if (!AutoTest.running) PREFS.put("ultimaPasta", f.getParent().toString());
         addRecent(f);
         showEditor();
         startWatching();
@@ -1529,7 +1547,7 @@ public final class EditorApp extends Application {
         setStatus(t(sameFile ? "Recarregado às {0} · mudanças feitas fora do editor aparecem sozinhas" : "Aberto às {0} · mudanças feitas fora do editor aparecem sozinhas", LocalTime.now().format(HOUR)));
         log(sameFile ? t("Recarregado do disco") : t("Aberto: {0}", f.getFileName()), before == null ? List.of() : ProjectDiff.describe(before, p));
         refreshAll(parse);
-        if (!sameFile) player.seek(0);
+        if (!sameFile) player.seek(positions().getLong(zoomKey(file), 0)); // onde você parou
         if (!sameFile) restoreZoomSoon();
         offerMissingMediaSearch();
         if (!sameFile) com.emgn.newzeditor.io.ProjectStore.dropOldMontage(f.getParent());
@@ -2686,9 +2704,11 @@ public final class EditorApp extends Application {
         if (m == null) return;
         FileChooser fc = new FileChooser();
         fc.setTitle(t("Onde está {0}?", m.path));
-        fc.setInitialDirectory(file.getParent().toFile());
+        fc.setInitialDirectory(startFolder("ultimaPastaMidia", true));
         File f = fc.showOpenDialog(stage);
-        if (f != null) relocate(m, f.toPath());
+        if (f == null) return;
+        rememberFolder("ultimaPastaMidia", f);
+        relocate(m, f.toPath());
     }
 
     void relocate(Project.Media m, Path newFile) {
@@ -2864,8 +2884,7 @@ public final class EditorApp extends Application {
         if (project == null) return;
         FileChooser fc = new FileChooser();
         fc.setTitle(t("Adicionar mídia"));
-        File last = new File(PREFS.get("ultimaPastaMidia", file.getParent().toString()));
-        fc.setInitialDirectory(last.isDirectory() ? last : file.getParent().toFile());
+        fc.setInitialDirectory(startFolder("ultimaPastaMidia", true));
         // o primeiro filtro já vem escolhido: tudo o que o editor aceita (vídeo, áudio e imagem)
         List<String> all = new ArrayList<>(), video = new ArrayList<>(), audio = new ArrayList<>(), image = new ArrayList<>();
         for (String ext : new java.util.TreeSet<>(com.emgn.newzeditor.io.LinkedFolders.MEDIA_EXT)) {
@@ -2884,7 +2903,7 @@ public final class EditorApp extends Application {
         fc.setSelectedExtensionFilter(fc.getExtensionFilters().get(Math.max(0, Math.min(3, filter))));
         List<File> files = fc.showOpenMultipleDialog(stage);
         if (files == null || files.isEmpty()) return;
-        if (!AutoTest.running) PREFS.put("ultimaPastaMidia", files.get(0).getParent());
+        rememberFolder("ultimaPastaMidia", files.get(0));
         addMediaFiles(files.stream().map(File::toPath).toList());
     }
 
@@ -4060,11 +4079,16 @@ public final class EditorApp extends Application {
         return Integer.toHexString(f.toAbsolutePath().normalize().toString().toLowerCase(java.util.Locale.ROOT).hashCode());
     }
 
-    /** Guarda o zoom da timeline do projeto aberto (volta igual na próxima vez que ele abrir). */
+    /** Guarda o zoom da timeline e onde a agulha está no projeto aberto (voltam iguais na próxima vez que ele abrir). */
     void rememberZoom() {
-        if (file == null || project == null || AutoTest.running) return;
+        if (file == null || project == null) return;
+        positions().putLong(zoomKey(file), player.positionMs());
+        if (AutoTest.running) return;
         PREFS.node("zoom").put(zoomKey(file), timelineView.zoomState());
     }
+
+    private final java.util.prefs.Preferences testPositions = new AutoTest.MemoryPrefs();
+    private java.util.prefs.Preferences positions() { return AutoTest.running ? testPositions : PREFS.node("posicao"); }
 
     /** Depois de abrir: põe o zoom que o projeto tinha (espera a timeline ter largura). */
     private void restoreZoomSoon() {
@@ -4092,6 +4116,7 @@ public final class EditorApp extends Application {
         if (watcher != null) watcher.close();
         player.dispose();
         audio.close();
+        if (pcVolume != null) pcVolume.close();
         if (layers != null) layers.dispose();
         mediaCache.close();
         copies.close();
@@ -4137,8 +4162,8 @@ public final class EditorApp extends Application {
                 iv.setFitWidth(96);
                 iv.setFitHeight(54);
                 javafx.scene.shape.Rectangle clip = new javafx.scene.shape.Rectangle(96, 54);
-                clip.setArcWidth(10);
-                clip.setArcHeight(10);
+                clip.setArcWidth(theme.film() ? 0 : 10);
+                clip.setArcHeight(theme.film() ? 0 : 10);
                 thumb.setClip(clip);
                 thumb.getChildren().add(iv);
             } else {

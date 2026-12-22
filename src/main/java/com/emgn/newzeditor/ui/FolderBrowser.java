@@ -206,7 +206,7 @@ final class FolderBrowser {
         DirectoryChooser dc = new DirectoryChooser();
         dc.setTitle(t("Vincular uma pasta"));
         Path start = linked.folders().isEmpty() ? null : linked.folders().get(linked.folders().size() - 1).dir().getParent();
-        if (start != null && Files.isDirectory(start)) dc.setInitialDirectory(start.toFile());
+        dc.setInitialDirectory(com.emgn.newzeditor.io.StartFolder.pick(start == null ? "" : start.toString(), null, com.emgn.newzeditor.io.StartFolder.videos()).toFile());
         File f = dc.showDialog(box.getScene() == null ? null : box.getScene().getWindow());
         if (f == null) return;
         link(f.toPath());

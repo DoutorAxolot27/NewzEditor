@@ -24,6 +24,9 @@ testes/grande/
 testes/*.png
 testes/*-resultado.txt
 
+# em que pé está cada vídeo (menu inicial)
+.newz-situacao.json
+
 # configurações locais
 .claude/settings.local.json
 *.log

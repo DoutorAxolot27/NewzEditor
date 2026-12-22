@@ -80,6 +80,8 @@ public final class AudioEngine implements AutoCloseable {
     private volatile long writtenFrames;
     private long pausedMs;
 
+    /** Autoteste quieto (NEWZ_AUTOTESTE_QUIETO=1): a placa toca silêncio; o relógio e as medidas não mudam. */
+    private static final boolean SILENT = System.getenv("NEWZ_AUTOTESTE_QUIETO") != null;
     private final SourceDataLine line;
     private final Thread mixer;
     private volatile boolean closed;
@@ -285,13 +287,15 @@ public final class AudioEngine implements AutoCloseable {
                     mix(acc, mixFrame);
                     write(acc, out);
                     line.start();
-                    line.write(out, 0, out.length);
+                    if (SILENT) java.util.Arrays.fill(out, (byte) 0);
+                line.write(out, 0, out.length);
                     writtenFrames += BLOCK;
                     mixFrame += BLOCK;
                     continue;
                 }
                 mix(acc, mixFrame);
                 write(acc, out);
+                if (SILENT) java.util.Arrays.fill(out, (byte) 0);
                 line.write(out, 0, out.length); // espera a placa ter espaço
                 writtenFrames += BLOCK;
                 mixFrame += BLOCK;

@@ -112,7 +112,7 @@ final class TextPanel {
         content.focusedProperty().addListener((o, a, b) -> { if (!b) { typing.stop(); commit(t("texto")); } });
 
         // fonte e tamanho
-        font.setItems(FXCollections.observableArrayList(Font.getFamilies()));
+        font.setItems(FXCollections.observableArrayList(Font.getFamilies().stream().filter(f -> !Theme.onlyForScreen(f)).toList()));
         font.setEditable(true);
         font.setMaxWidth(Double.MAX_VALUE);
         HBox.setHgrow(font, Priority.ALWAYS);

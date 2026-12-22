@@ -119,7 +119,7 @@ public final class PreviewPlayer {
         Path f = MediaPaths.resolve(dir, m.path);
         if (copies == null || MediaPaths.anyLength(m.path)) return f;
         Path p = copies.playable(f);
-        if (p.equals(f)) copies.request(f); // todo vídeo da principal ganha a cópia, também o .mp4 (ver PreviewCopies.heavy)
+        if (!copies.hasCopy(f)) copies.request(f); // todo vídeo da principal ganha a cópia, também o .mp4 (ver PreviewCopies.heavy)
         return p;
     }
 

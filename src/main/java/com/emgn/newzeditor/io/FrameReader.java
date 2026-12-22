@@ -111,7 +111,7 @@ public final class FrameReader implements AutoCloseable {
         return cmd;
     }
 
-    /** A cópia leve (todo quadro é quadro-chave) toca com 2; o original em 1080p60 precisa de mais para não atrasar. */
+    /** A cópia leve toca com 2; o original em 1080p60 precisa de mais para não atrasar. */
     static int threadsFor(Path file) {
         return VideoTraits.copy(file) || PerfProfile.current() == PerfProfile.LEVE ? 2 : 4;
     }

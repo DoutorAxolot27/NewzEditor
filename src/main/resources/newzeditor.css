@@ -370,7 +370,7 @@
 .menu-item.perigo .label { -fx-text-fill: #e5534b; }
 /* menu do "•••" do cartão: maior, fácil de clicar */
 .menu-cartao { -fx-padding: 6 0 6 0; }
-.menu-cartao .menu-item { -fx-padding: 9 22 9 16; -fx-pref-width: 210; }
+.menu-cartao .menu-item { -fx-padding: 9 22 9 16; -fx-pref-width: 240; }
 .menu-cartao .menu-item .label { -fx-font-size: 14px; }
 /* número do marcador na lista (mesma cor da bandeirinha na régua) */
 .marcador-num {
@@ -531,3 +531,97 @@
 .visual-novo .scroll-bar.barra-timeline > .track { -fx-background-color: -superficie; -fx-background-radius: 6; }
 .visual-novo .scroll-bar.barra-timeline > .thumb { -fx-background-color: -borda; -fx-opacity: 1; }
 .visual-novo .scroll-bar.barra-timeline > .thumb:hover, .visual-novo .scroll-bar.barra-timeline > .thumb:pressed { -fx-background-color: -destaque; }
+
+/* ---------- menu inicial: o que falta editar em cima, o que já foi editado embaixo ---------- */
+.secao-inicio { -fx-font-size: 15px; -fx-font-weight: bold; -fx-padding: 8 0 0 0; }
+.situacao { -fx-font-size: 11.5px; -fx-font-weight: bold; -fx-padding: 3 8 3 8; -fx-background-radius: 6; }
+.situacao-editado { -fx-background-color: #f0b429; -fx-text-fill: #1b1b1b; }
+.situacao-exportado { -fx-background-color: #2f7d4f; -fx-text-fill: white; }
+.visual-pelicula .situacao { -fx-background-radius: 0; }
+
+/* ---------- botão Temas: um cartão com a miniatura de cada tema ---------- */
+.button.cartao-tema { -fx-background-color: transparent; -fx-background-insets: 0; -fx-background-radius: 8; -fx-padding: 6 6 7 6; -fx-graphic-text-gap: 6; -fx-text-fill: -texto-2; }
+.button.cartao-tema:hover { -fx-background-color: -superficie-2; -fx-text-fill: -texto; }
+.button.cartao-tema:ativo { -fx-background-color: -superficie-2; -fx-text-fill: -texto; -fx-font-weight: bold; }
+.menu-item.menu-fixo, .menu-item.menu-fixo:focused, .menu-item.menu-fixo:hover { -fx-background-color: transparent; -fx-padding: 8 10 8 10; }
+
+/* ====================================================================================================
+   TEMA PELÍCULA (classe visual-pelicula na raiz, junto com visual-novo: aqui só o que muda).
+   A claquete e a fita de filme da logo: cantos pouco arredondados, papel e tinta. O verde da claquete fica só no botão
+   principal, na claquete da agulha e nas réguas; o que está ligado ou escolhido é tinta sobre papel.
+   A fita, os furinhos e a claquete são desenhados em TimelineView.
+   ==================================================================================================== */
+.letra-pelicula { -fx-font-family: "Bahnschrift"; }
+.letra-pelicula .tempo { -fx-font-family: "Bahnschrift"; -fx-font-size: 21px; }
+.letra-pelicula .valor { -fx-font-family: "Bahnschrift"; }
+.letra-pelicula .marca { -fx-font-size: 17px; }
+.letra-pelicula .titulo-inicio { -fx-font-size: 28px; }
+
+/* cantos: 6 nos botões e nas caixas, 4 nas peças pequenas, retos só nas réguas e na barra de rolagem */
+.visual-pelicula .button, .visual-pelicula .menu-button, .visual-pelicula .toggle-button,
+.visual-pelicula .button.botao-mini, .visual-pelicula .button.tecla, .visual-pelicula .tecla,
+.visual-pelicula .button.trilho-botao, .visual-pelicula .button.aba-grupo, .visual-pelicula .button.cartao-tema,
+.visual-pelicula .segmentos, .visual-pelicula .segmentos .toggle-button, .visual-pelicula .grupo-abas,
+.visual-pelicula .list-view, .visual-pelicula .list-cell, .visual-pelicula .list-cell:filled:selected,
+.visual-pelicula .lateral, .visual-pelicula .area-timeline, .visual-pelicula .tab-pane.lateral > .tab-content-area,
+.visual-pelicula .area-previa > .video, .visual-pelicula .miniatura-midia, .visual-pelicula .duracao, .visual-pelicula .capa,
+.visual-pelicula .salvo, .visual-pelicula .chip-trecho, .visual-pelicula .mais-cartao, .visual-pelicula .etapa-projeto,
+.visual-pelicula .menu-item, .visual-pelicula .menu-principal > .container > .menu,
+.visual-pelicula .combo-box-popup .list-cell, .visual-pelicula .tooltip,
+.visual-pelicula .progress-bar > .bar, .visual-pelicula .progress-bar > .track,
+.visual-pelicula .check-box > .box { -fx-background-radius: 6; }
+.visual-pelicula .button.botao-mini, .visual-pelicula .tecla, .visual-pelicula .segmentos .toggle-button, .visual-pelicula .duracao,
+.visual-pelicula .miniatura-midia, .visual-pelicula .etapa-projeto, .visual-pelicula .menu-item, .visual-pelicula .combo-box-popup .list-cell,
+.visual-pelicula .progress-bar > .bar, .visual-pelicula .progress-bar > .track, .visual-pelicula .check-box > .box { -fx-background-radius: 4; }
+.visual-pelicula .area-previa > .video { -fx-background-radius: 0; }
+.visual-pelicula .scroll-bar > .thumb, .visual-pelicula .scroll-bar.barra-timeline > .track, .visual-pelicula .scroll-bar.barra-timeline > .thumb,
+.visual-pelicula .slider .track, .visual-pelicula .slider .preenchido { -fx-background-radius: 3; }
+.visual-pelicula .cartao, .visual-pelicula .cartao-atalhos, .visual-pelicula .claude-ao-vivo, .visual-pelicula .mais-cartao { -fx-background-radius: 6; -fx-border-radius: 6; }
+.visual-pelicula .combo-box-popup > .list-view { -fx-background-radius: 6; }
+.context-menu.visual-pelicula, .visual-pelicula .context-menu { -fx-background-radius: 6; -fx-border-radius: 6; -fx-background-color: -texto-2, -superficie; }
+.visual-pelicula .button.janela-botao { -fx-background-radius: 0; }
+
+/* botões */
+.visual-pelicula .button.primario, .visual-pelicula .dialog-pane .button:default { -fx-background-color: -destaque; -fx-text-fill: -destaque-texto; }
+.visual-pelicula .button.primario:hover, .visual-pelicula .dialog-pane .button:default:hover { -fx-background-color: derive(-destaque, 22%); }
+.visual-pelicula .button.tocar { -fx-background-color: -texto; -fx-background-radius: 8; -fx-min-width: 42; -fx-max-width: 42; -fx-min-height: 32; -fx-max-height: 32; }
+.visual-pelicula .button.tocar .icone { -fx-fill: -superficie; }
+.visual-pelicula .button.tocar:hover { -fx-background-color: -texto-2; }
+.visual-pelicula .toggle-button:selected, .visual-pelicula .segmentos .toggle-button:selected,
+.visual-pelicula .button.aba-grupo:ativo { -fx-background-color: -texto; -fx-text-fill: -superficie; }
+.visual-pelicula .toggle-button:selected .icone, .visual-pelicula .button.aba-grupo:ativo .icone { -fx-fill: -superficie; }
+.visual-pelicula .button.tecla-esperando { -fx-background-color: -texto; -fx-text-fill: -superficie; }
+.visual-pelicula .button.cartao-tema:ativo { -fx-background-color: -destaque-suave; }
+
+/* barras de ícones: a ficha escolhida tem a cor do painel e encosta nele */
+.visual-pelicula .button.trilho-botao { -fx-min-width: 70; -fx-pref-width: 70; }
+.visual-pelicula .button.trilho-botao:ativo, .visual-pelicula .button.trilho-botao:claude { -fx-background-color: -superficie; }
+.visual-pelicula .button.trilho-botao:ativo .icone, .visual-pelicula .button.trilho-botao:claude .icone { -fx-fill: -texto; }
+
+/* caixas de escrever e de escolher: a linha de preencher da claquete */
+.visual-pelicula .text-input, .visual-pelicula .combo-box, .visual-pelicula .color-picker, .visual-pelicula .spinner {
+    -fx-background-color: -texto-2, -superficie-2; -fx-background-insets: 0, 0 0 1 0; -fx-background-radius: 5;
+}
+.visual-pelicula .text-area .content { -fx-background-color: -superficie-2; -fx-background-radius: 5; }
+.visual-pelicula .combo-box:hover, .visual-pelicula .color-picker:hover { -fx-background-color: -texto, -superficie-2; }
+.visual-pelicula .text-input:focused, .visual-pelicula .combo-box:focused, .visual-pelicula .combo-box:showing,
+.visual-pelicula .color-picker:focused, .visual-pelicula .color-picker:showing { -fx-background-color: -texto, -superficie-2; -fx-background-insets: 0, 0 0 2 0; }
+
+.visual-pelicula .check-box:hover > .box, .visual-pelicula .radio-button:hover > .radio { -fx-background-color: -texto, -superficie; }
+.visual-pelicula .check-box:selected > .box { -fx-background-color: -texto, -texto; }
+.visual-pelicula .check-box:selected > .box > .mark { -fx-background-color: -superficie; }
+.visual-pelicula .radio-button:selected > .radio { -fx-background-color: -texto, -superficie; }
+.visual-pelicula .radio-button:selected > .radio > .dot { -fx-background-color: -texto; }
+
+/* réguas: o marcador é um traço, como o da mesa de corte */
+.visual-pelicula .slider .track { -fx-background-color: -borda; }
+.visual-pelicula .slider .thumb, .visual-pelicula .slider .thumb:hover, .visual-pelicula .slider:pressed .thumb {
+    -fx-background-color: -texto; -fx-background-insets: 0; -fx-background-radius: 2.5; -fx-pref-width: 7; -fx-pref-height: 17;
+}
+
+.visual-pelicula .progress-bar > .track { -fx-background-color: -borda; }
+.visual-pelicula .scroll-bar.barra-timeline > .thumb:hover, .visual-pelicula .scroll-bar.barra-timeline > .thumb:pressed { -fx-background-color: -texto; }
+.visual-pelicula .cartao:hover { -fx-border-color: -texto; }
+.visual-pelicula .mais-cartao:hover { -fx-background-color: #191815; -fx-border-color: #f4efe2; }
+.visual-pelicula .claude-ponto:ativo { -fx-effect: null; }
+.visual-pelicula .button.trilho-botao:claude { -fx-effect: null; }

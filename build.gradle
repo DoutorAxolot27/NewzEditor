@@ -40,6 +40,8 @@ tasks.named('test') {
     useJUnitPlatform()
     systemProperty 'newz.root', rootDir.absolutePath
     systemProperty 'newz.idioma', 'pt'
+    dependsOn 'somDoPC'
+    systemProperty 'newz.somDoPC', layout.buildDirectory.file('ajudantes/SomDoPC.exe').get().asFile.absolutePath
     testLogging { events 'passed', 'failed'; exceptionFormat 'full' }
 }
 
@@ -47,6 +49,18 @@ tasks.named('test') {
 tasks.named('processResources') {
     from('formato') { include 'PROMPT-PARA-IA.md' }
 }
+
+// Ajudante que abaixa a música do PC enquanto o vídeo toca: compilado com o csc que vem no Windows, vai ao lado do .jar.
+def csc = new File(System.getenv('WINDIR') ?: 'C:/Windows', 'Microsoft.NET/Framework64/v4.0.30319/csc.exe')
+def somDoPCExe = layout.buildDirectory.file('ajudantes/SomDoPC.exe').get().asFile
+tasks.register('somDoPC', Exec) {
+    onlyIf { csc.exists() }
+    inputs.file('ajudantes/SomDoPC.cs')
+    outputs.file(somDoPCExe)
+    doFirst { somDoPCExe.parentFile.mkdirs() }
+    commandLine csc.absolutePath, '/nologo', '/optimize+', '/target:exe', "/out:${somDoPCExe.absolutePath}", file('ajudantes/SomDoPC.cs').absolutePath
+}
+distributions { main { contents { from(tasks.named('somDoPC')) { into 'lib' } } } }
 
 tasks.named('run') {
     // Permite: .\gradlew.bat run --args="validar exemplos\corte-simples\projeto.newz.json"

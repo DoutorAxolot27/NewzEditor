@@ -5,6 +5,7 @@ import static com.emgn.newzeditor.Idioma.n;
 import static com.emgn.newzeditor.Idioma.t;
 
 import com.emgn.newzeditor.Main;
+import com.emgn.newzeditor.io.ProjectStatus;
 import com.emgn.newzeditor.io.ProjectStore;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
@@ -52,7 +53,9 @@ final class HomeView extends BorderPane {
     });
 
     private final EditorApp app;
-    private final FlowPane grid = new FlowPane(16, 16);
+    /** Em cima o que falta editar; embaixo o que já foi editado (botão direito no cartão). */
+    private final FlowPane grid = new FlowPane(16, 16), doneGrid = new FlowPane(16, 16);
+    private final Label toEditTitle = new Label(), doneTitle = new Label();
     private final Label empty = new Label(t("Nenhum projeto ainda. Clique em Novo projeto ou arraste um vídeo para cá."));
     private final Label folderLabel = new Label();
 
@@ -66,6 +69,7 @@ final class HomeView extends BorderPane {
         Text dot = new Text(".");
         dot.getStyleClass().addAll("marca", "marca-ponto");
         TextFlow brand = new TextFlow(name, dot);
+        brand.setMaxHeight(Region.USE_PREF_SIZE);
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
         HBox top = new HBox(8, app.logoView(40), brand, spacer);
@@ -99,7 +103,10 @@ final class HomeView extends BorderPane {
 
         grid.setPrefWrapLength(CARD_W * 4 + 16 * 3);
         empty.getStyleClass().add("dica");
-        VBox body = new VBox(16, title, actions, empty, grid);
+        doneGrid.setPrefWrapLength(CARD_W * 4 + 16 * 3);
+        toEditTitle.getStyleClass().add("secao-inicio");
+        doneTitle.getStyleClass().add("secao-inicio");
+        VBox body = new VBox(16, title, actions, empty, toEditTitle, grid, doneTitle, doneGrid);
         body.setPadding(new Insets(28, 32, 32, 32));
         ScrollPane scroll = new ScrollPane(body);
         scroll.setFitToWidth(true);
@@ -120,17 +127,47 @@ final class HomeView extends BorderPane {
             return i < 0 ? Integer.MAX_VALUE : i;
         }).thenComparing(ProjectStore.Entry::modified, Comparator.reverseOrder()));
 
-        grid.getChildren().clear();
-        for (ProjectStore.Entry e : entries) grid.getChildren().add(card(e));
+        List<Node> toEdit = new ArrayList<>(), edited = new ArrayList<>(), exported = new ArrayList<>();
+        for (ProjectStore.Entry e : entries) {
+            ProjectStatus s = ProjectStatus.of(e.file());
+            (s == ProjectStatus.TO_EDIT ? toEdit : s == ProjectStatus.EDITED ? edited : exported).add(card(e, s));
+        }
+        int done = edited.size() + exported.size();
+        edited.addAll(exported); // primeiro os que ainda falta exportar
+        grid.getChildren().setAll(toEdit);
+        doneGrid.getChildren().setAll(edited);
+        toEditTitle.setText(toEdit.isEmpty() ? t("Nada para editar") : t("Falta editar ({0})", toEdit.size()));
+        doneTitle.setText(t("Já editados ({0})", done));
+        // sem nenhum projeto marcado, a tela é a de sempre
+        for (Node x : List.of(toEditTitle, doneTitle, doneGrid)) { x.setVisible(done > 0); x.setManaged(done > 0); }
         empty.setVisible(entries.isEmpty());
         empty.setManaged(entries.isEmpty());
         folderLabel.setText(t("Novos projetos ficam em {0}", app.projectsFolder()));
         return this;
     }
 
-    int cardCount() { return grid.getChildren().size(); }
+    int cardCount() { return grid.getChildren().size() + doneGrid.getChildren().size(); }
+    int doneCount() { return doneGrid.getChildren().size(); }
 
-    private Node card(ProjectStore.Entry e) {
+    private static String statusName(ProjectStatus s) {
+        return switch (s) {
+            case TO_EDIT -> t("Falta editar");
+            case EDITED -> t("Editado, falta exportar");
+            case EXPORTED -> t("Exportado");
+        };
+    }
+
+    /** Marca o projeto e ele muda de lugar na lista. */
+    void setStatus(Path file, ProjectStatus s) {
+        try {
+            ProjectStatus.set(file, s);
+            refresh();
+        } catch (java.io.IOException ex) {
+            app.alert(javafx.scene.control.Alert.AlertType.ERROR, t("Não consegui guardar a situação do projeto"), ex.getMessage());
+        }
+    }
+
+    private Node card(ProjectStore.Entry e, ProjectStatus status) {
         StackPane thumb = new StackPane(Icons.icon(Icons.MOVIE));
         thumb.getStyleClass().add("capa");
         thumb.setMinSize(CARD_W, THUMB_H);
@@ -146,6 +183,13 @@ final class HomeView extends BorderPane {
             StackPane.setAlignment(dur, Pos.BOTTOM_RIGHT);
             StackPane.setMargin(dur, new Insets(6));
             thumb.getChildren().add(dur);
+        }
+        if (status != ProjectStatus.TO_EDIT) {
+            Label tag = new Label(statusName(status));
+            tag.getStyleClass().addAll("situacao", status == ProjectStatus.EDITED ? "situacao-editado" : "situacao-exportado");
+            StackPane.setAlignment(tag, Pos.TOP_LEFT);
+            StackPane.setMargin(tag, new Insets(6));
+            thumb.getChildren().add(tag);
         }
         loadCover(e.file(), img -> iv.setImage(img));
 
@@ -167,7 +211,7 @@ final class HomeView extends BorderPane {
         card.setOnMouseClicked(ev -> {
             if (ev.getButton() == javafx.scene.input.MouseButton.PRIMARY) app.open(e.file());
         });
-        ContextMenu menu = menu(e);
+        ContextMenu menu = menu(e, status);
         card.setOnContextMenuRequested(ev -> menu.show(card, ev.getScreenX(), ev.getScreenY()));
 
         // "⋯" no canto da capa: o mesmo menu do botão direito (renomear, excluir…)
@@ -183,7 +227,7 @@ final class HomeView extends BorderPane {
         return card;
     }
 
-    private ContextMenu menu(ProjectStore.Entry e) {
+    private ContextMenu menu(ProjectStore.Entry e, ProjectStatus status) {
         MenuItem open = new MenuItem(t("Abrir"));
         open.setOnAction(ev -> app.open(e.file()));
         MenuItem rename = new MenuItem(t("Renomear…"));
@@ -197,7 +241,16 @@ final class HomeView extends BorderPane {
         MenuItem delete = new MenuItem(t("Excluir…"));
         delete.getStyleClass().add("perigo");
         delete.setOnAction(ev -> askDelete(e));
-        ContextMenu m = new ContextMenu(open, rename, show, forget, new javafx.scene.control.SeparatorMenuItem(), delete);
+        ContextMenu m = new ContextMenu(open, new javafx.scene.control.SeparatorMenuItem());
+        javafx.scene.control.ToggleGroup group = new javafx.scene.control.ToggleGroup();
+        for (ProjectStatus s : ProjectStatus.values()) {
+            javafx.scene.control.RadioMenuItem mi = new javafx.scene.control.RadioMenuItem(statusName(s));
+            mi.setToggleGroup(group);
+            mi.setSelected(s == status);
+            mi.setOnAction(ev -> setStatus(e.file(), s));
+            m.getItems().add(mi);
+        }
+        m.getItems().addAll(new javafx.scene.control.SeparatorMenuItem(), rename, show, forget, new javafx.scene.control.SeparatorMenuItem(), delete);
         m.getStyleClass().add("menu-cartao");
         return m;
     }
@@ -246,6 +299,7 @@ final class HomeView extends BorderPane {
             return false;
         }
         app.forgetRecent(file);
+        try { if (Files.isDirectory(file.getParent())) ProjectStatus.set(file, ProjectStatus.TO_EDIT); } catch (java.io.IOException ignored) { } // a marca vai junto
         refresh();
         app.setStatus(t("Projeto foi para a Lixeira: {0}", target.getFileName()));
         return true;

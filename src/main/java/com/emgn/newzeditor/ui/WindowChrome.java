@@ -151,17 +151,31 @@ final class WindowChrome {
         return false;
     }
 
-    private Rectangle2D visual() {
+    private Screen screen() {
         List<Screen> s = Screen.getScreensForRectangle(stage.getX() + stage.getWidth() / 2, stage.getY() + 10, 1, 1);
-        return (s.isEmpty() ? Screen.getPrimary() : s.get(0)).getVisualBounds();
+        return s.isEmpty() ? Screen.getPrimary() : s.get(0);
     }
 
-    /** Maximiza na área de trabalho (sem cobrir a barra de tarefas). */
+    private Rectangle2D visual() { return screen().getVisualBounds(); }
+
+    private static Rectangle2D workArea(Screen s) { return workArea(s.getBounds(), s.getVisualBounds(), s.getOutputScaleY()); }
+
+    /**
+     * Onde a janela maximizada fica. Com a barra de tarefas que se esconde sozinha, a área livre é a tela inteira, e uma
+     * janela sem moldura desse tamanho é "tela cheia" para o Windows: ele segura as notificações e a barra não sobe com o
+     * mouse embaixo. Deixar 2 pixels de fora embaixo resolve as duas coisas (é o que o Chrome e o Edge fazem).
+     */
+    static Rectangle2D workArea(Rectangle2D screen, Rectangle2D free, double scale) {
+        if (free.getHeight() < screen.getHeight() || free.getWidth() < screen.getWidth()) return free;
+        return new Rectangle2D(free.getMinX(), free.getMinY(), free.getWidth(), free.getHeight() - 2 / Math.max(1, scale));
+    }
+
+    /** Maximiza na área de trabalho (sem cobrir a barra de tarefas, também a que se esconde). */
     void setMaximized(boolean on) {
         if (on == maximized) return;
         if (on) {
             restore = new Rectangle2D(stage.getX(), stage.getY(), stage.getWidth(), stage.getHeight());
-            Rectangle2D v = visual();
+            Rectangle2D v = workArea(screen());
             stage.setX(v.getMinX()); stage.setY(v.getMinY());
             stage.setWidth(v.getWidth()); stage.setHeight(v.getHeight());
         } else if (restore != null) {

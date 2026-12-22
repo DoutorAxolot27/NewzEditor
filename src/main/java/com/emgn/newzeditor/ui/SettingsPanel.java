@@ -32,6 +32,11 @@ final class SettingsPanel {
     private final VBox root = new VBox(16);
     final ComboBox<Idioma.Lang> language = new ComboBox<>();
     final Label languageNote = new Label();
+    private final ComboBox<Theme.Style> style = new ComboBox<>();
+    private final ComboBox<Theme.Accent> accent = new ComboBox<>();
+    private ComboBox<String> look, mode;
+    /** As caixas estão só mostrando o que já vale (trocar de tema muda as quatro): não é o usuário escolhendo. */
+    private boolean syncing;
 
     SettingsPanel(EditorApp app) {
         this.app = app;
@@ -44,6 +49,23 @@ final class SettingsPanel {
         sp.setFitToWidth(true);
         sp.getStyleClass().add("rolagem-config");
         return sp;
+    }
+
+    private void pick(Runnable change) {
+        if (syncing) return;
+        change.run();
+        app.applyTheme();
+        syncTheme();
+    }
+
+    /** As caixas da Aparência mostram o tema em uso (ele também muda pelo botão Temas e pelo atalho). */
+    void syncTheme() {
+        syncing = true;
+        look.getSelectionModel().select(app.theme.look().ordinal());
+        mode.getSelectionModel().select(app.theme.dark() ? 0 : 1);
+        style.getSelectionModel().select(app.theme.style());
+        accent.getSelectionModel().select(app.theme.accent());
+        syncing = false;
     }
 
     private void build() {
@@ -82,34 +104,22 @@ final class SettingsPanel {
         root.getChildren().add(group(t("Idioma"), language, reopenRow));
 
         // ---- aparência
-        ComboBox<Theme.Style> style = new ComboBox<>();
         style.getItems().setAll(Theme.STYLES);
         style.setCellFactory(l -> cell(s -> t(s.name())));
         style.setButtonCell(cell(s -> t(s.name())));
-        style.getSelectionModel().select(app.theme.style());
         style.setMaxWidth(Double.MAX_VALUE);
-        boolean[] switching = {false}; // trocando de visual: as caixas só mostram o que ele já usava (senão o estilo levaria a cor escolhida)
-        style.valueProperty().addListener((o, a, b) -> { if (b != null && !switching[0]) { app.theme.setStyle(b); app.applyTheme(); } });
-        ComboBox<Theme.Accent> accent = new ComboBox<>();
+        style.valueProperty().addListener((o, a, b) -> pick(() -> app.theme.setStyle(b)));
         accent.getItems().setAll(Theme.ACCENTS);
         accent.setCellFactory(l -> cell(x -> t(x.name())));
         accent.setButtonCell(cell(x -> t(x.name())));
-        accent.getSelectionModel().select(app.theme.accent());
         accent.setMaxWidth(Double.MAX_VALUE);
-        accent.valueProperty().addListener((o, a, b) -> { if (b != null && !switching[0]) { app.theme.setAccent(b); app.applyTheme(); } });
-        ComboBox<String> mode = choice(List.of(t("Escuro"), t("Claro")), app.theme.dark() ? 0 : 1,
-                i -> { app.theme.setDark(i == 0); app.applyTheme(); });
-        ComboBox<String> look = choice(List.of(t("Novo"), t("Clássico (como era antes)")), app.theme.modern() ? 0 : 1, i -> {
-            app.theme.setModern(i == 0);
-            switching[0] = true;
-            style.getSelectionModel().select(app.theme.style()); // cada visual lembra o seu estilo e a sua cor
-            accent.getSelectionModel().select(app.theme.accent());
-            switching[0] = false;
-            app.applyTheme();
-        });
+        accent.valueProperty().addListener((o, a, b) -> pick(() -> app.theme.setAccent(b)));
+        mode = choice(List.of(t("Escuro"), t("Claro")), app.theme.dark() ? 0 : 1, i -> pick(() -> app.theme.setDark(i == 0)));
+        look = choice(List.of(t("Original"), t("Película"), t("Clássico (como era antes)")), app.theme.look().ordinal(), i -> pick(() -> app.theme.setLook(Theme.Look.values()[i])));
         look.setId("config-visual");
+        syncTheme();
         root.getChildren().add(group(t("Aparência"),
-                row(t("Visual"), look), row(t("Tema"), mode), row(t("Estilo"), style), row(t("Cor de destaque"), accent)));
+                row(t("Tema"), look), row(t("Modo"), mode), row(t("Estilo"), style), row(t("Cor de destaque"), accent)));
 
         // ---- perguntas que o editor lembra
         ComboBox<String> audios = remembered("separarAudios", List.of("", "sim", "nao"),
@@ -128,7 +138,7 @@ final class SettingsPanel {
         exportPath.setWrapText(true);
         Runnable showExport = () -> {
             java.nio.file.Path f = com.emgn.newzeditor.io.Exporter.exportFolderPref();
-            exportPath.setText(f == null ? t("Padrão: a pasta exportado dentro de cada projeto") : f.toString());
+            exportPath.setText(f == null ? t("Padrão: a última pasta em que você salvou um vídeo (na primeira vez, a pasta Vídeos)") : f.toString());
         };
         showExport.run();
         Button pick = new Button(t("Escolher pasta…"));
@@ -136,7 +146,7 @@ final class SettingsPanel {
             javafx.stage.DirectoryChooser dc = new javafx.stage.DirectoryChooser();
             dc.setTitle(t("Pasta dos vídeos exportados"));
             java.nio.file.Path cur = com.emgn.newzeditor.io.Exporter.exportFolderPref();
-            if (cur != null && java.nio.file.Files.isDirectory(cur)) dc.setInitialDirectory(cur.toFile());
+            dc.setInitialDirectory(com.emgn.newzeditor.io.StartFolder.pick(cur == null ? "" : cur.toString(), null, com.emgn.newzeditor.io.StartFolder.videos()).toFile());
             java.io.File f = dc.showDialog(app.stage);
             if (f == null) return;
             EditorApp.PREFS.put(com.emgn.newzeditor.io.Exporter.PREF_FOLDER, f.getAbsolutePath());
@@ -172,6 +182,29 @@ final class SettingsPanel {
         perfHint.setWrapText(true);
         perfHint.getStyleClass().add("dica");
         root.getChildren().add(group(t("Desempenho"), perf, perfInfo, perfHint));
+
+        // ---- música do computador enquanto o vídeo toca
+        javafx.scene.control.CheckBox lower = new javafx.scene.control.CheckBox(t("Abaixar a música do PC ao dar play"));
+        lower.setSelected(EditorApp.PREFS.getBoolean(com.emgn.newzeditor.io.PcVolume.PREF_ON, true));
+        Label lowerValue = new Label();
+        lowerValue.getStyleClass().add("valor");
+        javafx.scene.control.Slider level = new javafx.scene.control.Slider(0, 100, EditorApp.PREFS.getInt(com.emgn.newzeditor.io.PcVolume.PREF_LEVEL, com.emgn.newzeditor.io.PcVolume.DEFAULT_LEVEL));
+        HBox.setHgrow(level, Priority.ALWAYS);
+        Runnable showLevel = () -> lowerValue.setText(Math.round(level.getValue()) + "%");
+        showLevel.run();
+        level.valueProperty().addListener((o, a, b) -> {
+            showLevel.run();
+            EditorApp.PREFS.putInt(com.emgn.newzeditor.io.PcVolume.PREF_LEVEL, (int) Math.round(b.doubleValue()));
+            app.updatePcVolume(); // tocando, já dá para ouvir como fica
+        });
+        level.disableProperty().bind(lower.selectedProperty().not());
+        lower.setOnAction(e -> { EditorApp.PREFS.putBoolean(com.emgn.newzeditor.io.PcVolume.PREF_ON, lower.isSelected()); app.updatePcVolume(); });
+        HBox levelRow = new HBox(8, level, lowerValue);
+        levelRow.setAlignment(Pos.CENTER_LEFT);
+        Label lowerHint = new Label(t("Com o vídeo tocando, os outros programas (Spotify, navegador…) ficam com este tanto do volume que tinham. Pausou, volta ao normal. O som do vídeo não muda."));
+        lowerHint.setWrapText(true);
+        lowerHint.getStyleClass().add("dica");
+        root.getChildren().add(group(t("Música do computador"), lower, levelRow, lowerHint));
 
         // ---- ver o Claude editando ao vivo
         javafx.scene.control.CheckBox live = new javafx.scene.control.CheckBox(t("Ver a IA editando ao vivo"));

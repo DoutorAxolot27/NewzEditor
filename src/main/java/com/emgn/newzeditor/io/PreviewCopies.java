@@ -10,9 +10,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 /**
@@ -32,6 +34,8 @@ public final class PreviewCopies {
     private final Consumer<Runnable> fx;
     private final Listener listener;
     private final Map<Path, Path> ready = new ConcurrentHashMap<>();
+    /** Cópia do jeito antigo (ou o próprio original) que toca enquanto a nova não fica pronta. */
+    private final Map<Path, Path> old = new ConcurrentHashMap<>();
     private final Set<Path> pending = ConcurrentHashMap.newKeySet();
     private final Set<Path> failed = ConcurrentHashMap.newKeySet();
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
@@ -52,6 +56,7 @@ public final class PreviewCopies {
         if (c != null && c.equals(cacheDir)) return;
         cacheDir = c;
         ready.clear();
+        old.clear();
         failed.clear();
     }
 
@@ -60,25 +65,56 @@ public final class PreviewCopies {
     }
 
     /**
-     * O arquivo que a prévia deve abrir: a cópia, se já existe; senão o original.
-     * Todo vídeo ganha uma cópia com todo quadro como quadro-chave (buscar qualquer ponto = ler 1 quadro), até 720p e 30
-     * quadros. É o que os editores abertos fazem (proxy "intra"). O MP4 exportado usa sempre o original.
+     * O arquivo que a prévia deve abrir: a cópia, se já existe; senão a do jeito antigo (toca lisa enquanto a nova é
+     * feita); senão o original. Todo vídeo ganha uma cópia de até 720p e 30 quadros, com um quadro-chave a cada meio
+     * segundo (buscar qualquer ponto = ler até 15 quadros pequenos). O MP4 exportado usa sempre o original.
      */
     public Path playable(Path original) {
         if (original == null) return null;
-        Path r = ready.get(original);
-        if (r != null) return r;
+        if (hasCopy(original)) return ready.get(original);
+        Path o = old.computeIfAbsent(original, k -> {
+            for (Path f : oldCopies(k)) if (Files.isRegularFile(f)) return f;
+            return k;
+        });
+        return o;
+    }
+
+    /** Já tem a cópia do jeito de hoje? */
+    public boolean hasCopy(Path original) {
+        if (original == null) return false;
+        if (ready.containsKey(original)) return true;
         Path c = target(original);
-        if (c == null) return original;
+        if (c == null) return false;
         for (Path f : VideoTraits.mayHaveAlpha(original) ? List.of(c, withAlpha(c)) : List.of(c)) {
             if (!Files.isRegularFile(f)) continue;
             ready.put(original, f);
-            return f;
+            dropOld(original); // a que estava em uso quando a nova ficou pronta não pôde ser apagada na hora
+            return true;
         }
-        return original;
+        return false;
     }
 
-    public boolean hasCopy(Path original) { return original != null && !playable(original).equals(original); }
+    /** As cópias dos jeitos antigos deste vídeo que ainda servem para tocar, da melhor para a pior. */
+    private List<Path> oldCopies(Path original) {
+        Path c = target(original);
+        if (c == null || isAudio(original)) return List.of();
+        String base = c.getFileName().toString().replace(COPY_TAG + ".mp4", "");
+        List<Path> out = new ArrayList<>();
+        // WebM e MOV: até a "-p3" a cópia perdia o fundo transparente
+        for (String s : VideoTraits.mayHaveAlpha(original) ? List.of("-p4" + VideoTraits.COPY_SUFFIX, "-p4.mp4") : List.of("-p4.mp4", "-p3.mp4")) out.add(c.resolveSibling(base + s));
+        return out;
+    }
+
+    /** Apaga as cópias dos jeitos antigos (uns 60 MB por minuto de vídeo). Arquivo em uso fica para a próxima vez. */
+    private void dropOld(Path original) {
+        Path c = target(original);
+        if (c == null || isAudio(original)) return;
+        String base = c.getFileName().toString().replace(COPY_TAG + ".mp4", "");
+        CompletableFuture.delayedExecutor(3, TimeUnit.SECONDS).execute(() -> {
+            for (String s : List.of(".mp4", "-p2.mp4", "-p3.mp4", "-p4.mp4", "-p4" + VideoTraits.COPY_SUFFIX))
+                try { Files.deleteIfExists(c.resolveSibling(base + s)); } catch (IOException ignored) { }
+        });
+    }
     public boolean pending(Path original) { return pending.contains(original); }
     public boolean failed(Path original) { return failed.contains(original); }
     /** Alguma cópia ainda sendo feita? */
@@ -96,20 +132,14 @@ public final class PreviewCopies {
             pending.remove(original);
             if (ok) ready.put(original, out); else failed.add(original);
             fx.accept(() -> listener.finished(original, ok));
+            if (ok) dropOld(original);
         });
     }
 
     public void close() { worker.shutdownNow(); }
 
     /** Muda quando o jeito de fazer a cópia de vídeo muda: a cópia antiga é refeita e apagada. */
-    static final String COPY_TAG = "-p3";
-    /** WebM e MOV: até a "-p3" a cópia perdia o fundo transparente. */
-    static final String COPY_TAG_ALPHA = "-p4";
-
-    private static String tag(Path original) {
-        String e = ext(original);
-        return e.equals("webm") || e.equals("mov") ? COPY_TAG_ALPHA : COPY_TAG;
-    }
+    static final String COPY_TAG = "-p5";
 
     private static Path withAlpha(Path copy) {
         String n = copy.getFileName().toString();
@@ -120,7 +150,7 @@ public final class PreviewCopies {
         Path dir = cacheDir;
         if (dir == null) return null;
         try {
-            return dir.resolve(MediaCache.key(original) + (isAudio(original) ? ".m4a" : tag(original) + ".mp4"));
+            return dir.resolve(MediaCache.key(original) + (isAudio(original) ? ".m4a" : COPY_TAG + ".mp4"));
         } catch (IOException e) {
             return null;
         }
@@ -144,12 +174,14 @@ public final class PreviewCopies {
         if (isAudio(original)) {
             cmd.addAll(List.of("-vn", "-map", "0:a:0"));
         } else {
-            // até 1280×720 e 30 quadros, todo quadro é quadro-chave para buscar na hora; mesmo tempo do original
+            // até 1280×720 e 30 quadros, mesmo tempo do original. Quadro-chave a cada 15: com todos os quadros-chave (até a
+            // "-p4") cada um tinha que caber sozinho em poucos bytes, e grama e folhas viravam borrões que mudavam a cada
+            // quadro. Assim a imagem fica como a do original, quase no mesmo tamanho, e buscar continua na hora
             cmd.addAll(List.of("-map", "0:v:0", "-map", "0:a:0?", "-vf",
                     "scale='min(1280,iw)':'min(720,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,fps=30," + (alpha.alpha() ? VideoTraits.PACK : "format=yuv420p")));
-            cmd.addAll(gpu ? List.of("-c:v", "h264_nvenc", "-preset", "p2", "-rc", "vbr", "-cq", "26", "-bf", "0")
-                    : List.of("-c:v", "libx264", "-preset", "veryfast", "-crf", "25"));
-            cmd.addAll(List.of("-g", "1", "-movflags", "+faststart"));
+            cmd.addAll(gpu ? List.of("-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", "19", "-b:v", "0")
+                    : List.of("-c:v", "libx264", "-preset", "veryfast", "-crf", "20"));
+            cmd.addAll(List.of("-maxrate", "30M", "-bufsize", "30M", "-bf", "0", "-g", "15", "-movflags", "+faststart"));
         }
         cmd.addAll(List.of("-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", "-f", "mp4", out.toString()));
         return cmd;
@@ -168,12 +200,6 @@ public final class PreviewCopies {
                 return false;
             }
             Files.move(part, out, StandardCopyOption.REPLACE_EXISTING);
-            // as cópias dos jeitos antigos (sem marca, "-p2") não servem mais: libera o espaço
-            String name = out.getFileName().toString();
-            if (!isAudio(original)) {
-                String base = MediaCache.key(original);
-                for (String old : List.of("", "-p2", "-p3")) if (!name.equals(base + old + ".mp4")) Files.deleteIfExists(out.resolveSibling(base + old + ".mp4"));
-            }
             return true;
         } catch (IOException e) {
             try { Files.deleteIfExists(part); } catch (IOException ignored) { }

@@ -126,7 +126,9 @@ final class ExportDialog {
     /** Pergunta onde salvar (.mp4, ou .m4a para só áudio) e exporta. */
     static void askFileAndExport(EditorApp app, Quality quality) {
         String ext = quality.audioOnly() ? ".m4a" : ".mp4";
-        Path suggested = Exporter.suggestedOutput(app.file, Exporter.exportFolderPref());
+        // a pasta das Configurações; sem ela, a última onde você salvou um vídeo, senão a pasta Vídeos
+        Path chosen = Exporter.exportFolderPref();
+        Path suggested = Exporter.suggestedOutput(app.file, chosen != null ? chosen : EditorApp.startFolder("ultimaPastaExportar", false).toPath());
         String name = suggested.getFileName().toString().replaceFirst("\\.mp4$", "") + ext;
         FileChooser fc = new FileChooser();
         fc.setTitle(quality.audioOnly() ? t("Exportar áudio") : t("Exportar MP4"));
@@ -134,11 +136,12 @@ final class ExportDialog {
                 ? new FileChooser.ExtensionFilter(t("Áudio M4A"), "*.m4a")
                 : new FileChooser.ExtensionFilter(t("Vídeo MP4"), "*.mp4"));
         try { Files.createDirectories(suggested.getParent()); } catch (java.io.IOException | RuntimeException ignored) { } // ex.: disco Z: desligado
-        Path initialDir = Files.isDirectory(suggested.getParent()) ? suggested.getParent() : app.file.getParent();
+        Path initialDir = Files.isDirectory(suggested.getParent()) ? suggested.getParent() : com.emgn.newzeditor.io.StartFolder.videos(); // disco desligado
         fc.setInitialDirectory(initialDir.toFile());
         fc.setInitialFileName(name);
         File f = fc.showSaveDialog(app.stage);
         if (f == null) return;
+        EditorApp.rememberFolder("ultimaPastaExportar", f);
         Path out = f.toPath();
         if (!out.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(ext)) out = out.resolveSibling(out.getFileName() + ext);
         Exporter.Settings settings = settingsFor(quality);
@@ -167,6 +170,7 @@ final class ExportDialog {
 
     static void export(EditorApp app, Path out, Consumer<String> onFinished, Exporter.Settings settings) {
         Project snapshot = ProjectFile.copy(app.project);
+        Path projectFile = app.file; // o usuário pode abrir outro projeto antes de acabar
         Exporter exporter = new Exporter(snapshot, app.file.getParent(), settings).withTextFrames(new TextFramesFx())
                 .withLevelSound(EditorApp.PREFS.getBoolean(PREF_LEVEL, true));
         long totalMs = new Timeline(snapshot).mainTotalMs();
@@ -246,6 +250,7 @@ final class ExportDialog {
                     openVideo.requestFocus();
                     app.log(t("Exportado: {0}", out.getFileName()), java.util.List.of(out.toAbsolutePath().toString()));
                     app.setStatus(t("MP4 exportado em {0} s", String.format(Locale.ROOT, "%.1f", secs)));
+                    if (!settings.audioOnly()) app.markExported(projectFile);
                 } else {
                     title.setText(finalErr.startsWith("Exportação cancelada") ? t("Cancelado") : t("Não deu para exportar"));
                     pct.setText("");

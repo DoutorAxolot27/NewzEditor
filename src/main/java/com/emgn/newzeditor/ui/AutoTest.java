@@ -172,6 +172,7 @@ final class AutoTest {
         after(400, () -> {
             playStartNanos = System.nanoTime();
             app.player.play();
+            if (EditorApp.PREFS.getBoolean(com.emgn.newzeditor.io.PcVolume.PREF_ON, true)) check(app.pcVolume.lastOrder().startsWith("baixa "), "deu play: a música do PC abaixa (" + app.pcVolume.lastOrder() + ")");
             waitEnd(0);
         });
     }
@@ -180,6 +181,7 @@ final class AutoTest {
         if (app.player.isPlaying() && waited < 20000) { after(100, () -> waitEnd(waited + 100)); return; }
         long wallMs = (System.nanoTime() - playStartNanos) / 1_000_000;
         app.player.setTickListener(null);
+        check(app.pcVolume.lastOrder().equals("volta"), "o vídeo parou: a música do PC volta");
         analyzePlayback(wallMs);
         after(300, () -> sharpTest(this::phaseB));
     }
@@ -500,6 +502,8 @@ final class AutoTest {
             double w0 = app.stage.getWidth();
             app.chrome.setMaximized(true);
             boolean grew = app.stage.getWidth() >= w0;
+            double tall = app.stage.getHeight(), screen = javafx.stage.Screen.getPrimary().getBounds().getHeight();
+            check(tall < screen, "maximizada, a janela não cobre a tela inteira: a barra de tarefas e as notificações aparecem (" + tall + " de " + screen + ")");
             app.chrome.setMaximized(false);
             check(grew && Math.abs(app.stage.getWidth() - w0) < 1, "maximizar e restaurar voltam ao mesmo tamanho");
             app.chrome.setMaximized(wasMax);
@@ -507,6 +511,9 @@ final class AutoTest {
             javafx.scene.layout.BorderPane er = app.editorRoot;
             double minTop = er.getTop().minWidth(-1), minAll = er.minWidth(-1);
             check(minAll <= 1280, "a janela cabe em 1280 px (mínimo " + Math.round(minAll) + " px; barra de cima " + Math.round(minTop) + " px)");
+            boolean whole = app.editorRoot.lookupAll(".menu-button").stream().filter(b -> b.isVisible() && b instanceof javafx.scene.control.MenuButton)
+                    .allMatch(b -> ((javafx.scene.control.MenuButton) b).getWidth() >= ((javafx.scene.control.MenuButton) b).prefWidth(-1) - 1);
+            check(whole, "nenhum botão com menu tem o nome cortado (\"Faixa\", \"Temas\")");
             shot("prova-janela.png");
             after(400, () -> {
                 press(KeyCode.F1);
@@ -846,8 +853,8 @@ final class AutoTest {
     private void lookTest(Runnable then) {
         line("");
         line("VISUAL NOVO E CLÁSSICO");
-        boolean was = app.theme.modern();
-        app.theme.setModern(true);
+        Theme.Look was = app.theme.look();
+        app.theme.setLook(Theme.Look.ORIGINAL);
         app.applyTheme();
         Theme.Style novo = app.theme.style();
         app.showDetails(EditorApp.POSITION_TAB);
@@ -862,11 +869,11 @@ final class AutoTest {
                     if (c.getBackground().getFills().stream().anyMatch(f -> f.getFill() instanceof javafx.scene.paint.LinearGradient)) { gradients++; line("   degradê em " + n); }
                 }
             check(seen > 20 && gradients == 0, "visual novo: nenhum botão ou caixa com degradê (" + seen + " conferidos)");
-            app.theme.setModern(false);
+            app.theme.setLook(Theme.Look.CLASSICO);
             app.applyTheme();
             after(500, () -> {
                 check(!root.getStyleClass().contains("visual-novo") && !(app.positionPanel.size.getSkin() instanceof FillSliderSkin), "visual clássico: volta como era antes");
-                app.theme.setModern(true);
+                app.theme.setLook(Theme.Look.ORIGINAL);
                 check(app.theme.style() == novo, "o visual novo lembra o estilo dele (" + novo.name() + ")");
                 app.applyTheme();
                 app.showDetails(EditorApp.SETTINGS_TAB);
@@ -877,19 +884,126 @@ final class AutoTest {
                     boolean kept = false;
                     if (root.lookup("#config-visual") instanceof javafx.scene.control.ComboBox<?> box) {
                         box.getSelectionModel().select(0);
-                        box.getSelectionModel().select(1);
+                        box.getSelectionModel().select(2);
                         boolean classic = !app.theme.modern();
                         box.getSelectionModel().select(0);
                         kept = classic && app.theme.modern() && app.theme.accent().equals(other);
                     }
                     check(kept, "trocar o visual nas Configurações e voltar não perde a cor escolhida");
                     app.theme.setAccent(mine);
-                    app.theme.setModern(was);
                     app.applyTheme();
-                    after(300, then);
+                    filmTest(() -> {
+                        app.theme.setLook(was);
+                        app.applyTheme();
+                        after(300, then);
+                    });
                 });
             });
         });
+    }
+
+    /** Tema Película: nos dois modos, com a fita e a claquete; ir e voltar não muda o Original. */
+    private void filmTest(Runnable then) {
+        line("");
+        line("TEMA PELÍCULA E BOTÃO TEMAS");
+        boolean wasDark = app.theme.dark();
+        var root = app.stage.getScene().getRoot();
+        String main = app.project.main.id;
+        double rowBefore = app.timelineView.rowHeightForTest(main);
+        String before = ProjectFile.toJson(app.project);
+        ThemeMenu menu = (ThemeMenu) root.lookup("#botao-temas");
+        check(menu != null && menu.cards.size() == 3, "o botão Temas está na barra de cima, com 3 temas");
+        if (menu == null) { then.run(); return; }
+        menu.show();
+        after(500, () -> {
+            var pop = menu.getItems().get(0).getParentPopup();
+            check(pop != null && pop.isShowing(), "o botão abre a janelinha dos temas");
+            menu.cards.get(Theme.Look.PELICULA).fire();
+            menu.dark.fire();
+            after(500, () -> {
+                check(pop != null && pop.isShowing(), "escolher um tema não fecha a janelinha (dá para experimentar)");
+                check(app.theme.film() && app.theme.dark() && root.getStyleClass().contains("visual-pelicula"), "Película escura ligada pelo botão");
+                check(app.theme.accent().hex().equals(app.theme.accentOf(Theme.Look.PELICULA).hex()), "cor de destaque do tema: " + app.theme.accent().name());
+                double row = app.timelineView.rowHeightForTest(main);
+                check(row > rowBefore + 10, String.format(java.util.Locale.ROOT, "a faixa principal cresceu para caber os furinhos (%.0f para %.0f px)", rowBefore, row));
+                if (pop != null) shotOf(pop, "prova-temas-menu.png");
+                after(400, () -> {
+                    menu.hide();
+                    app.showDetails(EditorApp.POSITION_TAB);
+                    app.player.seek(new com.emgn.newzeditor.model.Timeline(app.project).clipStartMs(1) + 900);
+                    after(600, () -> {
+                        shot("prova-pelicula-escuro.png");
+                        after(400, () -> {
+                            menu.light.fire();
+                            after(600, () -> {
+                                check(!app.theme.dark() && background().equals(javafx.scene.paint.Color.web(app.theme.style().light().fundo())), "Película clara: fundo de papel (" + background() + ")");
+                                shot("prova-pelicula-claro.png");
+                                after(400, () -> {
+                                    menu.cards.get(Theme.Look.ORIGINAL).fire();
+                                    if (wasDark) menu.dark.fire(); else menu.light.fire();
+                                    after(400, () -> {
+                                        check(app.theme.look() == Theme.Look.ORIGINAL && !root.getStyleClass().contains("visual-pelicula")
+                                                && app.timelineView.rowHeightForTest(main) == rowBefore, "voltar para o Original deixa tudo como era");
+                                        check(ProjectFile.toJson(app.project).equals(before), "trocar de tema não mexe no projeto");
+                                        edgeRollTest(then);
+                                    });
+                                });
+                            });
+                        });
+                    });
+                });
+            });
+        });
+    }
+
+    /** Agulha arrastada até a beirada com zoom: a timeline rola sozinha para a frente e para trás. */
+    private void edgeRollTest(Runnable then) {
+        line("");
+        line("AGULHA NA BEIRADA");
+        TimelineView tv = app.timelineView;
+        app.player.pause();
+        app.player.seek(0);
+        for (int i = 0; i < 6; i++) tv.zoom(1.5);
+        after(400, () -> {
+            double right = tv.rightEdgeForTest(), s0 = tv.scrollForTest();
+            tv.holdCursorForTest(right - 200, right - 4); // segura quase na beirada, sem mexer o mouse
+            after(900, () -> {
+                double s1 = tv.scrollForTest(), x = tv.cursorXForTest();
+                check(s1 > s0 + 50, String.format(java.util.Locale.ROOT, "segurar na beirada direita: a timeline anda sozinha (%.0f para %.0f ms)", s0, s1));
+                check(x <= right + 1 && x > right - 40, String.format(java.util.Locale.ROOT, "a agulha fica junto do mouse (x %.0f, beirada %.0f)", x, right));
+                tv.dropCursorForTest(right - 4);
+                after(500, () -> {
+                    double s2 = tv.scrollForTest();
+                    after(500, () -> {
+                        check(tv.scrollForTest() == s2, "soltou: para de andar e a tela não pula");
+                        tv.holdCursorForTest(right - 200, TimelineView.HEAD_W + 4);
+                        after(900, () -> {
+                            double s3 = tv.scrollForTest();
+                            check(s3 < s2 - 50, String.format(java.util.Locale.ROOT, "segurar na beirada esquerda: anda para trás (%.0f para %.0f ms)", s2, s3));
+                            tv.dropCursorForTest(right - 200);
+                            tv.fit();
+                            app.player.seek(0);
+                            after(300, then);
+                        });
+                    });
+                });
+            });
+        });
+    }
+
+    /** Preferências só na memória: o autoteste troca de tema à vontade e as do usuário ficam como estão, mesmo se ele parar no meio. */
+    static final class MemoryPrefs extends java.util.prefs.AbstractPreferences {
+        private final java.util.Map<String, String> map = new java.util.HashMap<>();
+        MemoryPrefs() { super(null, ""); }
+        @Override protected void putSpi(String k, String v) { map.put(k, v); }
+        @Override protected String getSpi(String k) { return map.get(k); }
+        @Override protected void removeSpi(String k) { map.remove(k); }
+        @Override protected void removeNodeSpi() { map.clear(); }
+        @Override protected String[] keysSpi() { return map.keySet().toArray(String[]::new); }
+        @Override protected String[] childrenNamesSpi() { return new String[0]; }
+        @Override protected java.util.prefs.AbstractPreferences childSpi(String name) { return new MemoryPrefs(); }
+        @Override protected void syncSpi() { }
+        @Override protected void flushSpi() { }
     }
 
     // ---------------- Ver em tela cheia: o próprio visor ocupando a tela
@@ -3098,6 +3212,17 @@ final class AutoTest {
                     "renomear muda o nome e a pasta (" + (renamed == null ? "falhou" : folder.relativize(renamed)) + ")");
             check(renamed != null && "Casa Nova Teste".equals(com.emgn.newzeditor.io.ProjectStore.describe(renamed).title()), "o cartão mostra o nome novo");
             check(renamed != null && Files.isRegularFile(renamed.getParent().resolve("midia/clipe de fora.mp4")), "a mídia de midia/ foi junto com a pasta");
+            if (renamed != null) {
+                app.home.setStatus(renamed, com.emgn.newzeditor.io.ProjectStatus.EDITED);
+                check(app.home.doneCount() == 1 && app.home.cardCount() == cards, "marcar \"Editado, falta exportar\" manda o cartão para baixo");
+                Path again = app.home.renameProject(renamed, "Casa Nova Teste");
+                check(renamed.equals(again) && app.home.doneCount() == 1, "a marca continua depois de renomear");
+                app.markExported(renamed);
+                check(com.emgn.newzeditor.io.ProjectStatus.of(renamed) == com.emgn.newzeditor.io.ProjectStatus.EXPORTED, "exportou o MP4: passa para Exportado");
+                app.home.setStatus(renamed, com.emgn.newzeditor.io.ProjectStatus.TO_EDIT);
+                check(app.home.doneCount() == 0, "voltar para \"Falta editar\" sobe o cartão");
+                app.home.setStatus(renamed, com.emgn.newzeditor.io.ProjectStatus.EDITED); // para o print
+            }
             after(600, () -> {
                 shot("prova-inicio-menu.png");
                 // abre o menu do "•••" e tira o print só dele (o print da janela não pega menus)
@@ -3174,6 +3299,12 @@ final class AutoTest {
             return;
         }
         app.dirty = false;
+        app.open(original);
+        long stopped = new Timeline(app.project).mainTotalMs() / 2;
+        app.player.seek(stopped);
+        app.showHome();
+        app.open(original);
+        check(stopped > 300 && Math.abs(app.player.positionMs() - stopped) < 50, "sair e abrir de novo volta para onde a agulha estava (" + Main.fmt(app.player.positionMs()) + ")");
         app.showHome();
         after(1500, () -> {
             check(app.shell.getChildren().contains(app.home), "o menu inicial aparece");

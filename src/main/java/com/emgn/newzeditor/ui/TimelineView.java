@@ -25,8 +25,6 @@ import javafx.scene.input.PickResult;
 import javafx.scene.layout.Pane;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.ArcType;
-import javafx.scene.text.Font;
-import javafx.scene.text.FontWeight;
 import javafx.scene.text.TextAlignment;
 
 import java.nio.file.Files;
@@ -204,7 +202,71 @@ public final class TimelineView extends Pane {
         relayout();
     }
 
-    public void setTheme(Theme t) { theme = t; draw(); }
+    public void setTheme(Theme t) { theme = t; relayout(); } // a fita de filme deixa a faixa principal mais alta
+
+    // ---------- tema Película: a faixa principal é uma fita de filme
+
+    /** Altura da borda da fita, onde ficam os furinhos; e a distância de um furinho ao outro. */
+    static final double FILM_H = 10, HOLE_STEP = 13;
+
+    boolean film() { return theme != null && theme.film(); }
+    /** Quanto a faixa principal cresce para caber a borda da fita (as miniaturas ficam do mesmo tamanho). */
+    private double filmExtra() { return film() ? 2 * FILM_H - 4 : 0; }
+    /** Distância da borda da faixa até o trecho. */
+    private double inset(Project.Track t) { return film() && t.main ? FILM_H : 2; }
+    /** Cantos: mais discretos na Película (os quadros da fita são retos: ver o desenho do trecho). */
+    private double arc(double r) { return film() ? r * 0.6 : r; }
+
+    /** A fita, do começo ao fim do vídeo, com os furinhos presos nela (rolando ou com zoom, eles andam junto). */
+    private void drawFilm(GraphicsContext g, double x0, double x1, double top, double hgt, double w) {
+        double left = Math.max(HEAD_W - 2, x0), right = Math.min(w, x1);
+        if (right <= left) return;
+        g.setFill(theme.filmEdge());
+        g.fillRect(left, top, right - left, hgt);
+        g.setFill(theme.filmHole());
+        double first = x0 + 4 + Math.max(0, Math.floor((left - x0 - 4) / HOLE_STEP)) * HOLE_STEP;
+        for (double x = first; x + 7 <= right; x += HOLE_STEP) {
+            g.fillRoundRect(x, top + 2.5, 7, 5, 2.5, 2.5);
+            g.fillRoundRect(x, top + hgt - 7.5, 7, 5, 2.5, 2.5);
+        }
+    }
+
+    /** A emenda entre dois trechos: um risco claro na fita, para o corte aparecer mesmo entre duas imagens escuras. */
+    private void drawSplice(GraphicsContext g, double x, double top, double hgt, boolean whole) {
+        g.setFill(theme.filmInk());
+        if (whole) g.fillRect(x - 1, top, 2, hgt);
+        else {
+            g.fillRect(x - 0.5, top, 1, FILM_H);
+            g.fillRect(x - 0.5, top + hgt - FILM_H, 1, FILM_H);
+        }
+    }
+
+    /** Quanto o braço da claquete está aberto (0 a 1): bate no corte, fica fechado um instante e abre de novo. */
+    static double clapOpen(long sinceCutMs) {
+        if (sinceCutMs < 0) return 1;
+        return clamp((sinceCutMs - 180) / 120.0, 0, 1);
+    }
+
+    /** A claquete da logo em cima da agulha. */
+    private void drawClapper(GraphicsContext g, double px) {
+        double open = clapOpen(timeline.sinceCutMs(positionMs));
+        Color ink = Color.web("#191815");
+        g.setFill(ink);
+        g.fillRect(px - 12, 12, 24, 12);
+        g.setFill(theme.accentColor());
+        g.fillRect(px - 11, 13, 22, 10);
+        g.save();
+        g.translate(px - 11, 12.5);
+        g.rotate(-17 * open);
+        g.setFill(ink);
+        g.fillRect(-1, -5.5, 24, 6);
+        g.setFill(theme.filmInk());
+        for (int i = 0; i < 3; i++) {
+            double x = 1.5 + i * 7.5;
+            g.fillPolygon(new double[]{x + 2, x + 5.5, x + 3.5, x}, new double[]{-4.5, -4.5, -0.5, -0.5}, 4);
+        }
+        g.restore();
+    }
 
     public void setPosition(long ms) {
         positionMs = ms;
@@ -407,7 +469,7 @@ public final class TimelineView extends Pane {
             Project.Track t = tr.get(i);
             boolean low = !t.main && (t.clips.isEmpty() ? project.isBelowMain(t)
                     : t.clips.stream().allMatch(c -> project.kindOf(c) != Project.TrackKind.VIDEO));
-            double hh = low ? audioH : videoH;
+            double hh = low ? audioH : videoH + (t.main ? filmExtra() : 0);
             rows.add(new Row(t, y, hh));
             y += hh + GAP;
         }
@@ -561,7 +623,7 @@ public final class TimelineView extends Pane {
         g.setFill(Color.color(a.getRed(), a.getGreen(), a.getBlue(), 0.12));
         g.fillRect(0, top, w, hh);
         g.setFill(theme.clipText());
-        g.setFont(Font.font("Segoe UI", 12));
+        g.setFont(theme.font(12));
         g.setTextBaseline(VPos.CENTER);
         g.setTextAlign(TextAlignment.LEFT);
         g.fillText("+ " + t("Faixa nova"), 10, top + hh / 2);
@@ -574,7 +636,7 @@ public final class TimelineView extends Pane {
         ghostForTest = new double[]{x, top, len, hh};
         Color accent = theme.accentColor();
         g.setFill(theme.surface().interpolate(accent, 0.45));
-        g.fillRoundRect(left, top, cw, hh, 8, 8);
+        g.fillRoundRect(left, top, cw, hh, arc(8), arc(8));
         Project.Clip c = new Project.Clip();
         c.sourceOutMs = Math.max(1, dropLen);
         if (dropFile != null && cache != null && dropKind != Project.TrackKind.TEXT) {
@@ -582,22 +644,22 @@ public final class TimelineView extends Pane {
             if (dropKind == Project.TrackKind.VIDEO) drawThumbs(g, c, dropFile, dropImage, x + 1, x + len - 1, top + 1, hh - 2);
             else {
                 byte[] wave = cache.wave(projectDir.resolve(".newz-cache"), dropFile);
-                if (wave != null && wave.length > 0) drawWave(g, c, wave, x + 1, x + len - 1, top + 16, hh - 17);
+                if (wave != null && wave.length > 0) drawWave(g, c, wave, x + 1, x + len - 1, top + 16, hh - 17, theme.dark());
             }
             g.setGlobalAlpha(1);
         }
         String text = (dropLabel == null ? "" : dropLabel + "  ·  ") + t("começa em {0}", Main.fmt(drop.startMs()));
         double tw = Math.min(cw, text.length() * 6.6 + 12);
         g.setFill(Color.color(0, 0, 0, 0.62));
-        g.fillRoundRect(left, top, tw, 17, 8, 8);
+        g.fillRoundRect(left, top, tw, 17, arc(8), arc(8));
         g.setFill(Color.WHITE);
-        g.setFont(Font.font("Segoe UI", 11));
+        g.setFont(theme.font(11));
         g.setTextBaseline(VPos.TOP);
         g.setTextAlign(TextAlignment.LEFT);
         fitText(g, text, left + 6, top + 2, tw - 8, 11);
         g.setStroke(accent);
         g.setLineWidth(2.5);
-        g.strokeRoundRect(left + 1, top + 1, cw - 2, hh - 2, 8, 8);
+        g.strokeRoundRect(left + 1, top + 1, cw - 2, hh - 2, arc(8), arc(8));
         g.setLineWidth(1);
     }
 
@@ -654,10 +716,10 @@ public final class TimelineView extends Pane {
         g.setStroke(theme.rulerTick());
         g.setLineWidth(1);
         g.setLineDashes(5, 4);
-        g.strokeRoundRect(r[0], r[1], r[2], r[3], 8, 8);
+        g.strokeRoundRect(r[0], r[1], r[2], r[3], arc(8), arc(8));
         g.setLineDashes((double[]) null);
         g.setFill(theme.ruler());
-        g.setFont(Font.font("Segoe UI", 12));
+        g.setFont(theme.font(12));
         g.setTextBaseline(VPos.CENTER);
         g.setTextAlign(TextAlignment.LEFT);
         g.fillText(label, r[0] + 10, r[1] + r[3] / 2);
@@ -910,9 +972,42 @@ public final class TimelineView extends Pane {
         }
         if (scrubbing) {
             // arrastando a agulha: guarda e trata no próximo quadro da tela (o mouse manda muito mais eventos que isso)
-            scrubMs = xToMs(e.getX());
-            frames.start();
+            scrubX = e.getX();
+            scrubMs = xToMs(inView(scrubX));
+            frames.start(); // fica ligado até soltar: na beirada a timeline rola sozinha (rollAtEdge)
         }
+    }
+
+    // ---------- agulha na beirada, com zoom: a timeline rola junto, para a frente ou para trás, enquanto você segura
+
+    /** A partir de quantos pixels da beirada ela começa a rolar, e a velocidade (px/s) quando o mouse está bem na beirada. */
+    static final double EDGE_PX = 36, EDGE_SPEED = 700;
+    /** Onde o mouse está arrastando a agulha (NaN = não está). */
+    private double scrubX = Double.NaN;
+    private long rollNs;
+
+    /** Velocidade da rolagem em px/s (negativa = para trás): começa devagar perto da beirada e cresce até 4x com o mouse para fora. */
+    static double edgeSpeed(double x, double left, double right) {
+        double in = x > right - EDGE_PX ? x - (right - EDGE_PX) : x < left + EDGE_PX ? x - (left + EDGE_PX) : 0;
+        return clamp(in / EDGE_PX, -4, 4) * EDGE_SPEED;
+    }
+
+    /** A agulha arrastada nunca sai da parte visível: na beirada é a timeline que anda por baixo dela. */
+    private double inView(double x) {
+        double margin = Math.max(1, pxPerMs); // pelo menos 1 ms para dentro: ao soltar, a tela não pula
+        double left = fit || scrollMs <= 0 ? HEAD_W : HEAD_W + margin;
+        return clamp(x, left, Math.max(left, fit ? x : canvas.getWidth() - RIGHT - margin));
+    }
+
+    private void rollAtEdge(long now) {
+        double dt = rollNs == 0 ? 0 : Math.min(0.05, (now - rollNs) / 1e9);
+        rollNs = now;
+        if (!scrubbing || fit || Double.isNaN(scrubX) || dt <= 0) return;
+        double speed = edgeSpeed(scrubX, HEAD_W, canvas.getWidth() - RIGHT);
+        if (speed == 0) return;
+        double before = scrollMs;
+        setScroll(scrollMs + speed * dt / pxPerMs);
+        if (scrollMs != before) scrubMs = xToMs(inView(scrubX));
     }
 
     /** Agulha arrastada: posição ainda não tratada (-1 = nada). */
@@ -951,10 +1046,13 @@ public final class TimelineView extends Pane {
             return;
         }
         if (scrubbing) {
+            long at = xToMs(inView(e.getX())); // posição exata ao soltar
             scrubbing = false;
             scrubMs = -1;
+            scrubX = Double.NaN;
+            rollNs = 0;
             if (grab == null) frames.stop();
-            onSeek.accept(xToMs(e.getX())); // posição exata ao soltar
+            onSeek.accept(at);
         }
         if (grab == null) return;
         Grab g = grab;
@@ -1028,14 +1126,14 @@ public final class TimelineView extends Pane {
     /** Etiqueta com os tempos do arrasto, perto do mouse. */
     private void drawDragBadge(GraphicsContext g, double w, double h) {
         if (dragBadge == null || dragBadge.isEmpty() || !dragging) return;
-        g.setFont(Font.font("Segoe UI", FontWeight.BOLD, 12));
+        g.setFont(theme.bold(12));
         g.setTextBaseline(VPos.CENTER);
         g.setTextAlign(TextAlignment.LEFT);
         double bw = dragBadge.length() * 7.0 + 16, bh = 24;
         double bx = Math.max(HEAD_W + 4, Math.min(w - bw - 4, pendX + 14));
         double by = Math.max(RULER_H + 4, Math.min(h - bh - 4, pendY - bh - 12));
         g.setFill(dragError != null ? theme.error() : Color.color(0, 0, 0, 0.78));
-        g.fillRoundRect(bx, by, bw, bh, 10, 10);
+        g.fillRoundRect(bx, by, bw, bh, arc(10), arc(10));
         g.setFill(Color.WHITE);
         g.fillText(dragBadge, bx + 8, by + bh / 2);
     }
@@ -1046,6 +1144,7 @@ public final class TimelineView extends Pane {
     private List<Long> snapCache;
     private final javafx.animation.AnimationTimer frames = new javafx.animation.AnimationTimer() {
         @Override public void handle(long now) {
+            rollAtEdge(now);
             if (scrubMs >= 0) {
                 long ms = scrubMs;
                 scrubMs = -1;
@@ -1255,6 +1354,17 @@ public final class TimelineView extends Pane {
     void releaseForTest(double x, double y, boolean alt) { fire(MouseEvent.MOUSE_RELEASED, x, y, alt); }
     void pressForTest(double x, double y, boolean alt) { fire(MouseEvent.MOUSE_PRESSED, x, y, alt); }
     void moveForTest(double x, double y, boolean alt) { fire(MouseEvent.MOUSE_DRAGGED, x, y, alt); }
+
+    /** Para o autoteste: segura a agulha arrastada em x (o mouse parado); {@link #dropCursorForTest} solta. */
+    void holdCursorForTest(double from, double x) {
+        fire(MouseEvent.MOUSE_PRESSED, from, RULER_H / 2, false);
+        fire(MouseEvent.MOUSE_DRAGGED, x, RULER_H / 2, false);
+    }
+    void dropCursorForTest(double x) { fire(MouseEvent.MOUSE_RELEASED, x, RULER_H / 2, false); }
+    double scrollForTest() { return scrollMs; }
+    double rightEdgeForTest() { return canvas.getWidth() - RIGHT; }
+    double rowHeightForTest(String track) { return rows.stream().filter(r -> r.track() != null && r.track().id.equals(track)).mapToDouble(Row::h).findFirst().orElse(0); }
+    double cursorXForTest() { return msToX(positionMs); }
 
     /**
      * Mede o arrastar da agulha na régua como um mouse rápido: 8 eventos por quadro da tela.
@@ -1478,16 +1588,21 @@ public final class TimelineView extends Pane {
         GraphicsContext g = cursorLayer.getGraphicsContext2D();
         double w = cursorLayer.getWidth(), h = cursorLayer.getHeight();
         if (Double.isNaN(cursorDrawnX)) g.clearRect(0, 0, w, h);
-        else g.clearRect(cursorDrawnX - 8, 0, 16, h);
+        else g.clearRect(cursorDrawnX - 16, 0, 32, h); // cabe a claquete, com o braço aberto
         cursorDrawnX = Double.NaN;
         if (theme == null || timeline == null) return;
         double px = msToX(positionMs);
         if (px < HEAD_W - 1 || px > w) return;
         g.setStroke(theme.playhead());
         g.setLineWidth(2);
-        g.strokeLine(px, 2, px, h);
-        g.setFill(theme.playhead());
-        g.fillPolygon(new double[]{px - 6, px + 6, px}, new double[]{2, 2, 10}, 3);
+        if (film()) {
+            g.strokeLine(px, RULER_H, px, h);
+            drawClapper(g, px);
+        } else {
+            g.strokeLine(px, 2, px, h);
+            g.setFill(theme.playhead());
+            g.fillPolygon(new double[]{px - 6, px + 6, px}, new double[]{2, 2, 10}, 3);
+        }
         g.setLineWidth(1);
         cursorDrawnX = px;
     }
@@ -1517,7 +1632,7 @@ public final class TimelineView extends Pane {
 
     private void drawMarkers(GraphicsContext g, double w, double h) {
         if (project == null || project.markers.isEmpty()) return;
-        g.setFont(Font.font("Segoe UI", FontWeight.BOLD, 10));
+        g.setFont(theme.bold(10));
         g.setTextAlign(TextAlignment.CENTER);
         g.setTextBaseline(VPos.CENTER);
         for (int i = 0; i < project.markers.size(); i++) {
@@ -1543,11 +1658,11 @@ public final class TimelineView extends Pane {
             g.setLineDashes((double[]) null);
             g.setFill(c);
             g.fillRect(x, 3, 2, RULER_H - 3); // mastro
-            g.fillRoundRect(x, 3, FLAG_W, FLAG_H, 5, 5);
+            g.fillRoundRect(x, 3, FLAG_W, FLAG_H, arc(5), arc(5));
             if (m.id.equals(selectedMarker)) {
                 g.setStroke(Color.WHITE);
                 g.setLineWidth(1.5);
-                g.strokeRoundRect(x, 3, FLAG_W, FLAG_H, 5, 5);
+                g.strokeRoundRect(x, 3, FLAG_W, FLAG_H, arc(5), arc(5));
             }
             g.setFill(Color.web("#14161a"));
             g.fillText(String.valueOf(i + 1), x + FLAG_W / 2 + 1, 3 + FLAG_H / 2);
@@ -1577,7 +1692,7 @@ public final class TimelineView extends Pane {
     private void drawRuler(GraphicsContext g, double w) {
         g.setFill(headerBg());
         g.fillRect(0, 0, w, RULER_H);
-        g.setFont(Font.font("Segoe UI", 11));
+        g.setFont(theme.font(11));
         g.setTextAlign(TextAlignment.LEFT);
         long step = niceStep(pxPerMs);
         long first = (long) Math.floor(scrollMs / step) * step;
@@ -1605,15 +1720,15 @@ public final class TimelineView extends Pane {
         g.setFill(headerBg());
         g.fillRect(0, top, HEAD_W - 2, hgt);
         if (selected) {
-            g.setFill(theme.accentColor());
+            g.setFill(film() ? theme.outline() : theme.accentColor());
             g.fillRect(0, top, 3, hgt);
         }
         g.setTextBaseline(VPos.TOP);
         g.setTextAlign(TextAlignment.LEFT);
-        g.setFont(Font.font("Segoe UI", FontWeight.BOLD, 11));
+        g.setFont(theme.bold(11));
         g.setFill(theme.ruler());
         g.fillText(tag, 10, top + 6);
-        g.setFont(Font.font("Segoe UI", 12));
+        g.setFont(theme.font(12));
         g.setFill(theme.clipText());
         double tx = tag.isEmpty() ? 10 : 10 + tag.length() * 8 + 6;
         // faixa baixa: os botões ficam na mesma linha do nome, então o nome para antes deles
@@ -1633,7 +1748,7 @@ public final class TimelineView extends Pane {
     private void drawCaptionRow(GraphicsContext g, double top, double hgt, double w) {
         g.setFill(laneBg());
         g.fillRect(HEAD_W, top, w - HEAD_W, hgt);
-        g.setFont(Font.font("Segoe UI", 11));
+        g.setFont(theme.font(11));
         g.setTextBaseline(VPos.TOP);
         for (Project.Caption c : project.captions) {
             long s = timeline.captionStartMs(c), e = timeline.captionEndMs(c);
@@ -1641,16 +1756,20 @@ public final class TimelineView extends Pane {
             double x0 = msToX(s), x1 = msToX(e);
             if (x1 < HEAD_W || x0 > w) continue;
             g.setFill(problemIds.contains(c.id) ? theme.error() : theme.caption());
-            g.fillRoundRect(x0, top + 2, Math.max(2, x1 - x0), hgt - 4, 12, 12);
+            g.fillRoundRect(x0, top + 2, Math.max(2, x1 - x0), hgt - 4, arc(12), arc(12));
+            if (film()) {
+                g.setFill(theme.ruler());
+                g.fillRect(x0, top + hgt - 4, Math.max(2, x1 - x0), 2);
+            }
             if (c.id.equals(selectedCaption)) {
-                g.setStroke(theme.playhead());
+                g.setStroke(theme.outline());
                 g.setLineWidth(2);
-                g.strokeRoundRect(x0, top + 2, Math.max(2, x1 - x0), hgt - 4, 12, 12);
+                g.strokeRoundRect(x0, top + 2, Math.max(2, x1 - x0), hgt - 4, arc(12), arc(12));
                 g.setLineWidth(1);
             }
             g.setFill(theme.captionText());
             fitText(g, c.text.replace('\n', ' '), x0 + 5, top + 6, x1 - x0 - 8, 11);
-            drawFlash(g, c.id, x0, top + 2, Math.max(2, x1 - x0), hgt - 4, 12);
+            drawFlash(g, c.id, x0, top + 2, Math.max(2, x1 - x0), hgt - 4, arc(12));
         }
         drawHeader(g, t("Legendas"), "T", top, hgt, false);
     }
@@ -1679,16 +1798,20 @@ public final class TimelineView extends Pane {
         boolean open = t.main && drop != null && drop.main();
         double push = open ? Math.max(6, dropLen * pxPerMs) : 0;
         double back = open ? Math.max(0, msToX(drop.startMs()) + Math.min(push, 160) - (w - RIGHT)) : 0;
+        double in = inset(t);
+        boolean film = film() && t.main && timeline.mainTotalMs() > 0;
+        if (film) drawFilm(g, msToX(0) - back, msToX(timeline.mainTotalMs()) + push - back, top, hgt, w);
         for (int i = 0; i < t.clips.size(); i++) {
             Project.Clip c = t.clips.get(i);
             long s = clipStart(t, i);
             double move = open ? (i >= drop.mainIndex() ? push : 0) - back : 0;
             double x0 = msToX(s) + move, x1 = msToX(s + c.durationMs()) + move;
             if (x1 < HEAD_W || x0 > w) continue;
-            drawClip(g, t, c, i, x0, x1, top + 2, hgt - 4);
+            drawClip(g, t, c, i, x0, x1, top + in, hgt - 2 * in);
+            if (film && i > 0) drawSplice(g, x0, top, hgt, x1 - x0 > 14);
         }
         g.setGlobalAlpha(1);
-        if (open) drawGhost(g, msToX(drop.startMs()) - back, push, top + 2, hgt - 4);
+        if (open) drawGhost(g, msToX(drop.startMs()) - back, push, top + in, hgt - 2 * in);
         if (t.locked) {
             g.setStroke(theme.rulerTick());
             for (double x = HEAD_W - hgt; x < w; x += 14) g.strokeLine(x, top + hgt, x + hgt, top);
@@ -1709,7 +1832,7 @@ public final class TimelineView extends Pane {
             drawButton(g, what, buttonX(i), buttonY(top, hgt), on);
         }
         if (hgt >= 46 && t.volume != null && Math.abs(t.volume - 1) > 0.001) {
-            g.setFont(Font.font("Segoe UI", 10));
+            g.setFont(theme.font(10));
             g.setFill(theme.ruler());
             g.setTextBaseline(VPos.TOP);
             g.fillText(Math.round(t.volume * 100) + "%", 10, top + hgt - BTN - 3);
@@ -1719,6 +1842,7 @@ public final class TimelineView extends Pane {
     /** Cor por tipo, em tons suaves: vídeo principal (destaque), vídeo por cima (segunda cor do estilo ou roxo),
      *  imagem (âmbar), áudio (verde). */
     private Color clipColor(Project.Track t, Project.Clip c, int i) {
+        if (theme.film()) return t.main ? theme.filmFrame() : theme.label(); // o tipo aparece na borda de baixo (typeColor)
         Color base = theme.surface();
         double k = theme.dark() ? 0.34 : 0.24;
         Project.Media m = project.media(c.mediaId);
@@ -1730,6 +1854,17 @@ public final class TimelineView extends Pane {
         return theme.clipFill(i);
     }
 
+    /** Película: a cor do tipo, na borda de baixo da etiqueta: imagem (âmbar), som (verde), texto (tinta), vídeo por cima (azul). */
+    private Color typeColor(Project.Clip c) {
+        Project.Media m = project.media(c.mediaId);
+        if (m != null && MediaPaths.anyLength(m.path)) return Color.web("#c98f2e");
+        return switch (project.kindOf(c)) {
+            case AUDIO -> Color.web("#6f9320");
+            case TEXT -> theme.ruler();
+            default -> Color.web("#4b83a6");
+        };
+    }
+
     /** Altura da onda embaixo das miniaturas do vídeo: cresce junto com a faixa (18 px na altura normal). */
     static double waveStripH(double hgt) { return Math.max(18, Math.round(hgt * 0.3)); }
 
@@ -1738,7 +1873,9 @@ public final class TimelineView extends Pane {
         if (!t.main && cw < 6) { x0 = (x0 + x1) / 2 - 4; cw = 6; } // item fininho: aparece com 6 px para dar para ver e pegar
         Color fill = problemIds.contains(c.id) ? theme.error() : clipColor(t, c, i);
         g.setFill(fill);
-        double rad = Math.min(CLIP_R, cw / 2);
+        boolean onFilm = theme.film() && t.main; // em cima da fita (preta) tudo o que se escreve é claro
+        double rad = onFilm ? 0 : Math.min(arc(CLIP_R), cw / 2); // quadro de filme tem canto reto
+        Color ink = onFilm ? theme.filmInk() : theme.clipText();
         g.fillRoundRect(x0 + 1, top, cw, hgt, rad * 2, rad * 2);
 
         // sem recorte: miniaturas e onda já são desenhadas só dentro do trecho;
@@ -1759,21 +1896,21 @@ public final class TimelineView extends Pane {
             if (wave != null && wave.length > 0) {
                 double wy = thumbH > 0 ? top + thumbH : top + 16;
                 double wh = top + hgt - wy;
-                drawWave(g, c, wave, x0 + 1, x1 - 1, wy, wh);
+                drawWave(g, c, wave, x0 + 1, x1 - 1, wy, wh, onFilm || theme.dark());
             }
         }
         // nome por cima
-        g.setFont(Font.font("Segoe UI", 11));
+        g.setFont(theme.font(11));
         g.setTextBaseline(VPos.TOP);
         g.setTextAlign(TextAlignment.LEFT);
         String name = c.id + (c.speed != null && c.speed != 1 ? "  " + speedLabel(c.speed()) : "") + (c.label != null ? "  " + c.label : c.isText() ? "  " + c.text.content.replace('\n', ' ') : "");
         g.setFill(Color.color(0, 0, 0, thumbH > 0 ? 0.45 : 0));
         if (thumbH > 0) g.fillRect(x0 + 1, top, Math.min(cw, name.length() * 6.6 + 10), 16);
-        g.setFill(thumbH > 0 ? Color.WHITE : theme.clipText());
+        g.setFill(thumbH > 0 ? Color.WHITE : ink);
         double nameX = x0 + 6;
         if (linkedIds.contains(c.id) && cw > 30) {
             // correntinha: este item anda junto com o vídeo (ou o áudio) dele
-            g.setStroke(thumbH > 0 ? Color.WHITE : theme.clipText());
+            g.setStroke(thumbH > 0 ? Color.WHITE : ink);
             g.setLineWidth(1.4);
             g.strokeRoundRect(nameX, top + 5, 7, 5, 4, 4);
             g.strokeRoundRect(nameX + 4.5, top + 5, 7, 5, 4, 4);
@@ -1782,8 +1919,12 @@ public final class TimelineView extends Pane {
         }
         fitText(g, name, nameX, top + 2, cw - 10 - (nameX - x0 - 6), 11);
         if (kind == Project.TrackKind.VIDEO && thumbH > 0) {
-            g.setFill(theme.clipSubtext());
+            g.setFill(onFilm ? ink : theme.clipSubtext());
             fitText(g, t("orig. {0} → {1}", Main.fmt(c.sourceInMs), Main.fmt(c.sourceOutMs)), x0 + 6, top + hgt - 15, cw - 10, 11);
+        }
+        if (theme.film() && !t.main) {
+            g.setFill(typeColor(c));
+            g.fillRect(x0 + 1, top + hgt - 3, cw, 3);
         }
         drawFades(g, c, x0 + 1, x0 + 1 + cw, top, hgt);
         roundCorners(g, x0 + 1, top, cw, hgt, rad);
@@ -1796,9 +1937,9 @@ public final class TimelineView extends Pane {
             String tag = c.groupId.toUpperCase(java.util.Locale.ROOT);
             double tw = tag.length() * 6.5 + 8;
             if (cw > tw + 30) {
-                g.fillRoundRect(x0 + cw - tw - 3, top + 2, tw, 14, 6, 6);
+                g.fillRoundRect(x0 + cw - tw - 3, top + 2, tw, 14, arc(6), arc(6));
                 g.setFill(Theme.textOn(gc));
-                g.setFont(Font.font("Segoe UI", FontWeight.BOLD, 10));
+                g.setFont(theme.bold(10));
                 g.fillText(tag, x0 + cw - tw + 1, top + 3);
             }
             if (c.groupId.equals(insideGroup)) {
@@ -1813,7 +1954,7 @@ public final class TimelineView extends Pane {
 
         if (c.id.equals(selectedClip) || selection.contains(c.id)) {
             // escolhido: contorno claro e grosso, como nos editores de vídeo do Windows
-            g.setStroke(theme.playhead());
+            g.setStroke(onFilm ? theme.accentColor() : theme.outline());
             g.setLineWidth(2.5);
             g.strokeRoundRect(x0 + 2, top + 1, cw - 2, hgt - 2, rad * 2, rad * 2);
             g.setLineWidth(1);
@@ -2004,9 +2145,9 @@ public final class TimelineView extends Pane {
         @Override protected boolean removeEldestEntry(Map.Entry<Path, Image> e) { return size() > com.emgn.newzeditor.io.PerfProfile.current().thumbCache(); }
     };
 
-    private void drawWave(GraphicsContext g, Project.Clip c, byte[] wave, double x0, double x1, double top, double h) {
+    private void drawWave(GraphicsContext g, Project.Clip c, byte[] wave, double x0, double x1, double top, double h, boolean light) {
         if (h < 4) return;
-        g.setFill(theme.dark() ? Color.color(1, 1, 1, 0.55) : Color.color(0, 0, 0, 0.45));
+        g.setFill(light ? Color.color(1, 1, 1, 0.55) : Color.color(0, 0, 0, 0.45));
         double mid = top + h / 2;
         double from = Math.max(x0, HEAD_W), to = Math.min(x1, canvas.getWidth());
         double msPerPx = c.speed() / pxPerMs; // no original (com a velocidade)
@@ -2044,8 +2185,9 @@ public final class TimelineView extends Pane {
     private void drawButton(GraphicsContext g, String what, double x, double y, boolean on) {
         g.setFill(on ? (what.equals("mudo") ? Color.web("#d64550") : what.equals("solo") ? Color.web("#f0c36d") : theme.accentColor())
                 : theme.trackButton());
-        g.fillRoundRect(x, y, BTN, BTN, 5, 5);
-        Color ink = on ? (what.equals("solo") ? Color.web("#0b0d10") : theme.modern() ? Color.WHITE : Color.web("#0b0d10")) : theme.ruler();
+        g.fillRoundRect(x, y, BTN, BTN, 6, 6);
+        Color ink = !on ? theme.ruler() : what.equals("solo") || (film() && !what.equals("mudo")) ? Color.web("#0b0d10")
+                : theme.modern() ? Color.WHITE : Color.web("#0b0d10");
         g.setStroke(ink);
         g.setFill(ink);
         g.setLineWidth(1.4);
@@ -2063,7 +2205,7 @@ public final class TimelineView extends Pane {
                 g.fillRoundRect(cx - 5.5, cy - 1, 11, 8, 2, 2);
             }
             default -> {
-                g.setFont(Font.font("Segoe UI", FontWeight.BOLD, 11));
+                g.setFont(theme.bold(11));
                 g.setTextAlign(TextAlignment.CENTER);
                 g.setTextBaseline(VPos.CENTER);
                 g.fillText(what.equals("mudo") ? "M" : "S", cx, cy);

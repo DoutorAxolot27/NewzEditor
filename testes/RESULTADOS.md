@@ -1,5 +1,46 @@
 # Resultados dos testes
 
+## 22/12/2026 (48): visor nítido tocando, projeto reabre onde parou, música do PC abaixa no play e barra de tarefas livre
+
+Pedido: uma gravação da tela com o visor "pixelizando partes aleatórias"; botões quadrados demais na Película; o projeto voltava para o começo ao reabrir; abaixar a música do computador enquanto o vídeo toca; e, com o editor aberto, não apareciam notificações nem a barra de tarefas (que se esconde sozinha).
+
+**Visor.** A gravação mostrou a grama virando borrão, e borrões diferentes a cada quadro. Causa: na cópia leve todo quadro era quadro-chave, e cada um tinha que caber sozinho em poucos bytes. Medido em 10 s do vídeo do carrinho (semelhança com o original, SSIM; quanto mais perto de 1, melhor):
+
+| Receita da cópia | Semelhança | Tamanho por minuto |
+| --- | --- | --- |
+| antes: todo quadro é quadro-chave, `-cq 26` | 0,880 | 56 MB |
+| agora: um quadro-chave a cada 15, `-cq 19` | 0,924 | 75 MB |
+
+- No vídeo inteiro, a cópia passou de 539 para 749 MB (9 min). As duas gravações do projeto (13 min) ficaram prontas em cerca de 1 min, com a placa de vídeo.
+- A cópia antiga toca até a nova ficar pronta e depois é apagada (`PreviewCopyTest`).
+- Tocando a cópia do projeto do carrinho em 0:00 e 1:20 (14 s cada): imagem e som separados por no máximo 17 ms, nenhuma parada.
+
+**Projeto reabre onde parou.** A agulha volta para onde estava, junto com o zoom.
+
+**Música do PC.** Deu play, os outros programas ficam com 20 % do volume que tinham (muda em Configurações > Música do computador, dá para desligar); pausou, voltam em uns 0,6 s. É o volume por programa do Windows; o som do editor e os avisos do Windows não mudam. Quem mexe é um ajudante de 12 KB (`ajudantes/SomDoPC.cs`). `PcVolumeTest`, com um programa de teste mudo no misturador de verdade: abaixa e volta; play e pausa rápidos; editor cai; ajudante fechado à força; programa fecha no meio e abre de novo. Quem mexer no volume à mão com o vídeo tocando fica com o que escolheu.
+
+**Barra de tarefas e notificações.** Com a barra que se esconde, a área livre é a tela inteira, e a janela maximizada ficava do tamanho exato dela: tela cheia para o Windows. Agora sobram 2 pixels embaixo.
+Provado com o Windows: com a versão antiga na frente ele respondia "tela cheia" (estado 2, janela de 2560×1080); com a nova, "notificações liberadas" (estado 5, 2560×1078).
+
+**Película.** Cantos de 6 px nos botões, caixas e painéis e de 4 nas peças pequenas; o botão de tocar virou um retângulo baixo (42×32). O botão "Faixa" da timeline não aparece mais cortado ("Fai…").
+
+**No caminho.** O ajudante, testado à mão sem o limite "só este programa", mexeu por uns 3 s no volume de dois programas abertos de verdade e devolveu os dois a 100 %. No `PcVolumeTest` ele só mexe no programa de teste.
+
+197 testes automáticos OK (9 novos). Autoteste completo da versão final: 438 OK, nenhuma falha (na rodada anterior, com outro teste rodando ao mesmo tempo, um item dos vídeos por cima com a agulha parada falhou; sozinho passou nas duas vezes). Não testado: mouse de verdade na barra de tarefas e uma música tocando de verdade no Spotify ou no navegador.
+
+## 22/12/2026 (47): tema Película, botão Temas, projetos já editados, última pasta e agulha que rola a timeline
+
+Pedido: um design próprio (o 3º desenho, "Película") sem perder o original, com um botão de temas e os modos claro e escuro; marcar no menu inicial o que já foi editado e falta exportar; as janelas de arquivo abrirem na última pasta usada ou em Vídeos, nunca na do projeto; e a timeline andar junto quando a agulha chega na beirada.
+
+- **Tema Película**: a faixa principal é uma fita de filme (furinhos presos à timeline, emenda clara no corte), a agulha é a claquete da logo, que bate em cada corte; cantos retos, papel e tinta. Tudo sai da posição da agulha, sem temporizador novo. A faixa principal cresce de 56 para 72 px e as miniaturas ficam do mesmo tamanho. Letra Bahnschrift, que já vem no Windows 10 e 11 (sem ela, Segoe UI).
+- **Botão Temas** (editor e menu inicial): Original, Película e Clássico, com claro/escuro, estilo e cor; não fecha ao escolher. Cada tema lembra as suas cores.
+- **Já editados**: botão direito (ou •••) no cartão > "Editado, falta exportar" ou "Exportado". O cartão desce para "Já editados". Exportar o MP4 passa de um para o outro. A marca fica ao lado do projeto e acompanha a pasta ao renomear.
+- **Última pasta**: abrir projeto, importar mídia, achar mídia sumida, exportar e vincular pasta. Para mídia, uma pasta de dentro do editor não conta como última. A janela de exportar deixou de começar em `exportado/` do projeto (pelo terminal continua lá).
+- **Agulha na beirada**: com zoom, segurar a agulha a menos de 36 px da beirada rola a timeline para a frente ou para trás, mais rápido quanto mais para fora. Ao soltar, a tela não pula.
+- **Achados no caminho**: o tempo total aparecia cortado com "…" quando faltava espaço, e o nome "NewzEditor" ficava no alto da barra, não no meio. O autoteste mexia nas cores guardadas do usuário (e as deixava trocadas se fosse interrompido): agora usa preferências só na memória. `NEWZ_AUTOTESTE_QUIETO=1` roda com a janela fora da tela e sem som.
+
+188 testes automáticos OK (6 novos: marca do projeto, última pasta, pasta Vídeos pelo registro, velocidade na beirada, claquete no corte). Autoteste completo: 433 OK, nenhuma falha; partes `visual` e `projeto` também no `NewzEditor.exe` final. Não testado: mouse de verdade, as janelas de arquivo do Windows abertas e a Película num projeto comprido.
+
 ## 22/12/2026 (46): uma imagem com defeito pequeno derrubava a exportação inteira (bug 11)
 
 Pedido: exportar com a logo do iFood (um WebP com nome de `.png` e EXIF estragado, que abre normal), dizer o nome do arquivo quando uma mídia não puder ser lida e fazer o `validar` avisar.
