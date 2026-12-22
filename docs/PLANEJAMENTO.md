@@ -213,10 +213,14 @@ No NewzEditor (Java):
 1. **Bugs** (feito em 21/12/2026, ver `testes/RESULTADOS.md` (42)): MP4 com a imagem atrasando a cada corte (régua de
    quadros + som do tamanho da imagem), janela parada esperando o disco (`io/FileExists`), aviso único de mídias sumidas,
    pastas vinculadas listando por fora, fase `fimdetrecho`. Falta: os bugs da timeline que o usuário ainda vai detalhar.
-2. **Design novo único** (próximo): botões e janela num visual só, com base nos projetos da APSO STUDIO (site da EMGN:
-   roxo #6A32F0 / #7F47FF, fundo #121212 / #1F1F1F, linha #2E2E2E, cantos de 8 px) e no estilo do canal; sem o degradê
-   de hoje. O visual atual continua como opção nas Configurações.
-3. Depois: vídeos por cima no leitor novo da prévia.
+2. **Design novo único** (feito em 21/12/2026, `testes/RESULTADOS.md` (43)): botões, réguas, caixas e listas num visual só,
+   sem degradê, com as cores do site da EMGN (roxo #7F47FF, fundo #121212, cantos de 8 px). O de antes está em
+   Configurações > Aparência > Visual > Clássico.
+3. **Pedidos de 21/12/2026** (feitos, (43)): desfocar uma parte acompanha o mouse, tirar mídia da biblioteca, prévia de onde o
+   item vai cair, tela cheia direta no lugar do botão Prévia, visor nítido, autoteste em partes, memória menor, nome e
+   logo no Windows.
+4. Próximo: vídeos por cima no leitor novo da prévia (ainda usam o player do JavaFX: `LayerPlayer`; ao fechar um deles a
+   janela às vezes para uns 0,4 s) e os bugs da timeline que o usuário ainda vai detalhar.
 
 ## Decisões tomadas
 

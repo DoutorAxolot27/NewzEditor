@@ -104,7 +104,7 @@ Dentro do `transform`, `"crop": [esquerda, em cima, direita, embaixo]` diz quant
 
 - Sem recorte = sem o campo (ou `[0,0,0,0]`, que o editor não grava).
 - O recorte vem antes do tamanho, da distorção, do espelho e do giro (é recortado na imagem, e o que sobra se mexe junto). Prévia e MP4 fazem a mesma conta.
-- **Desfocar só uma parte** (esconder uma informação): uma cópia muda do mesmo trecho numa faixa por cima, no mesmo instante, com `"color": {"blur": 60}` e um `crop` em volta do que esconder. No editor: painel **Posição**, "Recortar" e o botão **Desfocar uma parte** (também no botão direito do item).
+- **Desfocar só uma parte** (esconder uma informação): uma cópia muda do mesmo trecho numa faixa por cima, no mesmo instante, com `"color": {"blur": 60}` e um `crop` em volta do que esconder. No editor: painel **Posição**, "Recortar" e o botão **Desfocar uma parte** (também no botão direito do item); na prévia, arrastar a caixa muda só o `crop`. Mantenha `x`, `y`, `scale`, `rotation`, `corners` e a velocidade iguais aos do original: é assim que o editor reconhece a caixa e a mantém em cima dele.
 - No editor: painel **Posição** ou as alças na prévia (arrastar move, cantos mudam o tamanho, a bolinha de cima gira).
 
 ## Fade (v7)

@@ -1,5 +1,19 @@
 # Resultados dos testes
 
+## 21/12/2026 (43): desfocar uma parte, tirar mídia, prévia ao soltar, visual novo, tela cheia, visor nítido, memória e autoteste em partes
+
+- **Desfocar uma parte** (a caixa não ia para onde o usuário arrastava): movia a imagem da cópia junto com o recorte. Agora é uma janelinha (`model/BlurRegion`): o que se move é o recorte, os cantos mudam o tamanho e ela segue o original em cortes, velocidade, posição e perspectiva. `BlurRegionTest`; parte `desfoque`.
+- **Tirar mídia da biblioteca**: lixeira na linha, botão direito e Delete; se ela está na timeline, pergunta antes. O arquivo no disco não é tocado.
+- **Prévia de onde vai cair**: o item aparece no lugar, com o tamanho, a imagem (ou onda) e o começo; na principal os trechos seguintes já abrem espaço; faixa nova abre o vão dela.
+- **Visual novo** (sem degradê, roxo da EMGN) e **Clássico** em Configurações > Aparência > Visual. Defeito achado na revisão: trocar de visual e voltar perdia a cor de destaque escolhida; corrigido e com prova.
+- **Tela cheia**: saiu o botão "Prévia"; o botão ao lado do tempo (e Ctrl+P) abre direto em tela cheia; Esc, F ou duplo clique voltam.
+- **Visor ruim**: os quadros tinham 960 px e eram esticados para uns 1.350. Tocando, agora vêm na largura do visor (até 1280); parado, o visor mostra o quadro do **arquivo original** no tamanho da tela (ideia do Concat). SSIM contra o original (8 s do virei-muie, visor de 1354 px): 0,881 antes, 0,889 tocando.
+- **Imagem atrás do som depois de recomeçar a leitura**: 320 a 370 ms; o leitor novo agora começa à frente o tanto que ele demora a abrir: 22 a 55 ms (até 135 ms com o computador ocupado).
+- **Memória** (pedido: "quase 1 GB sem fazer nada"): do print de 812 MB, uns 470 MB eram do Gradle, que ficava aberto depois do `gradlew run`; agora ele fecha em 1 min. O editor, com o mesmo projeto parado: 295 → 243 MB; em uso (partes tocar, som, texto): média 400 → 329 MB, pico 517 → 449 MB. Parado 2 min, o ffmpeg da prévia (uns 90 MB) também é fechado.
+- **Nome e logo no Windows**: `.\gradlew.bat run` abre o `NewzEditor.exe` (antes era o `java.exe`, "OpenJDK Platform binary").
+- **Autoteste em partes** (`--partes=`), cada uma com a cópia limpa e o próprio tempo. A medida do arrasto refazia o estilo da janela inteira a cada passo, o que o programa não faz; agora mede um quadro de verdade (uns 5 ms no total).
+- `gradlew test`: 152 testes OK. Autoteste completo pelo Java: PASSOU (390 itens OK). Depois do último ajuste (o ffmpeg parado fecha com 2 min), completo no `NewzEditor.exe`: 389 OK e 1 falha, a medida do arrasto (11 ms, limite 10), com outro programa ocupando o computador; a parte `faixas` repetida 4 vezes no mesmo `.exe` passou nas 4 (4,5 a 9,8 ms).
+
 ## 21/12/2026 (42): caça de bugs (imagem atrasando no MP4, janela parada esperando o disco)
 
 - Pesquisa nos defeitos comuns de editores abertos (fórum do Shotcut, Kdenlive, OpenShot "Start of image sequence is shown at end", ffmpeg trac 6664): perda de sincronia em vídeo VFR, cortes andando, fim de trecho aparecendo no lugar do próximo. Os vídeos dos projetos do usuário são todos de quadros fixos (30/60); os 270 pares de áudio vinculado do virei-muie e do resenhando estão alinhados.

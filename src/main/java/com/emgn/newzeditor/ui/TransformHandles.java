@@ -1,5 +1,6 @@
 package com.emgn.newzeditor.ui;
 
+import com.emgn.newzeditor.model.BlurRegion;
 import com.emgn.newzeditor.model.Project;
 import javafx.geometry.Bounds;
 import javafx.geometry.Point2D;
@@ -100,6 +101,15 @@ final class TransformHandles {
         show(false);
     }
 
+    /** Cor das alças: a de destaque no visual novo, o roxo de sempre no clássico. */
+    void setTheme(Theme t) {
+        Color a = t.modern() ? t.accentColor() : Color.web("#8b7cf6");
+        box.setStroke(a);
+        stem.setStroke(a);
+        rotator.setStroke(a);
+        for (Circle c : corners) c.setStroke(a);
+    }
+
     private void show(boolean on) {
         for (Node n : pane.getChildren()) n.setVisible(on);
     }
@@ -123,7 +133,13 @@ final class TransformHandles {
         Project.Clip clip = app.project == null ? null : app.project.clip(clipId);
         Project.Transform tf = clip == null ? Project.Transform.NONE : clip.tf(); // durante o arrasto já é o novo
         Point2D[] p = new Point2D[4];
-        for (int i = 0; i < 4; i++) p[i] = local(n, b.getMinX() + tf.cx(i) * b.getWidth(), b.getMinY() + tf.cy(i) * b.getHeight());
+        // "Desfocar uma parte": as alças ficam em volta da janelinha, não da imagem inteira
+        boolean region = BlurRegion.is(app.project, clip);
+        for (int i = 0; i < 4; i++) {
+            double[] at = {tf.cx(i), tf.cy(i)};
+            if (region) at = windowCorner(tf, i);
+            p[i] = local(n, b.getMinX() + at[0] * b.getWidth(), b.getMinY() + at[1] * b.getHeight());
+        }
         if (p[0] == null || p[1] == null) { show(false); return; }
         box.getPoints().setAll(p[0].getX(), p[0].getY(), p[1].getX(), p[1].getY(), p[2].getX(), p[2].getY(), p[3].getX(), p[3].getY());
         for (int i = 0; i < 4; i++) { corners[i].setCenterX(p[i].getX()); corners[i].setCenterY(p[i].getY()); }
@@ -139,6 +155,15 @@ final class TransformHandles {
         stem.setEndX(knob.getX()); stem.setEndY(knob.getY());
         rotator.setCenterX(knob.getX()); rotator.setCenterY(knob.getY());
         show(true);
+        rotator.setVisible(!region);
+        stem.setVisible(!region);
+    }
+
+    /** Canto i da janelinha em fração da imagem na tela (com a perspectiva do original, se ele tiver). */
+    private static double[] windowCorner(Project.Transform tf, int i) {
+        double[] at = {i == 0 || i == 3 ? tf.cropL() : 1 - tf.cropR(), i < 2 ? tf.cropT() : 1 - tf.cropB()};
+        double[] m = tf.hasCorners() ? Project.Transform.map(Project.Transform.homography(tf.corners), at[0], at[1]) : null;
+        return m == null ? at : m;
     }
 
     private Point2D local(Node n, double x, double y) {
@@ -161,7 +186,8 @@ final class TransformHandles {
             if (clipId == null) return;
             Project.Clip c = app.project == null ? null : app.project.clip(clipId);
             if (c == null) return;
-            start = c.tf().copy();
+            start = app.regionStart(c);
+            window = BlurRegion.is(app.project, c);
             press = pane.sceneToLocal(e.getSceneX(), e.getSceneY());
             center = centerNow();
             dragging = center != null;
@@ -187,6 +213,7 @@ final class TransformHandles {
     /** A transformação nova, do começo do arrasto até o ponto p. */
     Project.Transform drag(Mode mode, Point2D p, boolean shift) {
         Project.Transform t = start.copy();
+        if (window) return dragWindow(t, mode, p);
         if (mode == Mode.CORNER) {
             CornerMode cm = free ? CornerMode.FREE : cornerMode;
             if (cm == CornerMode.SIZE) mode = Mode.SCALE;
@@ -215,6 +242,24 @@ final class TransformHandles {
                 t.rotation = Project.Transform.norm(Math.round(r * 10) / 10.0);
             }
         }
+        return t;
+    }
+
+    /** A janelinha de "Desfocar uma parte": arrastar leva só ela (a imagem borrada fica em cima do original); o canto muda o tamanho. */
+    private boolean window;
+
+    private Project.Transform dragWindow(Project.Transform t, Mode mode, Point2D p) {
+        Point2D f0 = fraction(press), f1 = fraction(p);
+        if (f0 == null || f1 == null) return t;
+        double[] a = {f0.getX(), f0.getY()}, b = {f1.getX(), f1.getY()};
+        if (t.hasCorners()) {
+            double[] hm = Project.Transform.homography(t.corners);
+            a = Project.Transform.unmap(hm, a[0], a[1]);
+            b = Project.Transform.unmap(hm, b[0], b[1]);
+            if (a == null || b == null) return t;
+        }
+        double dx = b[0] - a[0], dy = b[1] - a[1];
+        t.crop = mode == Mode.MOVE ? BlurRegion.move(start.crop, dx, dy) : BlurRegion.resize(start.crop, corner, dx, dy);
         return t;
     }
 
@@ -270,11 +315,14 @@ final class TransformHandles {
     /** Só para o autoteste: arrasta como o mouse (MOVE = por dentro, SCALE = canto, ROTATE = bolinha). */
     Project.Transform dragForTest(String mode, Point2D from, Point2D to) {
         Project.Clip c = app.project.clip(clipId);
-        start = c.tf().copy();
+        start = app.regionStart(c);
+        window = BlurRegion.is(app.project, c);
         press = from;
         center = centerNow();
         last = null;
         free = false;
+        if (mode.equals("SCALE")) // como no mouse: o canto que foi pego
+            for (int i = 0; i < 4; i++) if (cornerForTest(i).distance(from) < cornerForTest(corner).distance(from)) corner = i;
         if (mode.startsWith("CORNER")) { corner = mode.charAt(6) - '0'; return drag(Mode.CORNER, to, false); }
         return drag(Mode.valueOf(mode), to, false);
     }
@@ -284,6 +332,7 @@ final class TransformHandles {
     Point2D cornerForTest(int i) { return new Point2D(corners[i].getCenterX(), corners[i].getCenterY()); }
     Point2D rotatorForTest() { return new Point2D(rotator.getCenterX(), rotator.getCenterY()); }
     boolean shownForTest() { return box.isVisible(); }
+    boolean rotatorShownForTest() { return rotator.isVisible(); }
 
     /** Distância (px) entre os cantos das alças e os cantos da imagem de verdade (0 = em cima dela). */
     double offsetForTest() {

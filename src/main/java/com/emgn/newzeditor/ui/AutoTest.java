@@ -31,6 +31,9 @@ import java.util.stream.Stream;
  * B) edita a legenda, salva, reabre e confere o instante;
  * C) simula o Claude alterando o 2º corte no arquivo e confere se o editor recarrega.
  * Trabalha numa cópia do projeto; o original e a mídia não são tocados.
+ * <p>
+ * É dividido em <b>partes</b> ({@link #PARTS}): cada uma começa com a cópia limpa e pode rodar sozinha
+ * ({@code autoteste projeto --partes=desfoque,visual}). Sem {@code --partes}, roda todas. O tempo de cada uma sai no fim.
  */
 final class AutoTest {
     static boolean running;
@@ -46,6 +49,55 @@ final class AutoTest {
     private long playStartNanos;
     private boolean jumpInjected;
     private long tlStartOf2nd;
+
+    /** As partes, na ordem em que rodam. */
+    static final List<String> PARTS = List.of("tocar", "ia", "marcadores", "som", "posicao", "desfoque", "visual", "telacheia", "velocidade",
+            "faixas", "biblioteca", "blocos", "modelos", "texto", "audios", "projeto", "exportar");
+    /** Pedidas em --partes= (vazio = todas). */
+    static List<String> only = List.of();
+    private final java.util.ArrayDeque<String> todo = new java.util.ArrayDeque<>();
+    private final List<String> times = new ArrayList<>();
+    private String part;
+    private long partNanos;
+
+    /** Fecha a parte atual e começa a próxima com o projeto limpo; sem mais nenhuma, termina. */
+    private void nextPart() {
+        if (part != null) times.add(String.format(java.util.Locale.ROOT, "%s %.0f s", part, (System.nanoTime() - partNanos) / 1e9));
+        part = todo.poll();
+        partNanos = System.nanoTime();
+        if (part == null) { line(""); line("TEMPO DE CADA PARTE: " + String.join(" · ", times)); finish(null); return; }
+        app.player.pause();
+        app.player.setTickListener(null);
+        try {
+            Files.copy(source, work.resolve(source.getFileName()), StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) { finish("não consegui voltar a cópia ao começo: " + e.getMessage()); return; }
+        app.dirty = false;
+        app.open(work.resolve(source.getFileName()));
+        after(1200, startOf(part));
+    }
+
+    private Runnable startOf(String p) {
+        return switch (p) {
+            case "tocar" -> this::phaseA;
+            case "ia" -> this::phaseClaude;
+            case "marcadores" -> this::phaseMarkers;
+            case "som" -> this::phaseFrozen;
+            case "posicao" -> this::phasePosition;
+            case "desfoque" -> () -> blurRegionTest(this::nextPart);
+            case "visual" -> () -> lookTest(this::phaseE);
+            case "telacheia" -> this::phaseFullPreview;
+            case "velocidade" -> this::phaseSpeed;
+            case "faixas" -> this::phaseF;
+            case "biblioteca" -> () -> { testMusic(); linkedFoldersTest(() -> libraryDropTest(this::nextPart)); };
+            case "blocos" -> () -> blocksTest(() -> shiftVolumeTest(this::nextPart));
+            case "modelos" -> () -> modelsTest(this::nextPart);
+            case "texto" -> () -> textTrackTest(() -> textPreviewTest(this::nextPart));
+            case "audios" -> this::splitAudioTest;
+            case "projeto" -> this::phaseH;
+            case "exportar" -> this::phaseD;
+            default -> throw new IllegalArgumentException(p);
+        };
+    }
 
     AutoTest(EditorApp app, Path project, Path outDir) {
         this.app = app;
@@ -89,7 +141,10 @@ final class AutoTest {
         if ("fimdetrecho".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(3000, () -> waitCopies(120, () -> endOfClipTest(() -> finish(null)))); return; }
         if ("congela".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(4000, () -> waitCopies(240, () -> freezeTest(() -> finish(null)))); return; }
         if ("tocar".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(Long.parseLong(System.getenv().getOrDefault("NEWZ_AUTOTESTE_ESPERA", "3000")), () -> playStallTest(() -> finish(null))); return; }
-        after(1500, com.emgn.newzeditor.Idioma.code().equals("pt") ? this::phaseA : this::phaseIdioma);
+        if (!com.emgn.newzeditor.Idioma.code().equals("pt")) { after(1500, this::phaseIdioma); return; }
+        for (String p : only) if (!PARTS.contains(p)) { finish("não existe a parte \"" + p + "\"; as partes são: " + String.join(", ", PARTS)); return; }
+        for (String p : PARTS) if (only.isEmpty() || only.contains(p)) todo.add(p);
+        nextPart();
     }
 
     // ---------------- A: reprodução
@@ -126,7 +181,7 @@ final class AutoTest {
         long wallMs = (System.nanoTime() - playStartNanos) / 1_000_000;
         app.player.setTickListener(null);
         analyzePlayback(wallMs);
-        after(300, this::phaseB);
+        after(300, () -> sharpTest(this::phaseB));
     }
 
     private void analyzePlayback(long wallMs) {
@@ -195,6 +250,38 @@ final class AutoTest {
         check(Math.abs(wallMs - tl.totalMs()) < 1500, "a duração tocada bate com a montagem");
     }
 
+    /** Parado, o visor mostra o quadro do arquivo original (nítido, no tamanho da tela); tocando, volta para a cópia leve. */
+    private void sharpTest(Runnable then) {
+        app.player.pause();
+        app.player.seek(2000);
+        long t0 = System.nanoTime();
+        waitFor(() -> app.player.sharpForTest() > 0, t0, 10, ok -> {
+            int px = (int) Math.round(app.mediaView.getLayoutBounds().getWidth() * app.stage.getOutputScaleX());
+            check(ok && app.player.sharpForTest() >= Math.min(px, 1280) - 2,
+                    String.format(java.util.Locale.ROOT, "parado, o visor mostra o quadro do original no tamanho da tela (%d px para %d px, em %.1f s)", app.player.sharpForTest(), px, (System.nanoTime() - t0) / 1e9));
+            int asked = app.player.sharpAsksForTest();
+            long normal = PreviewPlayer.sleepNanos;
+            PreviewPlayer.sleepNanos = 300_000_000L; // na vida real são 2 minutos
+            after(900, () -> {
+                check(app.player.sharpAsksForTest() == asked, "parado no mesmo ponto, o quadro nítido é lido uma vez só");
+                check(app.player.asleepForTest() && app.player.sharpForTest() > 0, "parado há um tempo, o ffmpeg da prévia é fechado e a imagem continua na tela");
+                PreviewPlayer.sleepNanos = normal;
+                app.player.play();
+                long p0 = System.nanoTime();
+                waitFor(() -> app.player.isPlaying() && !app.player.asleepForTest() && app.player.sharpForTest() == 0 && app.player.mediaMsForTest() > 2100
+                        && Math.abs(app.player.lagForTest()) < 100, p0, 3, synced -> {
+                    double took = (System.nanoTime() - p0) / 1e9;
+                    after(400, () -> { // e continua junto
+                        check(synced && Math.abs(app.player.lagForTest()) < 100, String.format(java.util.Locale.ROOT,
+                                "tocar de novo segue normal dali (a imagem alcançou o som em %.1f s e ficou a %d ms dele)", took, app.player.lagForTest()));
+                        app.player.pause();
+                        then.run();
+                    });
+                });
+            });
+        });
+    }
+
     // ---------------- B: editar, salvar, reabrir
 
     private void phaseB() {
@@ -259,7 +346,7 @@ final class AutoTest {
             check(app.liveBanner.isVisible() && app.liveBanner.getText().contains(com.emgn.newzeditor.Idioma.t("A IA mudou: {0}", "").trim()), "ao vivo: a prévia mostra \"" + app.liveBanner.getText() + "\"");
             app.changeLog.getItems().stream().limit(6).forEach(s -> line("   | " + s.strip()));
             shot("prova-integracao.png");
-            after(3200, this::phaseClaude);
+            after(3200, this::nextPart);
         });
     }
 
@@ -430,7 +517,7 @@ final class AutoTest {
                         press(KeyCode.ESCAPE);
                         check(app.helpOverlay == null, "Esc fecha a tela de atalhos");
                         app.dirty = false;
-                        after(300, this::phaseMarkers);
+                        after(300, this::nextPart);
                     });
                 });
             });
@@ -498,7 +585,7 @@ final class AutoTest {
                 for (int i = 0; i < 20 && !com.emgn.newzeditor.io.ProjectFile.toJson(app.project).equals(start); i++) app.undo();
                 check(com.emgn.newzeditor.io.ProjectFile.toJson(app.project).equals(start), "desfazer tudo tira os marcadores");
                 app.dirty = false;
-                after(300, this::phaseFrozen);
+                after(300, this::nextPart);
                 });
             });
         });
@@ -622,7 +709,7 @@ final class AutoTest {
                         app.libraryMode(null);
                         check(onlySound && onlyVisual && app.mediaList.getItems().size() == app.project.media.size() && app.libKind == null,
                                 "Música mostra só sons, Por cima só vídeos e imagens, e Mídia volta a mostrar tudo");
-                        after(300, this::phasePosition);
+                        after(300, this::nextPart);
                     });
                 });
             });
@@ -698,7 +785,7 @@ final class AutoTest {
                                 double off2 = app.handles.offsetForTest();
                                 check(off2 >= 0 && off2 < 3, String.format(java.util.Locale.ROOT, "a janela muda de tamanho e as alças acompanham a imagem (%.1f px fora)", off2));
                                 app.stage.setWidth(w0);
-                                after(400, this::phaseFullPreview);
+                                after(400, this::nextPart);
                             });
                         });
                     });
@@ -708,17 +795,116 @@ final class AutoTest {
         });
     }
 
+    /** "Desfocar uma parte": arrastar leva só a janelinha (a imagem da cópia fica em cima do original), e o original a leva junto. */
+    private void blurRegionTest(Runnable then) {
+        line("");
+        line("DESFOCAR UMA PARTE");
+        String start = ProjectFile.toJson(app.project);
+        String c1 = app.project.clips.get(0).id;
+        app.player.pause();
+        app.player.seek(new Timeline(app.project).clipStartMs(c1) + 500);
+        app.selectClip(c1);
+        app.blurPart(c1);
+        Project.Clip b = app.selectedClip();
+        boolean made = b != null && !b.id.equals(c1) && com.emgn.newzeditor.model.BlurRegion.is(app.project, b);
+        check(made, "o botão põe a parte desfocada por cima e ela fica escolhida");
+        if (!made) { then.run(); return; }
+        String id = b.id;
+        after(1200, () -> {
+            check(app.handles.shownForTest() && !app.handles.rotatorShownForTest(), "as alças ficam em volta da parte desfocada (sem girar)");
+            javafx.scene.Node n = app.visualNodeFor(id);
+            check(n != null, "a parte desfocada aparece na prévia");
+            if (n == null) { app.undo(); then.run(); return; }
+            javafx.geometry.Point2D a = app.handles.cornerForTest(0), z = app.handles.cornerForTest(2), mid = app.handles.centerForTest();
+            double wide = n.getLayoutBounds().getWidth();
+            check(Math.abs((z.getX() - a.getX()) / wide - 0.4) < 0.02, "a caixa tem 40% da imagem, como o recorte");
+            Project.Transform moved = app.handles.dragForTest("MOVE", mid, mid.add(wide * 0.2, 0));
+            check(Math.abs(moved.crop[0] - 0.5) < 0.01 && Math.abs(moved.crop[2] - 0.1) < 0.01 && moved.x == 0.5 && moved.y == 0.5,
+                    "arrastar 20% para a direita leva só a caixa: a imagem dela não sai de cima do original (" + moved + ")");
+            app.setClipTransform(id, moved);
+            after(400, () -> {
+                check(Math.abs(app.handles.cornerForTest(0).getX() - a.getX() - wide * 0.2) < 3, "a caixa está onde foi solta");
+                check(Math.abs(n.getTranslateX() - app.mediaView.getTranslateX()) < 1.5, "o que ela borra é o que está embaixo dela");
+                Project.Transform big = app.handles.dragForTest("SCALE", app.handles.cornerForTest(0), app.handles.cornerForTest(0).add(-wide * 0.1, 0));
+                check(Math.abs(big.crop[0] - 0.4) < 0.01 && Math.abs(big.crop[2] - 0.1) < 0.01, "puxar um canto aumenta a caixa e o outro lado fica parado");
+                app.positionPanel.winX.setValue(30);
+                check(Math.abs(com.emgn.newzeditor.model.BlurRegion.window(app.project.clip(id).tf())[0] - 0.3) < 0.01, "a régua Horizontal leva a caixa para 30%");
+                Project.Transform half = app.project.clip(c1).tf().copy();
+                half.scale = 0.5; half.x = 0.4;
+                app.setClipTransform(c1, half);
+                Project.Transform now = app.project.clip(id).tf();
+                check(now.scale == 0.5 && now.x == 0.4 && now.hasCrop(), "mudou o tamanho do original: a parte desfocada vai junto");
+                check(app.problems.stream().noneMatch(p -> p.isError()), "sem erro de validação");
+                for (int i = 0; i < 6 && !ProjectFile.toJson(app.project).equals(start); i++) app.undo();
+                check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z volta tudo");
+                after(300, then);
+            });
+        });
+    }
+
+    /** Visual novo e clássico: troca nos dois sentidos, sem perder o estilo e a cor de cada um. */
+    private void lookTest(Runnable then) {
+        line("");
+        line("VISUAL NOVO E CLÁSSICO");
+        boolean was = app.theme.modern();
+        app.theme.setModern(true);
+        app.applyTheme();
+        Theme.Style novo = app.theme.style();
+        app.showDetails(EditorApp.POSITION_TAB);
+        app.selectClip(app.project.clips.get(0).id);
+        after(500, () -> {
+            var root = app.stage.getScene().getRoot();
+            check(root.getStyleClass().contains("visual-novo") && app.positionPanel.size.getSkin() instanceof FillSliderSkin, "visual novo: réguas com a parte andada na cor de destaque");
+            int gradients = 0, seen = 0;
+            for (javafx.scene.Node n : root.lookupAll("*"))
+                if (n instanceof javafx.scene.control.Control c && c.getBackground() != null && (n instanceof javafx.scene.control.ButtonBase || n instanceof javafx.scene.control.ComboBoxBase<?>)) {
+                    seen++;
+                    if (c.getBackground().getFills().stream().anyMatch(f -> f.getFill() instanceof javafx.scene.paint.LinearGradient)) { gradients++; line("   degradê em " + n); }
+                }
+            check(seen > 20 && gradients == 0, "visual novo: nenhum botão ou caixa com degradê (" + seen + " conferidos)");
+            app.theme.setModern(false);
+            app.applyTheme();
+            after(500, () -> {
+                check(!root.getStyleClass().contains("visual-novo") && !(app.positionPanel.size.getSkin() instanceof FillSliderSkin), "visual clássico: volta como era antes");
+                app.theme.setModern(true);
+                check(app.theme.style() == novo, "o visual novo lembra o estilo dele (" + novo.name() + ")");
+                app.applyTheme();
+                app.showDetails(EditorApp.SETTINGS_TAB);
+                after(400, () -> {
+                    // pela caixa das Configurações, como o usuário: ir ao clássico e voltar não perde a cor escolhida
+                    Theme.Accent mine = app.theme.accent(), other = Theme.ACCENTS.stream().filter(x -> !x.equals(mine)).findFirst().orElseThrow();
+                    app.theme.setAccent(other);
+                    boolean kept = false;
+                    if (root.lookup("#config-visual") instanceof javafx.scene.control.ComboBox<?> box) {
+                        box.getSelectionModel().select(0);
+                        box.getSelectionModel().select(1);
+                        boolean classic = !app.theme.modern();
+                        box.getSelectionModel().select(0);
+                        kept = classic && app.theme.modern() && app.theme.accent().equals(other);
+                    }
+                    check(kept, "trocar o visual nas Configurações e voltar não perde a cor escolhida");
+                    app.theme.setAccent(mine);
+                    app.theme.setModern(was);
+                    app.applyTheme();
+                    after(300, then);
+                });
+            });
+        });
+    }
+
     // ---------------- Prévia do vídeo inteiro
 
     private void phaseFullPreview() {
         line("");
-        line("PRÉVIA DO VÍDEO INTEIRO");
+        line("VER EM TELA CHEIA");
         app.player.pause();
         app.player.seek(0);
-        FullPreviewWindow.open(app, 0);
+        javafx.scene.Parent root = app.stage.getScene().getRoot();
+        check(root.lookup("#previa-inteira") == null, "o botão Prévia saiu de cima");
+        if (root.lookup("#tela-cheia") instanceof javafx.scene.control.Button b) b.fire();
         FullPreviewWindow w = app.fullPreview;
-        check(w != null && w.isOpen() && w.root.getScene() == app.stage.getScene(), "o botão Prévia abre o player dentro da janela do editor");
-        if (w == null) { after(300, this::phaseSpeed); return; }
+        check(w != null && w.isOpen(), "o botão de tela cheia (ao lado do tempo) abre o vídeo");
+        if (w == null) { after(300, this::nextPart); return; }
         check(!w.chunksForTest().isEmpty(), "o vídeo foi dividido em " + w.chunksForTest().size() + " pedaço(s)");
         long t0 = System.nanoTime();
         waitPlaying(w, t0);
@@ -727,6 +913,7 @@ final class AutoTest {
     private void waitPlaying(FullPreviewWindow w, long t0) {
         double s = (System.nanoTime() - t0) / 1e9;
         if (!w.playingForTest() && s < 60) { after(250, () -> waitPlaying(w, t0)); return; }
+        check(w.fullScreenForTest(), "abre direto em tela cheia");
         check(w.playingForTest(), String.format(java.util.Locale.ROOT, "a prévia começa a tocar sozinha quando o 1º pedaço fica pronto (%.1f s%s)", s, w.playingForTest() ? "" : "; " + w.stateForTest()));
         StringBuilder trace = new StringBuilder();
         for (int k = 1; k <= 5; k++) after(k * 250L, () -> trace.append(w.positionForTest()).append(" "));
@@ -737,7 +924,7 @@ final class AutoTest {
             w.seekForTest(5000);
             after(1000, () -> {
                 check(w.positionForTest() >= 5000 && w.positionForTest() < 7000, "pular para 0:05 continua dali (" + w.positionForTest() + " ms; imagem parada: " + w.frozenForTest + ", vigia: " + w.fixesForTest + ")");
-                shotOf(app.stage, "prova-previa-inteira.png");
+                shotOf(w.stageForTest(), "prova-tela-cheia.png");
                 w.seekForTest(w.chunksForTest().get(w.chunksForTest().size() - 1).endMs() - 300);
                 after(1500, () -> {
                     check(!w.playingForTest() && w.positionForTest() >= w.chunksForTest().get(w.chunksForTest().size() - 1).endMs() - 100, "no fim do vídeo para sozinho (" + w.positionForTest() + " ms)");
@@ -750,8 +937,8 @@ final class AutoTest {
                     press(KeyCode.ESCAPE);
                     check(!w.isOpen() && Math.abs(app.player.positionMs() - Math.min(stopAt, w.chunksForTest().get(w.chunksForTest().size() - 1).endMs() - 1)) < 1500, "Esc volta a editar com a agulha onde a prévia parou (" + app.player.positionMs() + " ms)");
                     line("   o vigia reabriu o player " + w.fixesForTest + " vez(es); imagem parada: " + w.frozenForTest);
-                    check(app.fullPreview == null, "fechar a prévia para tudo");
-                    after(300, this::phaseSpeed);
+                    check(app.fullPreview == null && !w.fullScreenForTest(), "fechar a tela cheia para tudo");
+                    after(300, this::nextPart);
                 });
                 });
             });
@@ -774,12 +961,10 @@ final class AutoTest {
         FullPreviewWindow.open(app, 0);
         FullPreviewWindow w = app.fullPreview;
         if (w == null) { check(false, "a janela abre"); then.run(); return; }
-        if (System.getenv("NEWZ_AUTOTESTE_CHEIA") != null) w.toggleFullForTest(); // como o usuário: tela cheia e depois volta
         long t0 = System.nanoTime();
         waitFor(() -> w.playingForTest(), t0, 120, ok -> {
             check(ok, String.format(java.util.Locale.ROOT, "começa a tocar (%.1f s)", (System.nanoTime() - t0) / 1e9));
             after(4000, () -> {
-                if (w.fullScreenForTest()) w.toggleFullForTest();
                 w.seekForTest(20170);
                 after(700, () -> { w.seekForTest(14120); after(500, () -> { w.seekForTest(13110); after(300, () -> {
                     w.seekForTest(13390);
@@ -926,7 +1111,7 @@ final class AutoTest {
                         app.undo();
                         check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z volta a velocidade normal");
                         app.dirty = false;
-                        after(300, this::phaseF);
+                        after(300, this::nextPart);
                     });
                 });
             });
@@ -951,16 +1136,7 @@ final class AutoTest {
 
         // música: um arquivo só de áudio (m4a tirado do clipe, como seria um MP3), arrastado/importado com o cursor em 1 s.
         // Depois fica só o pedaço 2 s–7 s do original (toca de 1 s a 6 s).
-        Path music = app.file.getParent().resolve("midia").resolve("musica-teste.m4a");
-        try {
-            Process proc = new ProcessBuilder(com.emgn.newzeditor.io.Exporter.ffmpegCommand(), "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
-                    "-i", app.file.getParent().resolve("midia").resolve("clipe-teste.mp4").toString(), "-vn", "-c:a", "copy", music.toString())
-                    .redirectErrorStream(true).start();
-            proc.getInputStream().transferTo(java.io.OutputStream.nullOutputStream());
-            proc.waitFor();
-        } catch (IOException | InterruptedException e) {
-            fail("não consegui gerar o áudio de teste: " + e.getMessage());
-        }
+        Path music = testMusic();
         app.player.seek(1000);
         app.addMediaFiles(List.of(music), true); // como soltar na timeline
         Project.Track a1t = app.project.extraTracks().stream().filter(t -> !t.clips.isEmpty()).findFirst().orElse(null);
@@ -1335,7 +1511,7 @@ final class AutoTest {
                         "arrastar o vídeo por cima para a principal: entra no começo (" + app.project.clips.stream().map(c -> c.id).toList() + ")");
                 press(KeyCode.Z, "ctrl");
                 check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z volta tudo como estava");
-                linkedFoldersTest(() -> libraryDropTest(() -> blocksTest(() -> shiftVolumeTest(() -> modelsTest(() -> textTrackTest(() -> textPreviewTest(() -> dragWhilePlayingTest(this::splitAudioTest))))))));
+                dragWhilePlayingTest(this::nextPart);
             });
         });
     }
@@ -1577,6 +1753,27 @@ final class AutoTest {
         });
     }
 
+    /** Um arquivo só de áudio (m4a tirado do clipe, como seria um MP3), na midia/ da cópia de trabalho. */
+    private Path testMusic() {
+        Path music = app.file.getParent().resolve("midia").resolve("musica-teste.m4a");
+        try {
+            Process proc = new ProcessBuilder(com.emgn.newzeditor.io.Exporter.ffmpegCommand(), "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+                    "-i", app.file.getParent().resolve("midia").resolve("clipe-teste.mp4").toString(), "-vn", "-c:a", "copy", music.toString())
+                    .redirectErrorStream(true).start();
+            proc.getInputStream().transferTo(java.io.OutputStream.nullOutputStream());
+            proc.waitFor();
+        } catch (IOException | InterruptedException e) {
+            fail("não consegui gerar o áudio de teste: " + e.getMessage());
+        }
+        return music;
+    }
+
+    /** A prévia de soltar foi desenhada começando em startMs, com a largura de lenMs? */
+    private static boolean ghost(TimelineView tv, long startMs, long lenMs) {
+        double[] g = tv.ghostForTest;
+        return g != null && Math.abs(g[0] - tv.xOf(startMs)) < 3 && Math.abs(g[2] - (tv.xOf(startMs + lenMs) - tv.xOf(startMs))) < 3 && g[3] > 10;
+    }
+
     /** Soltar uma mídia da biblioteca na timeline: vai para o ponto e a faixa do mouse (como no Clipchamp). */
     private void libraryDropTest(Runnable then) {
         line("");
@@ -1638,24 +1835,54 @@ final class AutoTest {
         check(app.problems.stream().noneMatch(p -> p.isError()), "sem erro de validação depois de soltar");
         // a dica na tela enquanto arrasta
         tv.redraw();
-        tv.showDrop(tv.xOf(5000), tv.yOf(otId), Project.TrackKind.VIDEO, false, 2000, "clipe-teste.mp4");
+        Path vf = com.emgn.newzeditor.io.MediaPaths.resolve(app.file.getParent(), video.path);
+        tv.showDrop(tv.xOf(5000), tv.yOf(otId), Project.TrackKind.VIDEO, false, 2000, "clipe-teste.mp4", vf);
         check(tv.shownDrop() != null, "enquanto arrasta, a timeline mostra onde vai cair");
         after(500, () -> {
+            check(ghost(tv, 5000, 2000), "o item já aparece na faixa, no lugar e do tamanho que vai ter");
             shot("prova-soltar-biblioteca.png");
             // faixa nova (soltar nas legendas): faixa tracejada roxa com "+", como no Clipchamp
-            TimelineView.Drop nd = tv.showDrop(tv.xOf(3000), tv.yOf(null), Project.TrackKind.VIDEO, false, 2000, "clipe-teste.mp4");
+            TimelineView.Drop nd = tv.showDrop(tv.xOf(3000), tv.yOf(null), Project.TrackKind.VIDEO, false, 2000, "clipe-teste.mp4", vf);
             check(nd != null && nd.trackId() == null && !nd.main(), "soltar nas legendas mostra a faixa nova");
             after(400, () -> {
                 shot("prova-soltar-faixa-nova.png");
-                check(tv.lastDropHintForTest.equals("linha"),
-                        "faixa nova encostada em outra faixa: só uma linha fina no vão, sem tapar os itens (" + tv.lastDropHintForTest + ")");
-                tv.showDrop(tv.xOf(4100), tv.yOf("v1"), Project.TrackKind.VIDEO, false, 2000, "clipe-teste.mp4");
+                check(ghost(tv, 3000, 2000), "faixa nova: o espaço dela abre e o item aparece nele");
+                tv.showDrop(tv.xOf(4100), tv.yOf("v1"), Project.TrackKind.VIDEO, false, 2000, "clipe-teste.mp4", vf);
                 after(400, () -> {
                     shot("prova-soltar-principal.png");
+                    check(ghost(tv, tv.shownDrop() == null ? -1 : tv.shownDrop().startMs(), 2000), "na principal: o item aparece no corte, com os trechos seguintes empurrados");
                     tv.clearDrop();
                     after(200, () -> {
                         for (int i = 0; i < 8 && !ProjectFile.toJson(app.project).equals(start); i++) app.undo();
                         check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z volta tudo");
+                        // tirar mídia da biblioteca: sai da lista e da timeline; o arquivo fica no disco
+                        Path real = com.emgn.newzeditor.io.MediaPaths.resolve(app.file.getParent(), video.path);
+                        app.edit("teste: mídia sem uso", () -> {
+                            Project.Media spare = new Project.Media();
+                            spare.id = "sobra"; spare.path = "midia/musica-teste.m4a"; spare.durationMs = slen;
+                            app.project.media.add(spare);
+                        });
+                        int items = app.project.allClips().size();
+                        check(app.removeMedia("sobra", false) && app.project.media("sobra") == null && app.project.allClips().size() == items,
+                                "mídia sem uso sai da biblioteca direto, sem mexer na timeline");
+                        app.undo();
+                        app.undo();
+                        app.edit("teste: item extra", () -> {
+                            Project.Track t = com.emgn.newzeditor.model.ClipEdit.newTrack(app.project, Project.TrackKind.AUDIO, null);
+                            Project.Media s = new Project.Media();
+                            s.id = "usada"; s.path = "midia/musica-teste.m4a"; s.durationMs = slen;
+                            app.project.media.add(s);
+                            Project.Clip x = new Project.Clip();
+                            x.id = "xusada"; x.mediaId = "usada"; x.timelineStartMs = 0L; x.sourceOutMs = Math.min(1000, slen);
+                            t.clips.add(x);
+                        });
+                        check(app.removeMedia("usada", true) && app.project.clip("xusada") == null && app.problems.stream().noneMatch(p -> p.isError()),
+                                "mídia em uso: os itens dela saem junto, sem erro");
+                        check(Files.isRegularFile(real) && Files.isRegularFile(song), "os arquivos continuam no disco");
+                        app.undo();
+                        check(app.project.media("usada") != null && app.project.clip("xusada") != null, "Ctrl+Z traz a mídia e o item de volta");
+                        app.undo();
+                        check(ProjectFile.toJson(app.project).equals(start), "projeto igual ao do começo");
                         // tira a música só para o print (Ctrl+Z volta)
                         app.edit("teste: sem música", () -> app.project.tracks.removeAll(app.project.tracks.stream().filter(app.project::isBelowMain).toList()));
                         check(tv.addAudioRect() != null, "nada embaixo da principal: aparece \"+ Adicionar áudio\"");
@@ -2416,7 +2643,7 @@ final class AutoTest {
                     app.open(app.file);
                     app.timelineView.fit();
                     check(app.project.tracks.size() == 1, "reaberto do disco: só a faixa principal (as faixas do teste não foram salvas)");
-                    after(300, () -> colorTest(this::phaseE));
+                    after(300, () -> colorTest(this::nextPart));
                 });
             });
             });
@@ -2671,7 +2898,7 @@ final class AutoTest {
                 after(400, () -> {
                     tv.setRowScale(wasScale);
                     tv.fit();
-                    phaseH();
+                    nextPart();
                 });
             });
         });
@@ -2779,8 +3006,7 @@ final class AutoTest {
                     try { Files.deleteIfExists(outsideClip); Files.deleteIfExists(outsideClip.getParent()); } catch (IOException ignored) { }
                     after(400, () -> projectMenuTest(newProject, () -> {
                         app.projectsFolderOverride = null;
-                        app.open(original);
-                        after(1200, this::phaseD);
+                        nextPart();
                     }));
                 });
             });
@@ -2832,7 +3058,7 @@ final class AutoTest {
                             check(Math.abs(got - expected) <= 80, "a duração do áudio é igual à da prévia");
                         } catch (IOException e) { check(false, "ler o .m4a: " + e.getMessage()); }
                     }
-                    after(300, () -> { app.exportStage.close(); finish(null); });
+                    after(300, () -> { app.exportStage.close(); nextPart(); });
                 }, ExportDialog.settingsFor(q));
             });
         });

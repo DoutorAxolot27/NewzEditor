@@ -33,7 +33,8 @@ public final class Theme {
             new Accent(k("Roxo APSO"), "#8b78d8"),
             new Accent(k("Rosa APSO"), "#cf7aa3"),
             new Accent(k("Violeta"), "#8675e0"),
-            new Accent(k("Laranja"), "#d98b52"));
+            new Accent(k("Laranja"), "#d98b52"),
+            new Accent(k("Roxo EMGN"), "#7f47ff"));
 
     /** Cores antigas (fortes) guardadas nas preferências → a versão suave de cada uma. */
     private static final Map<String, String> OLD_ACCENTS = Map.of(
@@ -64,16 +65,38 @@ public final class Theme {
                     new Palette("#f2f2f2", "#fafafa", "#e6e6e6", "#d4d4d4", "#1a1a1a", "#5e5e5e", "#e0e0e0", "#f5f5f5")),
             new Style(k("Floresta"), "#4c9a5f", null,
                     new Palette("#0f1512", "#16201b", "#1e2b24", "#29392f", "#e6f0ea", "#97a99e", "#131c17", "#121a15"),
-                    new Palette("#f1f5f2", "#ffffff", "#e3ece6", "#d0ddd4", "#14201a", "#536a5c", "#dde7e0", "#f5f8f6")));
+                    new Palette("#f1f5f2", "#ffffff", "#e3ece6", "#d0ddd4", "#14201a", "#536a5c", "#dde7e0", "#f5f8f6")),
+            // o site da EMGN: preto neutro com o roxo da marca (é o estilo do visual novo)
+            new Style(k("EMGN roxo"), "#7f47ff", null,
+                    new Palette("#121212", "#1c1c1c", "#2a2a2a", "#383838", "#f2f2f2", "#a8a8a8", "#1a1a1a", "#161616"),
+                    new Palette("#f4f4f4", "#ffffff", "#ebebeb", "#d6d6d6", "#1b1b1b", "#555555", "#e6e6e6", "#f8f8f8")));
 
     private final Preferences prefs;
     private boolean dark;
     private Accent accent;
     private Style style;
+    /** Visual novo (botões, réguas e caixas num desenho só) ou o clássico, como era antes. Cada um lembra o seu estilo e a sua cor. */
+    private boolean modern;
 
     public Theme(Preferences prefs) {
         this.prefs = prefs;
         this.dark = prefs.getBoolean("temaEscuro", true);
+        this.modern = !"classico".equals(prefs.get("visual", "novo"));
+        load();
+    }
+
+    private String styleKey() { return modern ? "estiloNovo" : "estilo"; }
+    private String accentKey() { return modern ? "corDestaqueNovo" : "corDestaque"; }
+
+    private void load() {
+        if (modern) {
+            Style first = STYLES.get(STYLES.size() - 1);
+            String st = prefs.get(styleKey(), first.name());
+            style = STYLES.stream().filter(s -> s.name().equals(st)).findFirst().orElse(first);
+            String hex = prefs.get(accentKey(), style.accent());
+            accent = ACCENTS.stream().filter(a -> a.hex().equalsIgnoreCase(hex)).findFirst().orElse(ACCENTS.get(ACCENTS.size() - 1));
+            return;
+        }
         // sem escolha guardada: começa no "Estúdio roxo" (o jeito dos editores de vídeo do Windows), com a cor dele
         String st = prefs.get("estilo", null);
         this.style = STYLES.stream().filter(s -> s.name().equals(st)).findFirst().orElse(STYLES.get(1));
@@ -85,14 +108,22 @@ public final class Theme {
     public boolean dark() { return dark; }
     public Accent accent() { return accent; }
     public Style style() { return style; }
+    public boolean modern() { return modern; }
+
+    /** Troca entre o visual novo e o clássico, com o estilo e a cor que você usava em cada um. */
+    public void setModern(boolean on) {
+        modern = on;
+        prefs.put("visual", on ? "novo" : "classico");
+        load();
+    }
 
     public void setDark(boolean d) { dark = d; prefs.putBoolean("temaEscuro", d); }
-    public void setAccent(Accent a) { accent = a; prefs.put("corDestaque", a.hex()); }
+    public void setAccent(Accent a) { accent = a; prefs.put(accentKey(), a.hex()); }
 
     /** Troca o estilo e usa a cor de destaque dele (dá para trocar a cor depois). */
     public void setStyle(Style s) {
         style = s;
-        prefs.put("estilo", s.name());
+        prefs.put(styleKey(), s.name());
         ACCENTS.stream().filter(a -> a.hex().equalsIgnoreCase(s.accent())).findFirst().ifPresent(this::setAccent);
     }
 
@@ -100,10 +131,13 @@ public final class Theme {
 
     /** Aplica o tema a uma raiz de cena ou de diálogo. */
     public void apply(Parent root) {
-        root.getStyleClass().removeAll("tema-escuro", "tema-claro");
+        root.getStyleClass().removeAll("tema-escuro", "tema-claro", "visual-novo");
         root.getStyleClass().add(dark ? "tema-escuro" : "tema-claro");
+        if (modern) root.getStyleClass().add("visual-novo");
+        Color a = accentColor(), base = surface();
         Palette p = pal();
-        root.setStyle("-destaque: " + accent.hex() + "; -destaque-texto: " + toHex(textOn(accentColor())) + ";"
+        root.setStyle("-destaque-suave: " + toHex(base.interpolate(a, dark ? 0.26 : 0.14)) + "; -destaque-claro: " + toHex(a.interpolate(dark ? Color.WHITE : Color.BLACK, 0.14)) + ";"
+                + " -destaque: " + accent.hex() + "; -destaque-texto: " + toHex(textOn(accentColor())) + ";"
                 + " -fundo: " + p.fundo() + "; -superficie: " + p.superficie() + "; -superficie-2: " + p.superficie2() + ";"
                 + " -borda: " + p.borda() + "; -texto: " + p.texto() + "; -texto-2: " + p.texto2() + ";"
                 + " -fx-base: " + (dark ? p.superficie() : p.fundo()) + "; -fx-control-inner-background: " + p.superficie() + ";");
@@ -117,6 +151,8 @@ public final class Theme {
     public Color laneBg() { return Color.web(pal().lane()); }
     public Color surface() { return Color.web(pal().superficie()); }
     public Color ruler() { return Color.web(pal().texto2()); }
+    /** Fundo dos botões do cabeçalho das faixas (olho, cadeado, M e S) desligados. */
+    public Color trackButton() { return modern ? Color.web(pal().superficie2()) : Color.web(dark ? "#272b31" : "#d3d6da"); }
     public Color rulerTick() { return Color.web(pal().borda()); }
     public Color clipFill(int i) {
         return surface().interpolate(accentColor(), i % 2 == 0 ? (dark ? 0.27 : 0.19) : (dark ? 0.20 : 0.13));

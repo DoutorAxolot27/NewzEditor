@@ -2,6 +2,7 @@ package com.emgn.newzeditor.ui;
 
 import static com.emgn.newzeditor.Idioma.t;
 
+import com.emgn.newzeditor.model.BlurRegion;
 import com.emgn.newzeditor.model.Project;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -37,6 +38,9 @@ final class PositionPanel {
     /** Recorte (v13): quanto sai de cada lado, em % da imagem. */
     final Slider cropL = new Slider(0, 98, 0), cropT = new Slider(0, 98, 0), cropR = new Slider(0, 98, 0), cropB = new Slider(0, 98, 0);
     final Button blurPart = new Button();
+    /** "Desfocar uma parte": réguas da janelinha (meio e tamanho em % da imagem) e a força do desfoque. */
+    private final VBox regionBox = new VBox(10);
+    final Slider winX = new Slider(0, 100, 50), winY = new Slider(0, 100, 50), winW = new Slider(3, 100, 40), winH = new Slider(3, 100, 40), strength = new Slider(5, 100, 60);
     private String clipId;
     private boolean filling;
 
@@ -79,6 +83,8 @@ final class PositionPanel {
         Label cornersTitle = new Label(t("Cantos da imagem na prévia"));
         cornersTitle.getStyleClass().add("titulo-grupo");
         HBox cornerModes = new HBox(4, cornerSize, cornerPerspective, cornerFree);
+        cornerModes.getStyleClass().add("segmentos");
+        cornerModes.setMaxWidth(Region.USE_PREF_SIZE);
         VBox cornersBox = new VBox(6, cornersTitle, cornerModes, straighten,
                 hint(t("Perspectiva: puxe um canto para cima ou para baixo e a imagem fica de lado; para os lados, fica deitada. Livre: cada canto vai para onde você soltar (ou segure Ctrl).")));
 
@@ -95,7 +101,7 @@ final class PositionPanel {
                 row(t("Direita"), cropR, v -> Math.round(v) + "%", (tf, v) -> crop(tf, 2, v)),
                 row(t("Embaixo"), cropB, v -> Math.round(v) + "%", (tf, v) -> crop(tf, 3, v)),
                 blurPart,
-                hint(t("O que é cortado fica transparente (na faixa principal, preto) e a parte que fica não sai do lugar. Desfocar uma parte: faz uma cópia deste item por cima, desfocada e recortada no meio; ajuste o recorte da cópia para cobrir o que quer esconder.")));
+                hint(t("O que é cortado fica transparente (na faixa principal, preto) e a parte que fica não sai do lugar. Desfocar uma parte: põe uma caixa que borra o que está embaixo; arraste na prévia para cima do que quer esconder.")));
         group.getChildren().addAll(
                 row(t("Tamanho"), size, v -> Math.round(v) + "%", (tf, v) -> tf.scale = v / 100),
                 row(t("Horizontal"), posX, v -> Math.round(v) + "%", (tf, v) -> tf.x = v / 100),
@@ -103,7 +109,16 @@ final class PositionPanel {
                 row(t("Giro"), rotation, v -> Math.round(v) + "°", (tf, v) -> tf.rotation = v),
                 buttons, cornersBox, cropBox, hint(t("Horizontal e vertical: 50% = no meio do quadro. Na prévia: arraste a imagem para mover, um canto para o tamanho e a bolinha de cima para girar (Shift: de 15 em 15°).")));
         group.getStyleClass().add("grupo-config");
-        root.getChildren().addAll(head, empty, group);
+        Label regionTitle = new Label(t("Parte desfocada"));
+        regionTitle.getStyleClass().add("titulo-grupo");
+        regionBox.getChildren().addAll(regionTitle,
+                hint(t("Na prévia, arraste a caixa para cima do que quer esconder e puxe os cantos para mudar o tamanho. Ela borra o que está embaixo e acompanha o vídeo original.")),
+                row(t("Horizontal"), winX, v -> Math.round(v) + "%", (tf, v) -> window(tf, 0, v)),
+                row(t("Vertical"), winY, v -> Math.round(v) + "%", (tf, v) -> window(tf, 1, v)),
+                row(t("Largura"), winW, v -> Math.round(v) + "%", (tf, v) -> window(tf, 2, v)),
+                row(t("Altura"), winH, v -> Math.round(v) + "%", (tf, v) -> window(tf, 3, v)),
+                strengthRow());
+        root.getChildren().addAll(head, empty, regionBox, group);
         root.setPadding(new Insets(12));
     }
 
@@ -114,6 +129,36 @@ final class PositionPanel {
         double other = c[side < 2 ? side + 2 : side - 2];
         c[side] = Math.max(0, Math.min(v, 1 - Project.Transform.MIN_KEEP - other));
         tf.crop = c[0] + c[1] + c[2] + c[3] < 1e-6 ? null : c;
+    }
+
+    /** Muda o meio (0 e 1) ou o tamanho (2 e 3) da janelinha. */
+    private static void window(Project.Transform tf, int what, double percent) {
+        double[] w = BlurRegion.window(tf);
+        w[what] = percent / 100;
+        tf.crop = BlurRegion.crop(w[0], w[1], w[2], w[3]);
+    }
+
+    private VBox strengthRow() {
+        Label l = new Label(t("Força do desfoque")), value = new Label();
+        l.getStyleClass().add("titulo-grupo");
+        value.getStyleClass().add("valor");
+        Region gap = new Region();
+        HBox.setHgrow(gap, Priority.ALWAYS);
+        HBox top = new HBox(8, l, gap, value);
+        top.setAlignment(Pos.CENTER_LEFT);
+        strength.setFocusTraversable(false);
+        strength.setMaxWidth(Double.MAX_VALUE);
+        Runnable apply = () -> {
+            Project.Clip c = clip();
+            if (filling || c == null || c.color == null) return;
+            Project.ColorAdjust a = c.color.copy();
+            a.blur = Math.round(strength.getValue());
+            if (strength.isValueChanging()) app.previewClipColor(c.id, a); else app.setClipColor(c.id, a);
+        };
+        strength.valueProperty().addListener((o, a, b) -> { value.setText(String.valueOf(Math.round(b.doubleValue()))); apply.run(); });
+        strength.valueChangingProperty().addListener((o, a, b) -> { if (!b) apply.run(); });
+        value.setText(String.valueOf(Math.round(strength.getValue())));
+        return new VBox(4, top, strength);
     }
 
     private static Label hint(String s) {
@@ -153,7 +198,7 @@ final class PositionPanel {
             if (filling) return;
             Project.Clip c = clip();
             if (c == null) return;
-            Project.Transform tf = c.tf().copy();
+            Project.Transform tf = app.regionStart(c);
             set.accept(tf, b.doubleValue());
             if (s.isValueChanging()) app.previewTransform(c.id, tf);
             else app.setClipTransform(c.id, tf);
@@ -162,7 +207,7 @@ final class PositionPanel {
             if (b || filling) return;
             Project.Clip c = clip();
             if (c == null) return;
-            Project.Transform tf = c.tf().copy();
+            Project.Transform tf = app.regionStart(c);
             set.accept(tf, s.getValue());
             app.setClipTransform(c.id, tf);
         });
@@ -185,7 +230,9 @@ final class PositionPanel {
         boolean has = accepts(app.project, c);
         clipId = has ? c.id : null;
         empty.setVisible(!has); empty.setManaged(!has);
-        group.setVisible(has); group.setManaged(has);
+        boolean region = has && BlurRegion.is(app.project, c);
+        group.setVisible(has && !region); group.setManaged(has && !region);
+        regionBox.setVisible(region); regionBox.setManaged(region);
         clipChip.setVisible(has);
         if (!has) return;
         clipChip.setText(c.id);
@@ -202,6 +249,14 @@ final class PositionPanel {
         cropT.setValue(tf.hasCrop() ? tf.crop[1] * 100 : 0);
         cropR.setValue(tf.hasCrop() ? tf.crop[2] * 100 : 0);
         cropB.setValue(tf.hasCrop() ? tf.crop[3] * 100 : 0);
+        if (region) {
+            double[] w = BlurRegion.window(app.regionStart(c));
+            winX.setValue(w[0] * 100);
+            winY.setValue(w[1] * 100);
+            winW.setValue(w[2] * 100);
+            winH.setValue(w[3] * 100);
+            strength.setValue(c.color.blur);
+        }
         filling = false;
     }
 }

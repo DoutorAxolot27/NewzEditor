@@ -380,3 +380,154 @@
     -fx-padding: 0 6 0 6;
     -fx-background-radius: 4;
 }
+
+/* a régua de sempre: sem isto, voltar do visual novo para o clássico deixaria a pele nova nas réguas */
+.slider { -fx-skin: "javafx.scene.control.skin.SliderSkin"; }
+
+/* botão de tirar a mídia da biblioteca (lixeira na linha dela) */
+.button.tirar-midia { -fx-padding: 6; }
+.list-cell:filled:selected .tirar-midia .icone { -fx-fill: -destaque-texto; }
+
+/* ====================================================================================================
+   VISUAL NOVO (Configurações > Aparência > Visual). Um desenho só para tudo: cor chapada, sem degradê, cantos de 8 px,
+   destaque só no que está ligado ou é a ação principal. O clássico é tudo o que está acima daqui.
+   -destaque-suave (fundo do que está escolhido) e -destaque-claro (mouse em cima) vêm do Theme.apply.
+   ==================================================================================================== */
+.root { -destaque-suave: #352c4d; -destaque-claro: #9267ff; }
+
+.visual-novo .icone { -fx-fill: -texto-2; }
+
+/* ---------- botões ---------- */
+.visual-novo .button, .visual-novo .menu-button { -fx-background-radius: 8; -fx-background-insets: 0; -fx-padding: 7 9 7 9; }
+.visual-novo .button .icone, .visual-novo .menu-button .icone { -fx-fill: -texto; }
+.visual-novo .button:focused, .visual-novo .menu-button:focused { -fx-background-insets: 0; }
+.visual-novo .button.secundario, .visual-novo .dialog-pane .button {
+    -fx-background-color: -superficie-2; -fx-padding: 7 12 7 12; -fx-graphic-text-gap: 7;
+}
+.visual-novo .button.secundario:hover, .visual-novo .dialog-pane .button:hover { -fx-background-color: -borda; }
+.visual-novo .button.secundario:pressed { -fx-background-color: -destaque-suave; }
+.visual-novo .button.secundario:ativo { -fx-background-color: -destaque-suave; }
+.visual-novo .button.secundario:ativo .icone { -fx-fill: -destaque-claro; }
+.visual-novo .button.primario, .visual-novo .dialog-pane .button:default { -fx-background-color: -destaque; -fx-text-fill: -destaque-texto; -fx-padding: 8 16 8 14; }
+.visual-novo .button.primario .icone, .visual-novo .button.tocar .icone { -fx-fill: -destaque-texto; }
+.visual-novo .button.primario:hover, .visual-novo .dialog-pane .button:default:hover { -fx-background-color: -destaque-claro; -fx-opacity: 1; }
+.visual-novo .button.tocar { -fx-background-color: -destaque; -fx-background-radius: 50%; -fx-padding: 0; }
+.visual-novo .button.tocar:hover { -fx-background-color: -destaque-claro; }
+.visual-novo .button.janela-botao { -fx-background-radius: 0; -fx-padding: 0; }
+.visual-novo .button.botao-mini { -fx-padding: 2 6 2 6; }
+.visual-novo .button.tecla { -fx-background-radius: 6; -fx-background-insets: 0, 0 0 2 0; -fx-padding: 3 8 5 8; }
+.visual-novo .button.tirar-midia { -fx-padding: 6; }
+.visual-novo .button.tirar-midia .icone { -fx-fill: -texto-2; }
+.visual-novo .button.tirar-midia:hover { -fx-background-color: -superficie-2; }
+.visual-novo .button.tirar-midia:hover .icone { -fx-fill: -erro; }
+
+/* botões de ligar e desligar: chapados; o ligado fica na cor de destaque */
+.visual-novo .toggle-button {
+    -fx-background-color: -superficie-2; -fx-background-insets: 0; -fx-background-radius: 8;
+    -fx-text-fill: -texto; -fx-padding: 7 12 7 12; -fx-cursor: hand;
+}
+.visual-novo .toggle-button:hover { -fx-background-color: -borda; }
+.visual-novo .toggle-button:selected { -fx-background-color: -destaque; -fx-text-fill: -destaque-texto; }
+.visual-novo .toggle-button .icone { -fx-fill: -texto; }
+.visual-novo .toggle-button:selected .icone { -fx-fill: -destaque-texto; }
+/* grupo de escolher um só: uma caixa com as opções dentro */
+.visual-novo .segmentos { -fx-background-color: -superficie-2; -fx-background-radius: 8; -fx-padding: 3; -fx-spacing: 2; }
+.visual-novo .segmentos .toggle-button { -fx-background-color: transparent; -fx-background-radius: 6; -fx-padding: 5 12 5 12; }
+.visual-novo .segmentos .toggle-button:hover { -fx-background-color: -borda; }
+.visual-novo .segmentos .toggle-button:selected { -fx-background-color: -destaque; }
+
+/* ---------- réguas ---------- */
+.visual-novo .slider { -fx-skin: "com.emgn.newzeditor.ui.FillSliderSkin"; -fx-padding: 3 0 3 0; }
+.visual-novo .slider .track { -fx-background-color: -superficie-2; -fx-background-insets: 0; -fx-background-radius: 2; -fx-pref-height: 4; -fx-padding: 0; }
+.visual-novo .slider .preenchido { -fx-background-color: -destaque; -fx-background-radius: 2; }
+.visual-novo .slider .thumb {
+    -fx-background-color: -destaque, #ffffff; -fx-background-insets: 0, 3; -fx-background-radius: 8;
+    -fx-pref-width: 15; -fx-pref-height: 15; -fx-padding: 0; -fx-effect: null; -fx-cursor: hand;
+}
+.visual-novo .slider .thumb:hover, .visual-novo .slider:pressed .thumb { -fx-background-color: -destaque-claro, #ffffff; -fx-background-insets: 0, 2; }
+.visual-novo .slider:disabled { -fx-opacity: 0.4; }
+
+/* ---------- caixas de escrever e de escolher ---------- */
+.visual-novo .text-input, .visual-novo .combo-box, .visual-novo .color-picker, .visual-novo .spinner {
+    -fx-background-color: -borda, -superficie; -fx-background-insets: 0, 1; -fx-background-radius: 8, 7;
+}
+.visual-novo .text-field { -fx-padding: 7 10 7 10; }
+.visual-novo .pesquisa { -fx-padding: 7 10 7 32; }
+.visual-novo .text-area { -fx-padding: 2; }
+.visual-novo .text-area .content { -fx-background-radius: 7; }
+.visual-novo .text-area .scroll-pane, .visual-novo .text-area .viewport { -fx-background-color: transparent; }
+.visual-novo .text-input:focused, .visual-novo .combo-box:focused, .visual-novo .combo-box:showing, .visual-novo .color-picker:focused, .visual-novo .color-picker:showing {
+    -fx-background-color: -destaque, -superficie;
+}
+.visual-novo .combo-box, .visual-novo .color-picker { -fx-cursor: hand; -fx-padding: 0; }
+.visual-novo .combo-box:hover, .visual-novo .color-picker:hover { -fx-background-color: -borda, -superficie-2; }
+.visual-novo .combo-box > .list-cell { -fx-background-color: transparent; -fx-text-fill: -texto; -fx-padding: 6 6 6 10; }
+.visual-novo .combo-box > .arrow-button, .visual-novo .color-picker > .arrow-button { -fx-background-color: transparent; -fx-padding: 0 10 0 6; }
+.visual-novo .combo-box > .arrow-button > .arrow, .visual-novo .color-picker > .arrow-button > .arrow {
+    -fx-background-color: -texto-2; -fx-background-insets: 0; -fx-shape: "M0 1 L1 0 L5 4 L9 0 L10 1 L5 6 Z"; -fx-padding: 3 5 3 5;
+}
+.visual-novo .color-picker > .color-picker-label { -fx-text-fill: -texto; -fx-padding: 5 4 5 8; }
+.visual-novo .combo-box-popup > .list-view {
+    -fx-background-color: -borda, -superficie; -fx-background-insets: 0, 1; -fx-background-radius: 8, 7; -fx-padding: 5; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.35), 12, 0, 0, 4);
+}
+.visual-novo .combo-box-popup .list-cell { -fx-background-radius: 6; -fx-padding: 7 10 7 10; }
+
+.visual-novo .check-box > .box, .visual-novo .radio-button > .radio {
+    -fx-background-color: -texto-2, -superficie; -fx-background-insets: 0, 1.5; -fx-background-radius: 5, 3.5; -fx-padding: 4;
+}
+.visual-novo .check-box > .box > .mark { -fx-background-color: transparent; -fx-background-insets: 0; -fx-padding: 5; -fx-shape: "M1 5 L4 8 L10 2 L9 1 L4 6 L2 4 Z"; }
+.visual-novo .check-box:hover > .box, .visual-novo .radio-button:hover > .radio { -fx-background-color: -destaque-claro, -superficie; }
+.visual-novo .check-box:selected > .box { -fx-background-color: -destaque, -destaque; }
+.visual-novo .check-box:selected > .box > .mark { -fx-background-color: -destaque-texto; }
+.visual-novo .radio-button > .radio { -fx-background-radius: 10; }
+.visual-novo .radio-button > .radio > .dot { -fx-background-color: transparent; -fx-background-radius: 10; -fx-padding: 4; }
+.visual-novo .radio-button:selected > .radio { -fx-background-color: -destaque, -superficie; }
+.visual-novo .radio-button:selected > .radio > .dot { -fx-background-color: -destaque; }
+
+/* ---------- listas ---------- */
+.visual-novo .list-view { -fx-background-color: transparent; -fx-padding: 0; }
+.visual-novo .list-cell { -fx-background-radius: 8; -fx-background-insets: 1 0 1 0; }
+.visual-novo .list-cell:filled:selected { -fx-background-color: -destaque-suave; -fx-text-fill: -texto; -fx-background-radius: 8; }
+.visual-novo .list-cell:filled:selected .nome-midia { -fx-text-fill: -texto; }
+.visual-novo .list-cell:filled:selected .dica { -fx-text-fill: -texto-2; }
+.visual-novo .list-cell.erro:selected { -fx-text-fill: -erro; }
+.visual-novo .list-cell.aviso:selected { -fx-text-fill: -aviso; }
+.visual-novo .miniatura-midia { -fx-background-radius: 8; }
+.visual-novo .miniatura-midia .icone { -fx-fill: #8a8a8a; }
+.visual-novo .duracao { -fx-background-radius: 5; }
+
+/* ---------- barras de ícones e abas ---------- */
+.visual-novo .button.trilho-botao { -fx-background-radius: 10; -fx-padding: 8 2 7 2; }
+.visual-novo .button.trilho-botao .icone { -fx-fill: -texto-2; }
+.visual-novo .button.trilho-botao:hover .icone { -fx-fill: -texto; }
+.visual-novo .button.trilho-botao:ativo { -fx-background-color: -destaque-suave; }
+.visual-novo .button.trilho-botao:ativo .icone { -fx-fill: -destaque-claro; }
+.visual-novo .button.trilho-botao:claude { -fx-background-color: -destaque-suave; }
+.visual-novo .button.trilho-botao:claude .icone { -fx-fill: -destaque-claro; }
+.visual-novo .grupo-abas { -fx-background-radius: 8; }
+.visual-novo .button.aba-grupo { -fx-background-radius: 6; -fx-padding: 5 12 5 12; }
+.visual-novo .button.aba-grupo:ativo { -fx-background-color: -destaque; -fx-text-fill: -destaque-texto; }
+.visual-novo .button.aba-grupo:ativo .icone { -fx-fill: -destaque-texto; }
+.visual-novo .chip-trecho { -fx-background-color: -destaque-suave; -fx-background-radius: 6; -fx-padding: 2 8 2 8; }
+.visual-novo .rodape.com-erro .icone { -fx-fill: -erro; }
+.visual-novo .claude-ao-vivo .icone { -fx-fill: -destaque-claro; }
+
+/* ---------- menus, dicas e janelinhas ---------- */
+.context-menu.visual-novo, .visual-novo .context-menu {
+    -fx-background-color: -borda, -superficie; -fx-background-insets: 0, 1; -fx-background-radius: 8, 7; -fx-border-color: transparent; -fx-padding: 5;
+}
+.visual-novo .menu-item { -fx-background-radius: 6; -fx-padding: 7 12 7 12; }
+.visual-novo .menu-item:focused { -fx-background-color: -destaque-suave; }
+.visual-novo .separator > .line { -fx-border-color: -borda transparent transparent transparent; -fx-border-insets: 0; }
+.visual-novo .dialog-pane .header-panel { -fx-background-color: -superficie; -fx-padding: 18 18 6 18; }
+.visual-novo .dialog-pane .header-panel .label { -fx-font-size: 16px; -fx-font-weight: bold; }
+.visual-novo .cartao, .visual-novo .cartao-atalhos { -fx-background-radius: 12; -fx-border-radius: 12; }
+.visual-novo .capa { -fx-background-radius: 12 12 0 0; }
+
+/* ---------- rolagem ---------- */
+.visual-novo .scroll-bar > .track { -fx-background-color: transparent; }
+.visual-novo .scroll-bar > .thumb { -fx-background-color: -borda; -fx-background-insets: 2; -fx-background-radius: 6; }
+.visual-novo .scroll-bar > .thumb:hover, .visual-novo .scroll-bar > .thumb:pressed { -fx-background-color: -texto-2; }
+.visual-novo .scroll-bar.barra-timeline > .track { -fx-background-color: -superficie; -fx-background-radius: 6; }
+.visual-novo .scroll-bar.barra-timeline > .thumb { -fx-background-color: -borda; -fx-opacity: 1; }
+.visual-novo .scroll-bar.barra-timeline > .thumb:hover, .visual-novo .scroll-bar.barra-timeline > .thumb:pressed { -fx-background-color: -destaque; }

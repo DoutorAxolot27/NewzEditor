@@ -6,6 +6,7 @@ import javafx.beans.property.ReadOnlyDoubleWrapper;
 import javafx.scene.Node;
 import javafx.scene.layout.Region;
 import javafx.scene.image.ImageView;
+import javafx.scene.shape.Polygon;
 import javafx.scene.shape.Rectangle;
 
 /**
@@ -67,39 +68,50 @@ final class PreviewFrame {
         n.setScaleY(t.scale * (t.flipV ? -1 : 1));
         n.setRotate(t.rotation);
         ColorEffect.setCorners(n, t.hasCorners() ? t.corners : null);
-        setCrop(n, t.hasCrop() ? t.crop : null);
+        setCrop(n, t.hasCrop() ? t.crop : null, t.hasCorners() ? t.corners : null);
     }
 
-    private static final String CROP = "newz.crop", CROP_RECT = "newz.cropRect";
+    private static final String CROP = "newz.crop", CROP_SHAPE = "newz.cropShape";
 
     /**
      * Recorte (v13): só a parte pedida da imagem aparece (esquerda, em cima, direita, embaixo, em fração dela); o resto
      * fica transparente (na principal, o fundo preto). A parte que fica não sai do lugar. Mesma conta do MP4
-     * ({@code Exporter.transformFilters}).
+     * ({@code Exporter.transformFilters}): recorta e depois distorce, então com perspectiva o recorte fica torto junto.
      */
-    static void setCrop(Node n, double[] c) {
+    static void setCrop(Node n, double[] c, double[] corners) {
         if (c == null) {
             if (n.getProperties().remove(CROP) != null) n.setClip(null);
             return;
         }
-        n.getProperties().put(CROP, c.clone());
-        Rectangle r = n.getProperties().get(CROP_RECT) instanceof Rectangle x ? x : null;
-        if (r == null) {
-            Rectangle made = new Rectangle();
-            r = made;
-            n.getProperties().put(CROP_RECT, made);
+        double[] q = {c[0], c[1], 1 - c[2], c[1], 1 - c[2], 1 - c[3], c[0], 1 - c[3]};
+        if (corners != null) {
+            double[] hm = Project.Transform.homography(corners);
+            for (int i = 0; i < 4; i++) {
+                double[] p = Project.Transform.map(hm, q[2 * i], q[2 * i + 1]);
+                if (p != null) { q[2 * i] = p[0]; q[2 * i + 1] = p[1]; }
+            }
+        }
+        n.getProperties().put(CROP, q);
+        Polygon s = n.getProperties().get(CROP_SHAPE) instanceof Polygon x ? x : null;
+        if (s == null) {
+            Polygon made = new Polygon();
+            s = made;
+            n.getProperties().put(CROP_SHAPE, made);
             n.layoutBoundsProperty().addListener((o, a, b) -> fitCrop(n, made));
         }
-        fitCrop(n, r);
-        if (n.getClip() != r) n.setClip(r);
+        fitCrop(n, s);
+        if (n.getClip() != s) n.setClip(s);
     }
 
-    private static void fitCrop(Node n, Rectangle r) {
+    /** Os 4 cantos do que aparece (em fração da imagem) no tamanho em que o nó está agora. */
+    private static void fitCrop(Node n, Polygon s) {
         if (!(n.getProperties().get(CROP) instanceof double[] q)) return;
         javafx.geometry.Bounds b = n.getLayoutBounds();
-        r.setX(b.getMinX() + q[0] * b.getWidth());
-        r.setY(b.getMinY() + q[1] * b.getHeight());
-        r.setWidth(Math.max(0, b.getWidth() * (1 - q[0] - q[2])));
-        r.setHeight(Math.max(0, b.getHeight() * (1 - q[1] - q[3])));
+        Double[] p = new Double[8];
+        for (int i = 0; i < 4; i++) {
+            p[2 * i] = b.getMinX() + q[2 * i] * b.getWidth();
+            p[2 * i + 1] = b.getMinY() + q[2 * i + 1] * b.getHeight();
+        }
+        if (!s.getPoints().equals(java.util.List.of(p))) s.getPoints().setAll(p);
     }
 }

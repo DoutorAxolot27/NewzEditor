@@ -26,6 +26,10 @@ dependencies {
     testImplementation 'com.networknt:json-schema-validator:1.5.3'
 }
 
+// Memória: o Java reservaria até 1/4 do computador e não devolveria. Teto de 1/8, e parado ele devolve o que sobrou.
+ext.editorJvm = ['-XX:MaxRAMPercentage=12.5', '-Xms32m', '-XX:+UseG1GC', '-XX:G1PeriodicGCInterval=20000',
+                 '-XX:MinHeapFreeRatio=10', '-XX:MaxHeapFreeRatio=20']
+
 application {
     mainClass = 'com.emgn.newzeditor.Main'
 }
@@ -47,6 +51,23 @@ tasks.named('processResources') {
 tasks.named('run') {
     // Permite: .\gradlew.bat run --args="validar exemplos\corte-simples\projeto.newz.json"
     workingDir = rootDir
+    jvmArgs editorJvm
+}
+
+// ".\\gradlew.bat run" sem nada depois abre o programa de verdade (NewzEditor.exe, com nome e logo no Windows) e solta o
+// terminal. Com --args (validar, exportar, autoteste) continua rodando aqui, com a saída no terminal.
+if (gradle.startParameter.taskNames == ['run']) gradle.startParameter.taskNames = ['abrir']
+
+tasks.register('abrir') {
+    group = 'application'
+    description = 'Abre o NewzEditor.exe (gera de novo só se o código mudou)'
+    dependsOn 'instalador'
+    def exe = layout.buildDirectory.file('instalador/NewzEditor/NewzEditor.exe').get().asFile
+    doLast {
+        new ProcessBuilder(exe.absolutePath).directory(rootDir)
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+        println 'NewzEditor aberto.'
+    }
 }
 
 // Programa para Windows (NewzEditor.exe com o Java dentro), sem precisar do gradlew:
@@ -58,15 +79,24 @@ tasks.register('instalador', Exec) {
     description = 'Gera o NewzEditor.exe (jpackage) em build/instalador'
     dependsOn 'installDist'
     def out = layout.buildDirectory.dir('instalador').get().asFile
-    doFirst { delete out }
     def lib = layout.buildDirectory.dir("install/${project.name}/lib").get().asFile
+    inputs.dir(lib)
+    inputs.file('instalador/newzeditor.ico')
+    inputs.property('jvm', editorJvm.join(' '))
+    outputs.dir(out)
+    doFirst {
+        // aberto daqui, os arquivos estão em uso: apagar pela metade estragaria o programa
+        def here = out.absolutePath.toLowerCase()
+        if (ProcessHandle.allProcesses().anyMatch { it.info().command().orElse('').toLowerCase().startsWith(here) }) throw new GradleException('Feche o NewzEditor (ele está aberto) e rode de novo.')
+        delete out
+    }
     commandLine 'jpackage', '--type', 'app-image', '--name', 'NewzEditor',
             '--input', lib.absolutePath, '--main-jar', "${project.name}-${project.version}.jar",
             '--main-class', 'com.emgn.newzeditor.Main',
             '--icon', file('instalador/newzeditor.ico').absolutePath,
             '--app-version', project.version, '--vendor', 'EMGN Studio',
             '--description', 'NewzEditor: editor de vídeo',
-            '--java-options', '-Dfile.encoding=UTF-8',
+            '--java-options', (['-Dfile.encoding=UTF-8'] + editorJvm).join(' '),
             '--dest', out.absolutePath
     doLast {
         // a pasta do editor tem espaço (o jpackage partiria a opção): vai direto no .cfg, uma linha = uma opção

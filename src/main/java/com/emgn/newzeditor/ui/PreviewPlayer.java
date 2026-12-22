@@ -30,8 +30,14 @@ public final class PreviewPlayer {
     /** Uma troca de trecho tocando: se o próximo já tinha imagem pronta e quanto a imagem demorou a trocar. */
     public record CutInfo(int toClip, boolean preloaded, long gapMs) {}
 
-    /** Largura máxima dos quadros lidos (a prévia é pequena). */
-    static final int MAX_WIDTH = 960;
+    /** Largura dos quadros lidos: a do vídeo na tela, entre estes limites (a cópia leve tem até 1280). */
+    static final int MIN_WIDTH = 480, MAX_WIDTH = 1280, MAX_WIDTH_LIGHT = 960;
+    /** Parado por este tempo no mesmo ponto: o visor troca a cópia leve pelo quadro do arquivo original. */
+    static final long REST_NANOS = 160_000_000L;
+    /** Largura máxima do quadro nítido (4K na tela inteira). */
+    static final int MAX_SHARP = 3840;
+    /** Parado por este tempo: o ffmpeg da prévia é fechado (abre de novo ao tocar ou mexer na agulha, uns 0,2 a 0,5 s). */
+    static long sleepNanos = 120_000_000_000L;
     /** Quanto antes do corte o próximo trecho começa a ser lido. */
     static final long PREFETCH_MS = 1500;
     /** Tocando sem quadro novo por este tempo: o leitor é recomeçado do ponto da agulha. */
@@ -120,6 +126,7 @@ public final class PreviewPlayer {
 
     /** Troca o projeto (ao abrir ou após cada edição), mantendo a posição. */
     public void setProject(Project project, Path dir) {
+        if (!java.util.Objects.equals(dir, this.dir)) { ratios.clear(); widest.clear(); } // "m1" de outro projeto é outro arquivo
         this.dir = dir;
         String sig = mainSignature(project, dir);
         this.project = project;
@@ -156,6 +163,7 @@ public final class PreviewPlayer {
         cuts.clear();
         lagSamples.clear();
         shownSinceNs = 0;
+        if (reader != null && reader.asleep()) openAt(positionMs);
         if (audio != null) audio.play(positionMs);
         onPlayingChanged.run();
     }
@@ -201,7 +209,7 @@ public final class PreviewPlayer {
     /** O leitor atual já tem (ou vai ter logo) a imagem deste instante, sem precisar recomeçar? */
     private boolean covers(long tlMs) {
         Timeline.Position pos = timeline.locate(tlMs);
-        if (pos == null || reader == null || readerClip != pos.clipIndex()) return false;
+        if (pos == null || reader == null || reader.asleep() || readerClip != pos.clipIndex()) return false;
         if (reader.image) return true;
         long src = pos.sourceMs();
         if (src < reader.startMs - 20) return false;
@@ -216,15 +224,100 @@ public final class PreviewPlayer {
         Path f = fileOf(m);
         if (f == null) return null;
         lastReaderStartNs = System.nanoTime();
-        return new FrameReader(f, srcMs, c.speed(), MediaPaths.isImage(m.path), MAX_WIDTH, filtersFor(index));
+        return new FrameReader(f, srcMs, c.speed(), MediaPaths.isImage(m.path), readWidth(), filtersFor(index));
     }
 
     /** Cores do trecho em filtros do ffmpeg (os quadros já chegam coloridos; nada de efeito do JavaFX na principal). */
     private String filtersFor(int index) {
         if (project == null || index < 0 || index >= project.clips.size()) return "";
-        int h = image != null ? (int) image.getHeight() : 540;
-        return com.emgn.newzeditor.io.Exporter.previewColorFilters(project.clips.get(index).color, h);
+        return com.emgn.newzeditor.io.Exporter.previewColorFilters(project.clips.get(index).color,
+                (int) Math.round(Math.min(readWidth(), widest.getOrDefault("copia|" + project.clips.get(index).mediaId, MAX_SHARP)) * ratioOf(index)));
     }
+
+    /** Altura dividida pela largura do vídeo de cada mídia (aprendida no primeiro quadro; antes disso, 16:9). */
+    private final java.util.Map<String, Double> ratios = new java.util.HashMap<>();
+
+    /** Largura de verdade de arquivos menores que o visor (o desfoque é medido na altura dos quadros). */
+    private final java.util.Map<String, Integer> widest = new java.util.HashMap<>();
+
+    private double ratioOf(int index) { return ratios.getOrDefault(project.clips.get(index).mediaId, 9 / 16.0); }
+
+    /** Largura do vídeo na tela agora, em pontos do monitor. */
+    private double screenWidth() {
+        double w = view.getLayoutBounds().getWidth() * Math.abs(view.getScaleX());
+        javafx.stage.Window win = view.getScene() == null ? null : view.getScene().getWindow();
+        return w * (win == null ? 1 : win.getOutputScaleX());
+    }
+
+    private int readWidth = MAX_WIDTH_LIGHT;
+
+    /** Largura dos quadros a ler: acompanha o tamanho do visor de 160 em 160 (senão cada pixel de janela recomeçaria a leitura). */
+    private int readWidth() {
+        double w = screenWidth();
+        if (w < 2) return readWidth; // ainda sem imagem na tela
+        int max = com.emgn.newzeditor.io.PerfProfile.current() == com.emgn.newzeditor.io.PerfProfile.LEVE ? MAX_WIDTH_LIGHT : MAX_WIDTH;
+        return readWidth = (int) Math.max(MIN_WIDTH, Math.min(max, Math.ceil(w / 160) * 160));
+    }
+
+    // ---------- parado: o quadro do arquivo original ----------
+
+    private static final java.util.concurrent.ExecutorService SHARP = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "newz-nitido");
+        t.setDaemon(true);
+        return t;
+    });
+    /** O que o visor parado devia mostrar (mídia, instante, tamanho e cores), o que já foi pedido e o que está na tela. */
+    private volatile String restKey = "";
+    private String askedKey = "", sharpKey = "";
+    private long restSinceNs;
+    private int sharpWidth;
+    /** Largura pedida por último: 1 ou 2 px de diferença (o arredondamento do próprio quadro nítido) não contam como outro tamanho. */
+    private int restWidth;
+
+    /** Parado no mesmo ponto: pede o quadro nítido do original. Mexeu em qualquer coisa: o pedido velho não vale mais. */
+    private void rest(long now, int idx) {
+        Project.Clip c = project.clips.get(idx);
+        Project.Media m = project.media(c.mediaId);
+        if (playing || m == null || shown == null || shownBy != reader || reader.image || colorStale) { restKey = ""; return; }
+        int want = (int) Math.min(widest.getOrDefault("original|" + m.id, MAX_SHARP), Math.max(MIN_WIDTH, Math.ceil(screenWidth() / 2) * 2));
+        if (Math.abs(want - restWidth) > 6) restWidth = want;
+        int w = restWidth;
+        String color = com.emgn.newzeditor.io.Exporter.previewColorFilters(c.color, (int) Math.round(w * ratioOf(idx)));
+        String key = m.path + "|" + shown.srcMs() + "|" + w + "|" + color;
+        if (!key.equals(restKey)) { restKey = key; restSinceNs = now; return; }
+        if (now - restSinceNs > sleepNanos) reader.sleep();
+        if (key.equals(askedKey) || now - restSinceNs < REST_NANOS) return;
+        askedKey = key;
+        sharpAsks++;
+        Path original = MediaPaths.resolve(dir, m.path);
+        long at = shown.srcMs();
+        SHARP.execute(() -> {
+            if (!key.equals(restKey)) return;
+            FrameReader.Still s = FrameReader.still(original, at, w, color, () -> !key.equals(restKey));
+            if (s != null) javafx.application.Platform.runLater(() -> {
+                // original menor que o visor, com cor: pede de novo com o tamanho certo
+                if (!key.equals(restKey)) return;
+                if (s.width() < w - 1 && widest.put("original|" + m.id, s.width()) == null && !color.isEmpty()) { askedKey = ""; return; }
+                showSharp(key, s);
+            });
+        });
+    }
+
+    private void showSharp(String key, FrameReader.Still s) {
+        if (playing || !key.equals(restKey) || s.bgra().length != s.width() * s.height() * 4) return;
+        WritableImage img = new WritableImage(s.width(), s.height());
+        img.getPixelWriter().setPixels(0, 0, s.width(), s.height(), PixelFormat.getByteBgraInstance(), s.bgra(), 0, s.width() * 4);
+        view.setImage(img);
+        sharpKey = key;
+        sharpWidth = s.width();
+    }
+
+    /** O visor parado já mostra o quadro do original? (largura dele, ou 0) */
+    int sharpForTest() { return !playing && !sharpKey.isEmpty() && sharpKey.equals(restKey) && view.getImage() != image ? sharpWidth : 0; }
+
+    private int sharpAsks;
+    int sharpAsksForTest() { return sharpAsks; }
+    boolean asleepForTest() { return reader != null && reader.asleep(); }
 
     /** Começa a ler do instante da timeline (fecha o que estava lendo, menos o próximo se for o mesmo trecho). */
     private void openAt(long tlMs) {
@@ -235,12 +328,23 @@ public final class PreviewPlayer {
             reader = next;
         } else {
             if (next != null) next.close();
-            reader = open(pos.clipIndex(), pos.sourceMs());
+            reader = open(pos.clipIndex(), pos.sourceMs() + headStart(pos));
         }
         next = null;
         nextClip = -1;
         readerClip = pos.clipIndex();
         setClip(pos.clipIndex());
+    }
+
+    /** Quanto a imagem costuma demorar para chegar depois de pedida (média, em ms). */
+    private double openDelayMs = 200;
+
+    /** Tocando, o leitor novo começa um pouco à frente, o tanto que ele demora a abrir: a imagem já chega na hora certa. */
+    private long headStart(Timeline.Position pos) {
+        if (!playing) return 0;
+        Project.Clip c = project.clips.get(pos.clipIndex());
+        long want = Math.round(Math.min(380, openDelayMs) * c.speed());
+        return Math.max(0, Math.min(want, c.sourceOutMs - 100 - pos.sourceMs()));
     }
 
     private void setClip(int index) {
@@ -313,6 +417,7 @@ public final class PreviewPlayer {
             if (lagSamples.size() < 20000) lagSamples.add(lag);
             watch(now, src);
         }
+        rest(now, idx);
         if (tickListener != null) tickListener.accept(new Tick(now, positionMs, idx, shown == null ? -1 : shown.srcMs()));
         if (playing) onPosition.accept(positionMs);
     }
@@ -326,7 +431,14 @@ public final class PreviewPlayer {
         } else if (view.getImage() != image) {
             view.setImage(image);
         }
+        Project.Clip c = readerClip >= 0 && readerClip < project.clips.size() ? project.clips.get(readerClip) : null;
+        if (c != null) {
+            ratios.put(c.mediaId, h / (double) w);
+            if (w < readWidth - 1) widest.put("copia|" + c.mediaId, w);
+        }
+        askedKey = sharpKey = ""; // a imagem na tela voltou a ser a da cópia leve
         image.getPixelWriter().setPixels(0, 0, w, h, PixelFormat.getByteBgraInstance(), f.bgra(), 0, w * 4);
+        if (shownBy != reader && reader.firstFrameDelayMs() >= 0) openDelayMs = openDelayMs * 0.6 + 0.4 * reader.firstFrameDelayMs();
         shown = f;
         shownBy = reader;
         shownSinceNs = System.nanoTime();

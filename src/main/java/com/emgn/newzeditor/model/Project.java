@@ -411,6 +411,14 @@ public final class Project {
             return new double[]{(hm[0] * u + hm[1] * v + hm[2]) / w, (hm[3] * u + hm[4] * v + hm[5]) / w};
         }
 
+        /** O contrário de {@link #map}: de qual ponto da imagem (em fração) veio o ponto (x, y) da imagem distorcida; null = fora dela. */
+        public static double[] unmap(double[] hm, double x, double y) {
+            // x·(g·u + h·v + 1) = a·u + b·v + c  e  y·(g·u + h·v + 1) = d·u + e·v + f
+            double a = hm[0] - x * hm[6], b = hm[1] - x * hm[7], c = x - hm[2], d = hm[3] - y * hm[6], e = hm[4] - y * hm[7], f = y - hm[5];
+            double det = a * e - b * d;
+            return Math.abs(det) < 1e-12 ? null : new double[]{(c * e - b * f) / det, (a * f - c * d) / det};
+        }
+
         /**
          * Meia largura e meia altura (em fração da imagem) de uma caixa em volta do meio da imagem que cabe a
          * imagem e os cantos distorcidos: o MP4 aumenta a imagem com borda transparente até ela antes de distorcer,

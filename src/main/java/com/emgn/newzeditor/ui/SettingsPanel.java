@@ -88,18 +88,28 @@ final class SettingsPanel {
         style.setButtonCell(cell(s -> t(s.name())));
         style.getSelectionModel().select(app.theme.style());
         style.setMaxWidth(Double.MAX_VALUE);
-        style.valueProperty().addListener((o, a, b) -> { if (b != null) { app.theme.setStyle(b); app.applyTheme(); } });
+        boolean[] switching = {false}; // trocando de visual: as caixas só mostram o que ele já usava (senão o estilo levaria a cor escolhida)
+        style.valueProperty().addListener((o, a, b) -> { if (b != null && !switching[0]) { app.theme.setStyle(b); app.applyTheme(); } });
         ComboBox<Theme.Accent> accent = new ComboBox<>();
         accent.getItems().setAll(Theme.ACCENTS);
         accent.setCellFactory(l -> cell(x -> t(x.name())));
         accent.setButtonCell(cell(x -> t(x.name())));
         accent.getSelectionModel().select(app.theme.accent());
         accent.setMaxWidth(Double.MAX_VALUE);
-        accent.valueProperty().addListener((o, a, b) -> { if (b != null) { app.theme.setAccent(b); app.applyTheme(); } });
+        accent.valueProperty().addListener((o, a, b) -> { if (b != null && !switching[0]) { app.theme.setAccent(b); app.applyTheme(); } });
         ComboBox<String> mode = choice(List.of(t("Escuro"), t("Claro")), app.theme.dark() ? 0 : 1,
                 i -> { app.theme.setDark(i == 0); app.applyTheme(); });
+        ComboBox<String> look = choice(List.of(t("Novo"), t("Clássico (como era antes)")), app.theme.modern() ? 0 : 1, i -> {
+            app.theme.setModern(i == 0);
+            switching[0] = true;
+            style.getSelectionModel().select(app.theme.style()); // cada visual lembra o seu estilo e a sua cor
+            accent.getSelectionModel().select(app.theme.accent());
+            switching[0] = false;
+            app.applyTheme();
+        });
+        look.setId("config-visual");
         root.getChildren().add(group(t("Aparência"),
-                row(t("Tema"), mode), row(t("Estilo"), style), row(t("Cor de destaque"), accent)));
+                row(t("Visual"), look), row(t("Tema"), mode), row(t("Estilo"), style), row(t("Cor de destaque"), accent)));
 
         // ---- perguntas que o editor lembra
         ComboBox<String> audios = remembered("separarAudios", List.of("", "sim", "nao"),

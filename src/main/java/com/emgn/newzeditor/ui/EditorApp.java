@@ -11,6 +11,7 @@ import com.emgn.newzeditor.io.MediaProbe;
 import com.emgn.newzeditor.io.ProjectFile;
 import com.emgn.newzeditor.io.ProjectStore;
 import com.emgn.newzeditor.io.ProjectValidator;
+import com.emgn.newzeditor.model.BlurRegion;
 import com.emgn.newzeditor.model.ClipEdit;
 import com.emgn.newzeditor.model.Problem;
 import com.emgn.newzeditor.model.Project;
@@ -104,10 +105,8 @@ public final class EditorApp extends Application {
     Stage stage;
     WindowChrome chrome;
     Stage exportStage;
-    /** Janela "Prévia" do vídeo inteiro (null = fechada). */
+    /** O vídeo em tela cheia (null = fechado). */
     FullPreviewWindow fullPreview;
-    /** Onde fica o vídeo do editor (a Prévia do vídeo inteiro abre por cima dele). */
-    StackPane previewArea;
     private Parent rootNode;
 
     // estado do projeto
@@ -536,11 +535,6 @@ public final class EditorApp extends Application {
         export.getStyleClass().add("primario");
         export.setTooltip(keys.tip(t("Gera um MP4 igual à prévia"), "Exportar MP4"));
         export.setOnAction(e -> ExportDialog.chooseAndExport(this));
-        Button previewAll = new Button(t("Prévia"), Icons.icon(Icons.MOVIE));
-        previewAll.setId("previa-inteira");
-        previewAll.getStyleClass().add("secundario");
-        previewAll.setTooltip(keys.tip(t("Ver o vídeo inteiro como vai sair no MP4, sem exportar (vai carregando em segundo plano)"), "Prévia do vídeo inteiro"));
-        previewAll.setOnAction(e -> FullPreviewWindow.open(this));
 
         Button ai = iconButton(Icons.COPY, t("Copiar pedido para IA: regras, mídias e JSON atual, para colar no chat da IA"), this::copyAiPrompt);
         savedLabel.getStyleClass().add("salvo");
@@ -551,7 +545,7 @@ public final class EditorApp extends Application {
         HBox.setHgrow(right, Priority.ALWAYS);
         HBox bar = new HBox(4, homeB, logoView(24), brand, gap(6), buildMenuBar(), gap(4), save, undoB, redoB, left, titleBox, right, ai);
         bar.getChildren().addAll(themeControls());
-        bar.getChildren().addAll(helpButton(), gap(8), previewAll, gap(4), export, gap(10), windowControls());
+        bar.getChildren().addAll(helpButton(), gap(8), export, gap(10), windowControls());
         bar.setPadding(new Insets(0, 0, 0, 14));
         bar.setMinHeight(48);
         bar.setAlignment(Pos.CENTER_LEFT);
@@ -721,6 +715,7 @@ public final class EditorApp extends Application {
         mediaList.setPlaceholder(hint(t("Nenhuma mídia. Importe ou arraste um vídeo para a janela.")));
         mediaList.setCellFactory(lv -> new MediaCell());
         mediaList.setContextMenu(mediaMenu());
+        mediaList.setOnMouseClicked(e -> { if (e.isStillSincePress() && selectedMedia() != null) lastSelection = "media"; });
         VBox mediaPage = new VBox(6, mediaHead, mediaList);
         libPages = new Node[]{mediaPage, folders.node(), modelBrowser.node()};
         for (Node n : libPages) VBox.setVgrow(n, Priority.ALWAYS);
@@ -819,9 +814,41 @@ public final class EditorApp extends Application {
         relocate.setOnAction(e -> relocateSelected());
         MenuItem auto = new MenuItem(t("Procurar automaticamente pelo nome"));
         auto.setOnAction(e -> autoLocateMissing());
-        ContextMenu m = new ContextMenu(relocate, auto);
+        MenuItem remove = new MenuItem(t("Tirar da biblioteca (o arquivo não é apagado)"));
+        remove.setOnAction(e -> { if (selectedMedia() != null) removeMedia(selectedMedia().id, false); });
+        remove.getStyleClass().add("perigo");
+        ContextMenu m = new ContextMenu(relocate, auto, new javafx.scene.control.SeparatorMenuItem(), remove);
         m.setOnShowing(e -> theme.apply(m.getScene().getRoot()));
         return m;
+    }
+
+    /**
+     * Tira a mídia da lista do projeto; o arquivo no disco não é tocado. Se ela está na timeline, pergunta antes
+     * (a não ser com {@code sure}), porque os itens dela saem junto. Devolve se tirou.
+     */
+    boolean removeMedia(String mediaId, boolean sure) {
+        Project.Media m = project == null ? null : project.media(mediaId);
+        if (m == null) return false;
+        String name = m.path.replaceFirst("^.*/", "");
+        List<Project.Clip> uses = project.allClips().stream().filter(c -> m.id.equals(c.mediaId)).toList();
+        for (Project.Clip c : uses) if (locked(c)) return false; // o status diz qual faixa está travada
+        java.util.Set<String> gone = new java.util.HashSet<>();
+        for (Project.Clip c : uses) gone.add(c.id);
+        long caps = project.captions.stream().filter(x -> gone.contains(x.clipId)).count();
+        if (!uses.isEmpty() && !sure) {
+            String text = n(uses.size(), "1 item da timeline usa este arquivo e sai junto.", "{0} itens da timeline usam este arquivo e saem junto.")
+                    + (caps > 0 ? " " + n((int) caps, "1 legenda também sai.", "{0} legendas também saem.") : "")
+                    + "\n" + t("O arquivo no disco não é apagado.");
+            if (!ask(t("Tirar {0} da biblioteca?", name), text)) return false;
+        }
+        edit(t("tirou {0} da biblioteca", name), () -> {
+            for (Project.Track tr : project.tracks) tr.clips.removeIf(c -> gone.contains(c.id));
+            project.captions.removeIf(x -> gone.contains(x.clipId));
+            project.media.remove(m);
+        });
+        SoundPreview.stop();
+        setStatus(t("{0} saiu da biblioteca (o arquivo continua no disco)", name) + undoHint());
+        return true;
     }
 
     private Node buildTimelinePane() {
@@ -859,7 +886,9 @@ public final class EditorApp extends Application {
         fwd5.setGraphic(skipIcon(true));
         timeLabel.getStyleClass().add("tempo");
         sourceLabel.getStyleClass().add("dica");
-        HBox transport = new HBox(6, toStart, prevCut, back5, playButton, fwd5, nextCut, gap(6), timeLabel);
+        Button full = keyButton(Icons.FULLSCREEN, t("Ver em tela cheia, como vai sair no MP4"), () -> FullPreviewWindow.open(this), "Ver em tela cheia");
+        full.setId("tela-cheia");
+        HBox transport = new HBox(6, toStart, prevCut, back5, playButton, fwd5, nextCut, gap(6), timeLabel, full);
         transport.setAlignment(Pos.CENTER);
         transport.setMaxWidth(Region.USE_PREF_SIZE);
 
@@ -1237,7 +1266,6 @@ public final class EditorApp extends Application {
         StackPane center = new StackPane(video);
         center.setPadding(new Insets(10, 10, 6, 10));
         center.getStyleClass().add("area-previa");
-        previewArea = center; // a Prévia do vídeo inteiro abre aqui dentro, por cima do vídeo
         center.setMinWidth(360);
         return center;
     }
@@ -1428,6 +1456,7 @@ public final class EditorApp extends Application {
         if (rootNode != null) theme.apply(rootNode);
         if (exportStage != null && exportStage.getScene() != null) theme.apply(exportStage.getScene().getRoot());
         timelineView.setTheme(theme);
+        handles.setTheme(theme);
     }
 
     private void updatePlayIcon() {
@@ -1717,6 +1746,7 @@ public final class EditorApp extends Application {
         java.util.Set<String> hadClips = ClipEdit.withClips(project);
         change.run();
         if (audioFollows() && !noFollow) com.emgn.newzeditor.model.LinkedAudio.follow(before, project); // áudios separados andam junto com o vídeo
+        BlurRegion.follow(before, project); // "Desfocar uma parte" continua em cima do que ela borra
         ClipEdit.removeEmptied(project, hadClips); // faixa que ficou sem nada some sozinha
         if (!project.groups.isEmpty()) ClipEdit.pruneGroups(project); // bloco que ficou com 1 item se desfaz
         dirty = true;
@@ -1752,7 +1782,7 @@ public final class EditorApp extends Application {
         setStatus(t("{0} · {1} para desfazer, {2} para refazer", what, undo.size(), redo.size()));
     }
 
-    private Project.Clip selectedClip() {
+    Project.Clip selectedClip() {
         int i = clipList.getSelectionModel().getSelectedIndex();
         return project == null || i < 0 || i >= clipRows.size() ? null : clipRows.get(i);
     }
@@ -1905,21 +1935,54 @@ public final class EditorApp extends Application {
     void previewTransform(String clipId, Project.Transform tf) {
         Project.Clip c = project == null ? null : project.clip(clipId);
         if (c == null || locked(c)) return;
-        if (!clipId.equals(liveTfId)) { liveTfId = clipId; liveTfBefore = c.transform; }
+        if (!clipId.equals(liveTfId)) {
+            endLiveTransform();
+            liveTfId = clipId;
+            liveTfBefore = c.transform;
+            for (Project.Clip r : BlurRegion.regionsOf(project, c)) liveRegions.put(r, r.transform);
+        }
         c.transform = tf;
+        for (Project.Clip r : liveRegions.keySet()) r.transform = BlurRegion.onto(c.tf(), r.tf().crop); // a parte desfocada vai junto
         onPosition(player.positionMs());
+    }
+
+    /** As janelinhas de desfoque em cima do item que está sendo arrastado, como estavam antes. */
+    private final java.util.Map<Project.Clip, Project.Transform> liveRegions = new java.util.LinkedHashMap<>();
+
+    /** Tira a mudança "ao vivo": o passo do desfazer guarda a mudança inteira. */
+    private void endLiveTransform() {
+        if (liveTfId == null) return;
+        Project.Clip c = project == null ? null : project.clip(liveTfId);
+        if (c != null) c.transform = liveTfBefore;
+        liveRegions.forEach((r, tf) -> r.transform = tf);
+        liveRegions.clear();
+        liveTfId = null;
+    }
+
+    /**
+     * De onde começa a mexida na posição do item. Na janelinha de "Desfocar uma parte" a imagem é sempre a do original:
+     * se ela tinha saído de cima dele, volta, com a janelinha no lugar da tela onde está agora.
+     */
+    Project.Transform regionStart(Project.Clip c) {
+        Project.Clip s = BlurRegion.sourceOf(project, c);
+        if (s == null) return c.tf().copy();
+        Node n = visualNodeFor(c.id);
+        javafx.geometry.Bounds b = n == null ? null : n.getLayoutBounds();
+        return b == null || b.getWidth() < 1 ? BlurRegion.onto(s.tf(), c.tf().crop)
+                : BlurRegion.rebase(c.tf(), s.tf(), frame.width(), frame.height(), b.getWidth(), b.getHeight());
     }
 
     /** Posição, tamanho, giro e espelho do trecho (v8); o normal (meio, inteira, sem giro) tira o campo. */
     void setClipTransform(String clipId, Project.Transform tf) {
         Project.Clip c = project == null ? null : project.clip(clipId);
         if (c == null) return;
-        if (clipId.equals(liveTfId)) { c.transform = liveTfBefore; liveTfId = null; } // o passo do desfazer guarda a mudança inteira
+        endLiveTransform();
         Project.Transform nv = tf == null || tf.isIdentity() ? null : tf.copy();
         if (Objects.equals(nv, c.transform)) { onPosition(player.positionMs()); positionPanel.show(c); return; }
         if (locked(c)) { onPosition(player.positionMs()); fillClipForm(); return; }
         edit(t("posição e tamanho do trecho {0}", c.id), () -> c.transform = nv);
         onPosition(player.positionMs());
+        if (BlurRegion.is(project, c)) { setStatus(t("{0}: a parte desfocada mudou de lugar ou de tamanho", c.id) + undoHint()); return; }
         setStatus((nv == null ? t("{0} voltou ao normal (no meio, inteiro, sem giro)", c.id)
                 : t("{0}: tamanho {1}%, giro {2}°", c.id, Math.round(nv.scale * 100), Math.round(nv.rotation))) + undoHint());
     }
@@ -2250,11 +2313,18 @@ public final class EditorApp extends Application {
 
     /**
      * Desfocar uma parte: faz uma cópia muda do vídeo ou imagem numa faixa por cima, no mesmo instante e lugar,
-     * desfocada e recortada no meio (ajuste o recorte para cobrir o que quer esconder). A cópia fica escolhida.
+     * desfocada e recortada no meio. Na prévia ela é uma janelinha: arrastar leva para cima do que esconder e os cantos
+     * mudam o tamanho ({@link BlurRegion}). Fica escolhida, com o painel Posição aberto.
      */
     void blurPart(String clipId) {
         Project.Clip c = project == null ? null : project.clip(clipId);
         if (c == null || !PositionPanel.accepts(project, c)) return;
+        Project.Clip from = BlurRegion.sourceOf(project, c);
+        if (from != null) { blurPart(from.id); return; } // já é uma parte desfocada: mais uma no mesmo original
+        double[] crop = {0.3, 0.3, 0.3, 0.3};
+        for (Project.Clip r : BlurRegion.regionsOf(project, c)) // outra no mesmo lugar: a nova sai um pouco para o lado
+            if (java.util.Arrays.equals(r.tf().crop, crop)) crop = BlurRegion.move(crop, 0.08, 0.08);
+        double[] window = crop;
         String id = nextId("c", project.allClips().stream().map(x -> x.id).toList());
         long start = new Timeline(project).clipStartMs(c.id);
         edit(t("desfocou uma parte de {0}", c.id), () -> {
@@ -2268,14 +2338,18 @@ public final class EditorApp extends Application {
             if (b.color == null) b.color = new Project.ColorAdjust();
             b.color.blur = 60;
             Project.Transform tf = b.tf().copy();
-            tf.crop = new double[]{0.3, 0.3, 0.3, 0.3};
+            tf.crop = window;
             b.transform = tf;
-            ClipEdit.placeOnFreeTrack(project, b, Project.TrackKind.VIDEO);
+            BlurRegion.place(project, b, c); // sempre acima do original
         });
         if (project.clip(id) == null) return;
         timelineView.select(List.of(id));
         selectClip(id);
-        setStatus(t("Cópia desfocada {0} por cima: ajuste o recorte no painel Posição para cobrir o que quer esconder", id) + undoHint());
+        // a agulha fora do trecho: vai para ele, senão a parte desfocada nem aparece na prévia
+        long now = player.positionMs(), s = project.clip(id).timelineStartMs;
+        if (now < s || now >= s + project.clip(id).durationMs()) seekTo(s);
+        showDetails(POSITION_TAB);
+        setStatus(t("Parte desfocada {0}: na prévia, arraste para cima do que quer esconder e puxe os cantos", id) + undoHint());
     }
 
     void clipMenu(String clipId, double sx, double sy) {
@@ -2802,7 +2876,17 @@ public final class EditorApp extends Application {
         return p.extraTracks().stream().flatMap(t -> t.clips.stream()).map(p::kindOf).findFirst().orElse(Project.TrackKind.VIDEO);
     }
 
+    /** O arquivo do que está sendo arrastado (para a timeline mostrar a imagem dele onde vai cair); null = não achei. */
+    private Path draggedFile(Dragged d) {
+        if (d.media() == null) return d.files().isEmpty() ? null : d.files().get(0);
+        if (MediaPaths.portabilityIssue(d.media().path) != null) return null;
+        Path f = MediaPaths.resolve(file.getParent(), d.media().path);
+        return com.emgn.newzeditor.io.FileExists.isFile(f) ? f : null;
+    }
+
     private void setupTimelineDrop() {
+        // clicou na timeline: Delete volta a valer para ela (e não para a mídia escolhida na biblioteca)
+        timelineView.addEventFilter(javafx.scene.input.MouseEvent.MOUSE_PRESSED, e -> timelineView.requestFocus());
         timelineView.setOnDragOver(e -> {
             com.emgn.newzeditor.io.Models.Model mm = draggedModel(e.getDragboard());
             if (mm != null) {
@@ -2814,7 +2898,7 @@ public final class EditorApp extends Application {
             Dragged d = draggedFrom(e.getDragboard());
             if (d == null) return;
             e.acceptTransferModes(javafx.scene.input.TransferMode.COPY);
-            timelineView.showDrop(e.getX(), e.getY(), d.kind(), d.image(), d.lenMs() > 0 ? d.lenMs() : 5000, d.label());
+            timelineView.showDrop(e.getX(), e.getY(), d.kind(), d.image(), d.lenMs() > 0 ? d.lenMs() : 5000, d.label(), draggedFile(d));
             e.consume();
         });
         timelineView.setOnDragExited(e -> timelineView.clearDrop());
@@ -3264,7 +3348,7 @@ public final class EditorApp extends Application {
         keys.add(proj, k("Abrir projeto"), true, always, this::chooseAndOpen, "Shortcut+O");
         keys.add(proj, k("Salvar"), true, ed, this::save, "Shortcut+S");
         keys.add(proj, k("Exportar MP4"), true, ed, () -> ExportDialog.chooseAndExport(this), "Shortcut+E");
-        keys.add(proj, k("Prévia do vídeo inteiro"), true, ed, () -> FullPreviewWindow.open(this), "Shortcut+P");
+        keys.add(proj, k("Ver em tela cheia"), true, ed, () -> FullPreviewWindow.open(this), "Shortcut+P");
         keys.add(proj, k("Recarregar do disco"), true, ed, () -> { if (confirmDiscard(t("Recarregar do disco?"))) open(file); }, "F5");
         keys.add(proj, k("Fechar projeto (voltar ao início)"), true, ed, this::showHome, "Shortcut+W");
 
@@ -3558,6 +3642,10 @@ public final class EditorApp extends Application {
 
     void toggleAudioFollows() { setAudioFollows(!audioFollows()); }
 
+    /** Autoteste: só estas partes, separadas por vírgula ({@link AutoTest#PARTS}). */
+    public static void autoTestParts(String list) {
+        AutoTest.only = java.util.Arrays.stream(list.split(",")).map(String::trim).filter(x -> !x.isEmpty()).toList();
+    }
     /** No autoteste a escolha não vai para as suas preferências. */
     static Boolean autoTestAudioFollows;
     /** Caixas que mostram a escolha (F1 e Configurações) ficam iguais. */
@@ -3707,6 +3795,8 @@ public final class EditorApp extends Application {
 
     /** Delete: apaga o trecho ou a legenda que você escolheu por último. */
     void deleteSelected() {
+        // o último clique foi numa mídia da biblioteca: Delete tira ela da lista
+        if ("media".equals(lastSelection) && mediaList.isFocused() && selectedMedia() != null) { removeMedia(selectedMedia().id, false); return; }
         if (!"caption".equals(lastSelection) && timelineView.selection().size() > 1) { deleteMany(timelineView.selection()); return; }
         if ("caption".equals(lastSelection) && selectedCaption() != null) {
             String id = selectedCaption().id;
@@ -3962,11 +4052,19 @@ public final class EditorApp extends Application {
             text.setAlignment(Pos.CENTER_LEFT);
             text.setMinWidth(0);
             HBox row = new HBox(10, thumb, text);
-            if (ok && isAudioOnly(m.path)) { // som: botão de ouvir antes de pôr
-                Region gap = new Region();
-                HBox.setHgrow(gap, Priority.ALWAYS);
-                row.getChildren().addAll(gap, SoundPreview.button(f));
-            }
+            Region gap = new Region();
+            HBox.setHgrow(gap, Priority.ALWAYS);
+            row.getChildren().add(gap);
+            if (ok && isAudioOnly(m.path)) row.getChildren().add(SoundPreview.button(f)); // som: botão de ouvir antes de pôr
+            // lixeira: aparece com o mouse em cima (ou na mídia escolhida)
+            Button remove = new Button(null, Icons.icon(Icons.DELETE));
+            remove.getStyleClass().add("tirar-midia");
+            remove.setMinWidth(Region.USE_PREF_SIZE);
+            remove.setFocusTraversable(false);
+            remove.setTooltip(new Tooltip(t("Tirar da biblioteca (o arquivo não é apagado)")));
+            remove.visibleProperty().bind(hoverProperty().or(selectedProperty()));
+            remove.setOnAction(e -> javafx.application.Platform.runLater(() -> removeMedia(item, false)));
+            row.getChildren().add(remove);
             row.setAlignment(Pos.CENTER_LEFT);
             setGraphic(row);
             setTooltip(new Tooltip(m.path + (m.durationMs != null ? "\n" + Main.fmt(m.durationMs) : "") + "\n" + t("Arraste para a timeline")));

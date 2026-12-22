@@ -25,7 +25,8 @@ public final class Main {
         String forced = null;
         java.util.List<String> rest = new java.util.ArrayList<>();
         for (String a : args) {
-            if (a.startsWith("--idioma=")) forced = a.substring("--idioma=".length());
+            if (a.startsWith("--partes=")) com.emgn.newzeditor.ui.EditorApp.autoTestParts(a.substring("--partes=".length()));
+            else if (a.startsWith("--idioma=")) forced = a.substring("--idioma=".length());
             else rest.add(a);
         }
         args = rest.toArray(new String[0]);

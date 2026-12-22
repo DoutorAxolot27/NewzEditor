@@ -38,6 +38,8 @@ public final class FrameReader implements AutoCloseable {
     /** De quanto em quanto tempo do arquivo vem um quadro (ms). */
     public final double stepMs;
     private final ArrayBlockingQueue<Frame> queue = new ArrayBlockingQueue<>(AHEAD);
+    /** Quadros já mostrados ou pulados: a memória deles volta para os próximos (cada um tem alguns MB, 30 por segundo). */
+    private final ArrayBlockingQueue<byte[]> spare = new ArrayBlockingQueue<>(4);
     private final CountDownLatch sized = new CountDownLatch(1);
     private volatile int width, height;
     private volatile boolean closed, ended;
@@ -59,6 +61,11 @@ public final class FrameReader implements AutoCloseable {
 
     /** @param filters filtros de cor do ffmpeg depois do tamanho (de {@link Exporter#previewColorFilters}) */
     public FrameReader(Path file, long startMs, double speed, boolean image, int maxWidth, String filters) {
+        this(file, startMs, speed, image, maxWidth, filters, 0);
+    }
+
+    /** @param frames quantos quadros ler (0 = até o fim; na imagem é sempre 1) */
+    private FrameReader(Path file, long startMs, double speed, boolean image, int maxWidth, String filters, int frames) {
         this.filters = filters == null ? "" : filters;
         this.file = file;
         this.startMs = image ? 0 : Math.max(0, startMs);
@@ -70,7 +77,7 @@ public final class FrameReader implements AutoCloseable {
         cmd.addAll(List.of("-threads", "2", "-i", file.toString(), "-map", "0:v:0", "-an", "-sn", "-dn"));
         String fps = String.format(Locale.ROOT, "%.4f", FPS / s);
         cmd.addAll(List.of("-vf", (image ? "scale='min(" + maxWidth + ",iw)':-2" : "scale='min(" + maxWidth + ",iw)':-2,fps=" + fps) + this.filters));
-        if (image) cmd.addAll(List.of("-frames:v", "1"));
+        if (image || frames > 0) cmd.addAll(List.of("-frames:v", String.valueOf(image ? 1 : frames)));
         cmd.addAll(List.of("-f", "rawvideo", "-pix_fmt", "bgra", "-"));
         Thread t = new Thread(() -> run(cmd), "newz-quadros");
         t.setDaemon(true);
@@ -89,7 +96,8 @@ public final class FrameReader implements AutoCloseable {
             int n = width * height * 4;
             DataInputStream in = new DataInputStream(new java.io.BufferedInputStream(p.getInputStream(), 1 << 20));
             for (long k = 0; !closed; k++) {
-                byte[] buf = new byte[n];
+                byte[] buf = spare.poll();
+                if (buf == null) buf = new byte[n];
                 try {
                     in.readFully(buf);
                 } catch (EOFException e) {
@@ -153,7 +161,10 @@ public final class FrameReader implements AutoCloseable {
             if (f != null) head = f;
             return head;
         }
-        for (Frame next; (next = queue.peek()) != null && next.srcMs <= srcMs + stepMs / 2; ) head = queue.poll();
+        for (Frame next; (next = queue.peek()) != null && next.srcMs <= srcMs + stepMs / 2; ) {
+            if (head != null) spare.offer(head.bgra); // já foi para a tela (o player copia) ou foi pulado
+            head = queue.poll();
+        }
         if (head == null) {
             // ainda antes do primeiro quadro (ex.: a agulha voltou um pouco): mostra o primeiro que tiver
             Frame first = queue.peek();
@@ -161,6 +172,39 @@ public final class FrameReader implements AutoCloseable {
         }
         return head;
     }
+
+    /** Um quadro parado, nítido. */
+    public record Still(int width, int height, byte[] bgra) {}
+
+    /**
+     * O quadro deste instante direto do arquivo original, para o visor parado (a cópia leve é só para tocar e procurar:
+     * é menor e comprimida). Espera o ffmpeg; chame fora da janela. null = não deu ou {@code stop} virou true.
+     */
+    public static Still still(Path original, long srcMs, int maxWidth, String filters, java.util.function.BooleanSupplier stop) {
+        try (FrameReader r = new FrameReader(original, srcMs, 1, false, maxWidth, filters, 1)) {
+            long t0 = System.nanoTime();
+            while (!stop.getAsBoolean() && System.nanoTime() - t0 < 8_000_000_000L) {
+                Frame f = r.queue.poll(40, TimeUnit.MILLISECONDS);
+                if (f != null) return new Still(r.width, r.height, f.bgra);
+                if (r.finished()) return null;
+            }
+            return null;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        }
+    }
+
+    private volatile boolean asleep;
+
+    /** Prévia parada há um tempo: fecha o ffmpeg (uns 90 MB esperando à toa). O quadro da tela continua; para andar, abra outro leitor. */
+    public void sleep() {
+        if (asleep || image) return;
+        asleep = true;
+        close();
+        spare.clear();
+    }
+    public boolean asleep() { return asleep; }
 
     @Override public void close() {
         closed = true;

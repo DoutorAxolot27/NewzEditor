@@ -422,7 +422,7 @@ public final class TimelineView extends Pane {
 
     private double rowsViewHeight() { return Math.max(0, canvas.getHeight() - RULER_H); }
 
-    private double rowTop(Row r) { return RULER_H + r.y() - scrollY; }
+    private double rowTop(Row r) { return RULER_H + r.y() - scrollY + (r.y() >= gapAt ? gapH : 0); }
 
     private Row rowAt(double y) {
         for (Row r : rows) { double t = rowTop(r); if (y >= t && y < t + r.h()) return r; }
@@ -462,6 +462,12 @@ public final class TimelineView extends Pane {
     private long dropLen;
     private String dropLabel;
     private Project.TrackKind dropKind;
+    private Path dropFile;
+    private boolean dropImage;
+    /** Enquanto desenha, com uma faixa nova a caminho: as faixas a partir desta altura descem, abrindo o espaço dela. */
+    private double gapAt = Double.MAX_VALUE, gapH;
+    /** Para o autoteste: onde a última prévia de soltar foi desenhada {x, y, largura, altura}. */
+    double[] ghostForTest;
 
     /**
      * Onde a mídia cairia com o mouse em (x, y). kind: VIDEO (vídeo ou imagem) ou AUDIO; image não entra na principal.
@@ -500,9 +506,14 @@ public final class TimelineView extends Pane {
 
     /** Mostra onde a mídia vai cair (enquanto arrasta por cima). */
     public Drop showDrop(double x, double y, Project.TrackKind kind, boolean image, long lenMs, String label) {
+        return showDrop(x, y, kind, image, lenMs, label, null);
+    }
+
+    /** O mesmo, com o arquivo arrastado (a prévia de onde vai cair mostra a imagem ou a onda dele). */
+    public Drop showDrop(double x, double y, Project.TrackKind kind, boolean image, long lenMs, String label, Path from) {
         Drop d = dropAt(x, y, kind, image, lenMs);
-        if (java.util.Objects.equals(d, drop) && lenMs == dropLen && java.util.Objects.equals(label, dropLabel)) return d;
-        drop = d; dropLen = lenMs; dropLabel = label; dropKind = kind;
+        if (java.util.Objects.equals(d, drop) && lenMs == dropLen && java.util.Objects.equals(label, dropLabel) && java.util.Objects.equals(from, dropFile)) return d;
+        drop = d; dropLen = lenMs; dropLabel = label; dropKind = kind; dropFile = from; dropImage = image;
         drawSoon();
         return d;
     }
@@ -515,95 +526,79 @@ public final class TimelineView extends Pane {
 
     Drop shownDrop() { return drop; }
 
+    /** Faixa nova a caminho: abre o espaço dela entre as faixas (só no desenho; o mouse continua valendo pelas de verdade). */
+    private void openGap() {
+        gapAt = Double.MAX_VALUE;
+        gapH = 0;
+        Drop d = drop;
+        if (d == null || d.main() || d.trackId() != null || rows.isEmpty()) return;
+        double at = contentHeight() + GAP; // som sem faixa perto: embaixo de todas
+        if (d.nearId() != null || dropKind != Project.TrackKind.AUDIO)
+            for (Row r : rows)
+                if (r.track() != null && (d.nearId() == null || r.track().id.equals(d.nearId()))) { at = r.y(); break; }
+        gapAt = at;
+        gapH = newTrackH() + GAP;
+    }
+
+    /** Altura da faixa que vai nascer (som e texto ficam mais baixos, como em buildRows). */
+    private double newTrackH() {
+        double v = Math.round(VIDEO_H * rowScale);
+        return dropKind == Project.TrackKind.VIDEO ? v : Math.max(30, Math.round(v * LOW_RATIO));
+    }
+
+    /** Onde o item arrastado vai cair, do tamanho que ele vai ter. Na principal quem desenha é drawTrack. */
     private void drawDropHint(GraphicsContext g, double w, double h) {
         Drop d = drop;
-        if (d == null) return;
-        // como no Clipchamp: sem texto; a miniatura que segue o mouse já diz o que é
-        Color accent = theme.accentColor();
-        if (d.main()) {
-            // linha roxa no corte onde entra, com uma bolinha "+" em cima
-            Row mr = rows.stream().filter(r -> r.track() != null && r.track().main).findFirst().orElse(null);
-            if (mr == null) return;
-            double x = msToX(d.startMs()), top = rowTop(mr);
-            g.setStroke(accent);
-            g.setLineWidth(3);
-            g.strokeLine(x, top - 2, x, top + mr.h() + 2);
-            plusDot(g, x, top - 2, accent);
-            g.setLineWidth(1);
-            return;
-        }
-        double x0 = msToX(d.startMs()), x1 = Math.max(x0 + 6, msToX(d.startMs() + Math.max(1, dropLen)));
+        if (d == null) { ghostForTest = null; return; }
+        if (d.main()) return;
+        double x0 = msToX(d.startMs()), len = Math.max(6, dropLen * pxPerMs);
         Row on = d.trackId() == null ? null : rows.stream().filter(r -> r.track() != null && r.track().id.equals(d.trackId())).findFirst().orElse(null);
-        if (on != null) {
-            // faixa que já existe: contorno roxo onde o item vai ficar
-            double top = rowTop(on) + 2, hh = on.h() - 4;
-            g.setFill(Color.color(accent.getRed(), accent.getGreen(), accent.getBlue(), 0.28));
-            g.fillRoundRect(x0, top, x1 - x0, hh, 8, 8);
-            g.setStroke(accent);
-            g.setLineWidth(2);
-            g.strokeRoundRect(x0, top, x1 - x0, hh, 8, 8);
-            g.setLineWidth(1);
-            return;
+        if (on != null) { drawGhost(g, x0, len, rowTop(on) + 2, on.h() - 4); return; }
+        double hh = newTrackH(), top = Math.max(RULER_H + 2, Math.min(h - hh - 2, RULER_H + gapAt - scrollY));
+        g.setFill(laneBg());
+        g.fillRect(0, top, w, hh);
+        Color a = theme.accentColor();
+        g.setFill(Color.color(a.getRed(), a.getGreen(), a.getBlue(), 0.12));
+        g.fillRect(0, top, w, hh);
+        g.setFill(theme.clipText());
+        g.setFont(Font.font("Segoe UI", 12));
+        g.setTextBaseline(VPos.CENTER);
+        g.setTextAlign(TextAlignment.LEFT);
+        g.fillText("+ " + t("Faixa nova"), 10, top + hh / 2);
+        drawGhost(g, x0, len, top + 2, hh - 4);
+    }
+
+    /** O item que está sendo arrastado, já no lugar: imagem (ou onda), nome, duração e onde começa. */
+    private void drawGhost(GraphicsContext g, double x, double len, double top, double hh) {
+        double left = Math.max(HEAD_W, x), right = Math.min(canvas.getWidth(), x + len), cw = Math.max(6, right - left);
+        ghostForTest = new double[]{x, top, len, hh};
+        Color accent = theme.accentColor();
+        g.setFill(theme.surface().interpolate(accent, 0.45));
+        g.fillRoundRect(left, top, cw, hh, 8, 8);
+        Project.Clip c = new Project.Clip();
+        c.sourceOutMs = Math.max(1, dropLen);
+        if (dropFile != null && cache != null && dropKind != Project.TrackKind.TEXT) {
+            g.setGlobalAlpha(0.7);
+            if (dropKind == Project.TrackKind.VIDEO) drawThumbs(g, c, dropFile, dropImage, x + 1, x + len - 1, top + 1, hh - 2);
+            else {
+                byte[] wave = cache.wave(projectDir.resolve(".newz-cache"), dropFile);
+                if (wave != null && wave.length > 0) drawWave(g, c, wave, x + 1, x + len - 1, top + 16, hh - 17);
+            }
+            g.setGlobalAlpha(1);
         }
-        // faixa nova: uma faixa tracejada do tamanho da timeline onde ela vai nascer, com "+" no ponto do mouse
-        double mid = newTrackLineY(d), hh = 26, top = mid - hh / 2;
-        double left = HEAD_W + 4, right = w - RIGHT - 2;
-        if (rows.stream().anyMatch(r -> r.track() != null && rowTop(r) < top + hh - 1 && rowTop(r) + r.h() > top + 1)) {
-            // entre duas faixas: a tira cobriria os itens delas; só uma linha fina no vão, mais grossa onde o item vai ficar
-            g.setStroke(Color.color(accent.getRed(), accent.getGreen(), accent.getBlue(), 0.6));
-            g.setLineWidth(2);
-            g.strokeLine(left, mid, right, mid);
-            g.setStroke(accent);
-            g.setLineWidth(4);
-            g.strokeLine(Math.max(left, x0), mid, Math.max(Math.max(left, x0) + 6, Math.min(right, x1)), mid);
-            plusDot(g, Math.max(left + 10, Math.min(right - 10, x0)), mid, accent);
-            g.setLineWidth(1);
-            lastDropHintForTest = "linha";
-            return;
-        }
-        lastDropHintForTest = "faixa";
-        g.setFill(Color.color(accent.getRed(), accent.getGreen(), accent.getBlue(), 0.30));
-        g.fillRoundRect(left, top, right - left, hh, 8, 8);
+        String text = (dropLabel == null ? "" : dropLabel + "  ·  ") + t("começa em {0}", Main.fmt(drop.startMs()));
+        double tw = Math.min(cw, text.length() * 6.6 + 12);
+        g.setFill(Color.color(0, 0, 0, 0.62));
+        g.fillRoundRect(left, top, tw, 17, 8, 8);
+        g.setFill(Color.WHITE);
+        g.setFont(Font.font("Segoe UI", 11));
+        g.setTextBaseline(VPos.TOP);
+        g.setTextAlign(TextAlignment.LEFT);
+        fitText(g, text, left + 6, top + 2, tw - 8, 11);
         g.setStroke(accent);
-        g.setLineWidth(1.5);
-        g.setLineDashes(6, 4);
-        g.strokeRoundRect(left, top, right - left, hh, 8, 8);
-        g.setLineDashes((double[]) null);
-        g.setFill(Color.color(accent.getRed(), accent.getGreen(), accent.getBlue(), 0.55));
-        g.fillRoundRect(Math.max(left, x0), top + 3, Math.max(6, Math.min(right, x1) - Math.max(left, x0)), hh - 6, 6, 6);
-        plusDot(g, Math.max(left + 10, Math.min(right - 10, x0)), mid, accent);
+        g.setLineWidth(2.5);
+        g.strokeRoundRect(left + 1, top + 1, cw - 2, hh - 2, 8, 8);
         g.setLineWidth(1);
-    }
-
-    /** Para o autoteste: como a última faixa nova foi mostrada ("linha" entre faixas ou "faixa" no espaço vazio). */
-    String lastDropHintForTest = "";
-
-    /** Bolinha roxa com "+" (onde a coisa vai entrar). */
-    private static void plusDot(GraphicsContext g, double x, double y, Color accent) {
-        double r = 9;
-        g.setFill(accent);
-        g.fillOval(x - r, y - r, 2 * r, 2 * r);
-        g.setStroke(Color.WHITE);
-        g.setLineWidth(1.5);
-        g.fillOval(x - r, y - r, 2 * r, 2 * r);
-        g.strokeOval(x - r, y - r, 2 * r, 2 * r);
-        g.setLineWidth(2);
-        g.strokeLine(x - 4, y, x + 4, y);
-        g.strokeLine(x, y - 4, x, y + 4);
-    }
-
-    /** Altura da linha onde aparece a faixa nova do Drop. */
-    private double newTrackLineY(Drop d) {
-        if (d.nearId() != null)
-            for (Row r : rows)
-                if (r.track() != null && r.track().id.equals(d.nearId()))
-                    return rowTop(r) - GAP / 2; // a faixa nova entra logo acima dela
-        if (dropKind == Project.TrackKind.AUDIO) {
-            Row last = rows.isEmpty() ? null : rows.get(rows.size() - 1);
-            return last == null ? RULER_H + 4 : rowTop(last) + last.h() + GAP + 2 + ADD_AUDIO_H / 2; // no lugar do "+ Adicionar áudio"
-        }
-        for (Row r : rows) if (r.track() != null) return rowTop(r) - GAP / 2; // em cima de todas
-        return RULER_H + 4;
     }
 
     // ---------------------------------------------------------------- "+ Adicionar áudio" (como no Clipchamp)
@@ -1296,17 +1291,19 @@ public final class TimelineView extends Pane {
     double[] benchDragForTest(double x0, double x1, double y, int steps) {
         fire(MouseEvent.MOUSE_PRESSED, x0, y, true);
         fire(MouseEvent.MOUSE_DRAGGED, x0 + DRAG_START_PX * 2, y, true);
-        javafx.scene.Parent root = canvas.getScene().getRoot();
         double[] frame = new double[steps], layout = new double[steps], render = new double[steps];
-        javafx.scene.image.WritableImage shot = null;
+        javafx.scene.image.WritableImage shot = null, pulse = null;
+        javafx.scene.SnapshotParameters onePixel = new javafx.scene.SnapshotParameters();
+        onePixel.setViewport(new javafx.geometry.Rectangle2D(0, 0, 1, 1));
         for (int i = 1; i <= steps; i++) {
             double x = x0 + (x1 - x0) * i / steps;
             fire(MouseEvent.MOUSE_DRAGGED, x, y, true);
             long t0 = System.nanoTime();
             frames.handle(0);
             long t1 = System.nanoTime();
-            root.applyCss();
-            root.layout();
+            // o mesmo passo de um quadro de verdade (estilo e layout só do que mudou): o print de 1 ponto faz isso antes de pintar.
+            // root.applyCss() refaria o estilo da janela inteira, o que o programa nunca faz arrastando.
+            pulse = canvas.snapshot(onePixel, pulse);
             long t2 = System.nanoTime();
             shot = canvas.snapshot(null, shot); // pinta de verdade os comandos do quadro (placa de vídeo)
             long t3 = System.nanoTime();
@@ -1420,7 +1417,8 @@ public final class TimelineView extends Pane {
 
     private void draw() {
         long t0 = System.nanoTime();
-        try { drawAll(); } finally { drawNsForTest += System.nanoTime() - t0; drawsForTest++; }
+        openGap();
+        try { drawAll(); } finally { gapAt = Double.MAX_VALUE; gapH = 0; drawNsForTest += System.nanoTime() - t0; drawsForTest++; }
     }
 
     private void drawAll() {
@@ -1677,14 +1675,20 @@ public final class TimelineView extends Pane {
         g.setFill(laneBg());
         g.fillRect(HEAD_W, top, w - HEAD_W, hgt);
         if (dim) g.setGlobalAlpha(0.45);
+        // soltando um vídeo na principal: os trechos depois dele já aparecem empurrados (e, no fim da tela, os de antes recuam)
+        boolean open = t.main && drop != null && drop.main();
+        double push = open ? Math.max(6, dropLen * pxPerMs) : 0;
+        double back = open ? Math.max(0, msToX(drop.startMs()) + Math.min(push, 160) - (w - RIGHT)) : 0;
         for (int i = 0; i < t.clips.size(); i++) {
             Project.Clip c = t.clips.get(i);
             long s = clipStart(t, i);
-            double x0 = msToX(s), x1 = msToX(s + c.durationMs());
+            double move = open ? (i >= drop.mainIndex() ? push : 0) - back : 0;
+            double x0 = msToX(s) + move, x1 = msToX(s + c.durationMs()) + move;
             if (x1 < HEAD_W || x0 > w) continue;
             drawClip(g, t, c, i, x0, x1, top + 2, hgt - 4);
         }
         g.setGlobalAlpha(1);
+        if (open) drawGhost(g, msToX(drop.startMs()) - back, push, top + 2, hgt - 4);
         if (t.locked) {
             g.setStroke(theme.rulerTick());
             for (double x = HEAD_W - hgt; x < w; x += 14) g.strokeLine(x, top + hgt, x + hgt, top);
@@ -2034,9 +2038,9 @@ public final class TimelineView extends Pane {
     /** Desenho simples dos botões: olho, cadeado, M e S. */
     private void drawButton(GraphicsContext g, String what, double x, double y, boolean on) {
         g.setFill(on ? (what.equals("mudo") ? Color.web("#d64550") : what.equals("solo") ? Color.web("#f0c36d") : theme.accentColor())
-                : (theme.dark() ? Color.web("#272b31") : Color.web("#d3d6da")));
+                : theme.trackButton());
         g.fillRoundRect(x, y, BTN, BTN, 5, 5);
-        Color ink = on ? Color.web("#0b0d10") : theme.ruler();
+        Color ink = on ? (what.equals("solo") ? Color.web("#0b0d10") : theme.modern() ? Color.WHITE : Color.web("#0b0d10")) : theme.ruler();
         g.setStroke(ink);
         g.setFill(ink);
         g.setLineWidth(1.4);
