@@ -208,6 +208,16 @@ No NewzEditor (Java):
   efeitos de hoje (cores, posição, cantos, fade). Parado: 1 quadro na hora (newest wins).
 - Etapa C — tirar `PreviewPlayer`/`LayerPlayer` antigos, autoteste novo de "quadros no tempo" (como o `playback_feel`).
 
+## Caça de bugs e design novo (pedido de 21/12/2026, nesta ordem)
+
+1. **Bugs** (feito em 21/12/2026, ver `testes/RESULTADOS.md` (42)): MP4 com a imagem atrasando a cada corte (régua de
+   quadros + som do tamanho da imagem), janela parada esperando o disco (`io/FileExists`), aviso único de mídias sumidas,
+   pastas vinculadas listando por fora, fase `fimdetrecho`. Falta: os bugs da timeline que o usuário ainda vai detalhar.
+2. **Design novo único** (próximo): botões e janela num visual só, com base nos projetos da APSO STUDIO (site da EMGN:
+   roxo #6A32F0 / #7F47FF, fundo #121212 / #1F1F1F, linha #2E2E2E, cantos de 8 px) e no estilo do canal; sem o degradê
+   de hoje. O visual atual continua como opção nas Configurações.
+3. Depois: vídeos por cima no leitor novo da prévia.
+
 ## Decisões tomadas
 
 - **Tempo em milissegundos inteiros** no arquivo. A tela pode mostrar quadros (F5).

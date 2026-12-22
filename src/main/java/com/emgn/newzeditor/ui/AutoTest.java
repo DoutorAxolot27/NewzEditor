@@ -86,6 +86,7 @@ final class AutoTest {
         if ("velocidade".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(3000, () -> speedPlayTest(() -> finish(null))); return; }
         if ("previa".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(3000, () -> previewJumpTest(() -> finish(null))); return; }
         if ("desempenho".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(Long.parseLong(System.getenv().getOrDefault("NEWZ_AUTOTESTE_ESPERA", "8000")), () -> perfTest(() -> finish(null))); return; }
+        if ("fimdetrecho".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(3000, () -> waitCopies(120, () -> endOfClipTest(() -> finish(null)))); return; }
         if ("congela".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(4000, () -> waitCopies(240, () -> freezeTest(() -> finish(null)))); return; }
         if ("tocar".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(Long.parseLong(System.getenv().getOrDefault("NEWZ_AUTOTESTE_ESPERA", "3000")), () -> playStallTest(() -> finish(null))); return; }
         after(1500, com.emgn.newzeditor.Idioma.code().equals("pt") ? this::phaseA : this::phaseIdioma);
@@ -1778,6 +1779,69 @@ final class AutoTest {
         });
     }
 
+    /**
+     * Fim de trecho (projeto testes/fim-de-trecho): toca atravessando o fim do vídeo por cima (que vai até o fim do
+     * arquivo) e o corte da principal, conferindo a cada quadro da janela se a imagem é do pedaço certo do trecho
+     * ("quadro do começo aparecendo no fim", quadro voltando para trás, quadro de outro trecho).
+     */
+    private void endOfClipTest(Runnable then) {
+        line("");
+        line("Z) FIM DE TRECHO: a imagem é sempre do pedaço certo?");
+        String over = System.getenv().getOrDefault("NEWZ_AUTOTESTE_POR_CIMA", "o1");
+        Project.Clip oc = app.project.clip(over);
+        if (oc == null || oc.timelineStartMs == null) { check(false, "o projeto de teste tem o trecho o1 por cima"); then.run(); return; }
+        long oStart = oc.timelineStartMs, oEnd = oStart + oc.durationMs();
+        long from = Long.parseLong(System.getenv().getOrDefault("NEWZ_AUTOTESTE_DE", String.valueOf(oStart - 1000)));
+        long until = Math.min(new Timeline(app.project).mainTotalMs() - 20, Math.max(oEnd, new Timeline(app.project).clipEndMs(0)) + 2000);
+        String overTrack = app.project.trackOf(oc).id;
+        app.player.seek(from);
+        after(3000, () -> {
+            long[] n = {0, 0, 0, 0, 0}; // [0] olhadas do por cima, [1] fora do lugar, [2] pior diferença (ms), [3] principal fora do trecho, [4] principal voltou
+            long[] lastMain = {-1, -1};
+            String[] worst = {""};
+            boolean[] hiddenAfter = {true};
+            app.player.play();
+            new javafx.animation.AnimationTimer() {
+                @Override public void handle(long now) {
+                    long pos = app.player.positionMs();
+                    // por cima: o ponto do arquivo mostrado tem de seguir a agulha até o último quadro
+                    javafx.scene.media.MediaPlayer mp = app.layers.playerOf(over);
+                    if (pos >= oStart + 400 && pos < oEnd - 60 && mp != null) {
+                        long expected = oc.sourceInMs + (pos - oStart), cur = Math.round(mp.getCurrentTime().toMillis());
+                        n[0]++;
+                        long d = Math.abs(cur - expected);
+                        if (d > 400) {
+                            n[1]++;
+                            if (d > n[2]) { n[2] = d; worst[0] = "agulha " + Main.fmt(pos) + ": devia mostrar " + Main.fmt(expected) + " do arquivo, mostrava " + Main.fmt(cur) + " (" + mp.getStatus() + ")"; }
+                        }
+                    }
+                    if (pos >= oEnd + 150 && app.layers.layerVisible(overTrack)) hiddenAfter[0] = false;
+                    // principal: o quadro mostrado é do trecho da agulha e nunca volta para trás no mesmo trecho
+                    Timeline.Position p = new Timeline(app.project).locate(Math.min(pos, new Timeline(app.project).mainTotalMs() - 1));
+                    long shown = app.player.mediaMsForTest();
+                    if (p != null && shown >= 0) {
+                        Project.Clip mc = app.project.clips.get(p.clipIndex());
+                        long inClip = pos - new Timeline(app.project).clipStartMs(p.clipIndex());
+                        if (inClip > 300 && (shown < mc.sourceInMs - 50 || shown > mc.sourceOutMs + 50 || Math.abs(shown - p.sourceMs()) > 500)) n[3]++;
+                        if (lastMain[0] == p.clipIndex() && shown < lastMain[1] - 50 && inClip > 300) n[4]++;
+                        lastMain[0] = p.clipIndex();
+                        lastMain[1] = shown;
+                    }
+                    if (pos < until && app.player.isPlaying()) return;
+                    stop();
+                    app.player.pause();
+                    line("   por cima: " + n[0] + " olhadas, " + n[1] + " fora do lugar (mais de 0,4 s)" + (worst[0].isEmpty() ? "" : "; pior: " + worst[0]));
+                    boolean overImage = app.project.media(oc.mediaId) != null && com.emgn.newzeditor.io.MediaPaths.isImage(app.project.media(oc.mediaId).path);
+                    if (!overImage) check(n[0] > 50 && n[1] == 0, "o vídeo por cima segue a agulha até o fim do arquivo (sem voltar ao começo)");
+                    check(hiddenAfter[0], "depois do fim, o vídeo por cima some");
+                    check(n[3] == 0, "a principal mostra sempre o pedaço do trecho da agulha (" + n[3] + " vezes fora)");
+                    check(n[4] == 0, "a principal nunca volta para trás dentro do trecho (" + n[4] + " vezes)");
+                    then.run();
+                }
+            }.start();
+        });
+    }
+
     /** Toca 10 s e mede se a agulha (o relógio do vídeo) empaca, e quantas buscas a prévia fez sozinha. */
     private void playStallTest(Runnable then) {
         line("");
@@ -2215,15 +2279,21 @@ final class AutoTest {
         var top = app.folders.tree.getRoot().getChildren();
         javafx.scene.control.TreeItem<Path> rootItem = top.isEmpty() ? null : top.get(0);
         check(rootItem != null, "a pasta aparece na biblioteca");
-        if (rootItem != null) {
-            rootItem.setExpanded(true);
+        if (rootItem == null) { linkedFoldersRest(folder, song, start, then); return; }
+        rootItem.setExpanded(true);
+        // a pasta é lida por fora (a janela não para esperando o disco): espera o conteúdo chegar
+        waitFor(() -> !rootItem.getChildren().isEmpty(), System.nanoTime(), 5, ok -> {
             javafx.scene.control.TreeItem<Path> sub = rootItem.getChildren().isEmpty() ? null : rootItem.getChildren().get(0);
             check(sub != null && sub.getValue().getFileName().toString().equals("Calmas"), "a subpasta Calmas aparece dentro dela");
             if (sub != null) {
                 sub.setExpanded(true);
-                app.folders.tree.getSelectionModel().select(sub.getChildren().isEmpty() ? sub : sub.getChildren().get(0));
+                app.folders.tree.getSelectionModel().select(sub);
             }
-        }
+            linkedFoldersRest(folder, song, start, then);
+        });
+    }
+
+    private void linkedFoldersRest(Path folder, Path song, String start, Runnable then) {
         String cat = app.folders.linked.catalog(50);
         check(cat.contains("Calmas/") && cat.contains("piano.m4a"), "o pedido para a IA lista a pasta, a subpasta e a música");
         app.player.seek(1000);

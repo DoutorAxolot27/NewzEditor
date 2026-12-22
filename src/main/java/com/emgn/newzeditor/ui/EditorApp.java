@@ -169,6 +169,10 @@ public final class EditorApp extends Application {
     /** Modelos (M5): blocos guardados em modelos/, os mesmos em todos os projetos; o Claude lê a mesma pasta. */
     final ModelBrowser modelBrowser = new ModelBrowser(new com.emgn.newzeditor.io.Models(com.emgn.newzeditor.io.Models.defaultDir()), this);
     final TimelineView timelineView = new TimelineView();
+    {
+        // um arquivo apareceu ou sumiu (o disco voltou, o arquivo foi apagado): a timeline redesenha
+        com.emgn.newzeditor.io.FileExists.onChange(() -> javafx.application.Platform.runLater(timelineView::redrawSoon));
+    }
     final javafx.scene.control.Slider rowHeight = new javafx.scene.control.Slider();
     final Button playButton = new Button();
     /** Voltar e avançar 5 s, dos lados do tocar. */
@@ -2629,22 +2633,54 @@ public final class EditorApp extends Application {
         if (missing) autoLocateMissing();
     }
 
+    /**
+     * Procura as mídias sumidas perto do projeto. A procura vai ao disco (com um disco desligado, demora): roda fora
+     * da janela, e no fim vem uma pergunta só para as achadas e um aviso só para as que faltam (antes era um aviso
+     * por arquivo, com a janela parada).
+     */
     private void autoLocateMissing() {
         if (project == null) return;
-        for (Project.Media m : project.media) {
-            if (MediaPaths.portabilityIssue(m.path) != null) continue;
-            if (Files.isRegularFile(MediaPaths.resolve(file.getParent(), m.path))) continue;
-            List<Path> found = MediaLocator.find(file.getParent(), m.path, m.sizeBytes);
-            if (found.isEmpty()) {
-                alert(Alert.AlertType.INFORMATION, t("Mídia não encontrada: {0}", m.path),
-                        t("Não achei esse arquivo perto do projeto. Na biblioteca (à esquerda), use Relocalizar para escolher onde ele está."));
-                showLibrary();
-                continue;
+        Path projectNow = file, dir = file.getParent();
+        List<Project.Media> media = new ArrayList<>(project.media);
+        Thread th = new Thread(() -> {
+            java.util.Map<Project.Media, List<Path>> found = new java.util.LinkedHashMap<>();
+            List<Project.Media> notFound = new ArrayList<>();
+            for (Project.Media m : media) {
+                if (MediaPaths.portabilityIssue(m.path) != null) continue;
+                if (Files.isRegularFile(MediaPaths.resolve(dir, m.path))) continue;
+                List<Path> f = MediaLocator.find(dir, m.path, m.sizeBytes);
+                if (f.isEmpty()) notFound.add(m); else found.put(m, f);
             }
-            Path pick = found.get(0);
+            javafx.application.Platform.runLater(() -> { if (file != null && file.equals(projectNow)) showLocated(found, notFound); });
+        }, "newz-procurar-midia");
+        th.setDaemon(true);
+        th.start();
+    }
+
+    private void showLocated(java.util.Map<Project.Media, List<Path>> found, List<Project.Media> notFound) {
+        if (found.size() == 1) {
+            var e = found.entrySet().iterator().next();
+            Project.Media m = e.getKey();
+            Path pick = e.getValue().get(0);
             if (ask(t("Mídia {0} mudou de pasta", m.id), t("Era: {0}\nAchei: {1}", m.path, pick)
-                    + (found.size() > 1 ? "\n" + t("({0} arquivos com esse nome; usando o primeiro)", found.size()) : "") + "\n\n" + t("Usar este arquivo?")))
+                    + (e.getValue().size() > 1 ? "\n" + t("({0} arquivos com esse nome; usando o primeiro)", e.getValue().size()) : "") + "\n\n" + t("Usar este arquivo?")))
                 relocate(m, pick);
+        } else if (!found.isEmpty()) {
+            StringBuilder sb = new StringBuilder();
+            for (var e : found.entrySet()) sb.append(t("Era: {0}\nAchei: {1}", e.getKey().path, e.getValue().get(0))).append("\n\n");
+            if (ask(n(found.size(), "Achei 1 mídia que mudou de pasta", "Achei {0} mídias que mudaram de pasta"), sb + t("Usar estes arquivos?")))
+                for (var e : found.entrySet()) relocate(e.getKey(), e.getValue().get(0));
+        }
+        if (notFound.size() == 1) {
+            alert(Alert.AlertType.INFORMATION, t("Mídia não encontrada: {0}", notFound.get(0).path),
+                    t("Não achei esse arquivo perto do projeto. Na biblioteca (à esquerda), use Relocalizar para escolher onde ele está."));
+            showLibrary();
+        } else if (!notFound.isEmpty()) {
+            StringBuilder sb = new StringBuilder();
+            for (Project.Media m : notFound) sb.append("• ").append(m.path).append('\n');
+            alert(Alert.AlertType.INFORMATION, n(notFound.size(), "1 mídia não encontrada", "{0} mídias não encontradas"),
+                    sb + "\n" + t("Não achei esses arquivos perto do projeto. Na biblioteca (à esquerda), use Relocalizar para escolher onde cada um está."));
+            showLibrary();
         }
     }
 

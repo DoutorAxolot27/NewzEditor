@@ -402,7 +402,7 @@ final class LayerPlayer {
         Project.Media m = project.media(c.mediaId);
         if (m == null || dir == null || MediaPaths.portabilityIssue(m.path) != null) return null;
         Path f = MediaPaths.resolve(dir, m.path);
-        return Files.isRegularFile(f) ? f : null;
+        return com.emgn.newzeditor.io.FileExists.isFile(f) ? f : null;
     }
 
     void dispose() {

@@ -1,0 +1,32 @@
+{
+  "format": "newzeditor-project",
+  "formatVersion": 13,
+  "timeUnit": "ms",
+  "title": "Fim de trecho (teste)",
+  "createdBy": "claude",
+  "notes": "Teste do autoteste (fase fimdetrecho): um vídeo por cima que vai até o fim do arquivo e acaba antes da principal.",
+  "media": [
+    { "id": "m1", "path": "midia/clipe-teste.mp4", "durationMs": 12000, "label": "Clipe de teste com contador" }
+  ],
+  "tracks": [
+    {
+      "id": "v1",
+      "kind": "video",
+      "main": true,
+      "label": "Vídeo principal",
+      "clips": [
+        { "id": "c1", "mediaId": "m1", "sourceInMs": 3000, "sourceOutMs": 12000 },
+        { "id": "c2", "mediaId": "m1", "sourceInMs": 5000, "sourceOutMs": 12000 }
+      ]
+    },
+    {
+      "id": "cima",
+      "kind": "any",
+      "label": "Por cima",
+      "clips": [
+        { "id": "o1", "mediaId": "m1", "timelineStartMs": 3000, "sourceInMs": 6000, "sourceOutMs": 12000, "transform": { "scale": 0.45 } }
+      ]
+    }
+  ],
+  "captions": []
+}

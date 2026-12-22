@@ -238,15 +238,29 @@ final class FolderBrowser {
             if (!loaded) load();
             return super.getChildren();
         }
+        /** Lê a pasta fora da janela (pasta grande ou disco lento travava a janela ao abrir). */
         private void load() {
             if (loaded) return;
             loaded = true;
-            ObservableList<TreeItem<Path>> list = FXCollections.observableArrayList();
-            for (Path p : LinkedFolders.children(getValue()))
-                { if (Files.isDirectory(p)) list.add(new DirItem(p)); else if (fits(p)) list.add(new TreeItem<>(p)); }
-            super.getChildren().setAll(list);
+            Path dir = getValue();
+            LIST.execute(() -> {
+                java.util.List<Path> dirs = new java.util.ArrayList<>(), files = new java.util.ArrayList<>();
+                for (Path p : LinkedFolders.children(dir)) { if (Files.isDirectory(p)) dirs.add(p); else if (fits(p)) files.add(p); }
+                javafx.application.Platform.runLater(() -> {
+                    ObservableList<TreeItem<Path>> list = FXCollections.observableArrayList();
+                    for (Path p : dirs) list.add(new DirItem(p));
+                    for (Path p : files) list.add(new TreeItem<>(p));
+                    super.getChildren().setAll(list);
+                });
+            });
         }
     }
+
+    private static final java.util.concurrent.ExecutorService LIST = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "newz-pastas");
+        t.setDaemon(true);
+        return t;
+    });
 
     private final class Cell extends TreeCell<Path> {
         @Override protected void updateItem(Path p, boolean empty) {

@@ -385,6 +385,7 @@ public final class Exporter {
             Path part = work.resolve(String.format(Locale.ROOT, "bloco-%03d.mkv", parts.size()));
             Exporter ex = new Exporter(sub, projectDir, mid);
             ex.useGpu = useGpu;
+            ex.frameBaseMs = frameBaseMs + done; // a mesma régua de quadros em todos os blocos
             // emenda com o bloco vizinho: fade de 10 ms se ali houver um corte (como entre trechos de um bloco só)
             ex.fadeInFirst = from > 0 && isCut(project.clips.get(from - 1), chunk.get(0));
             int lastIdx = from + chunk.size() - 1;
@@ -546,6 +547,37 @@ public final class Exporter {
         return new String[] { v, a };
     }
 
+    /** Na exportação em blocos: onde este bloco começa na timeline inteira (ms), para a régua de quadros ser a mesma. */
+    long frameBaseMs;
+
+    /**
+     * Fim da imagem de um trecho da principal, em quadros inteiros pela régua da timeline inteira: o trecho vai do quadro
+     * do seu começo ao quadro do seu fim. Antes cada trecho era cortado no tempo exato (trim=duration), o que guarda
+     * sempre um quadro a mais quando o trecho não cabe em quadros inteiros; como os trechos são emendados um atrás do
+     * outro, a sobra somava a cada corte e a imagem chegava ao fim do vídeo atrasada em relação ao som e às faixas de
+     * cima (no projeto do usuário, ~0,3 s com 58 cortes: o fim de um trecho aparecia onde já devia estar o próximo).
+     * O tpad garante quadros suficientes se o arquivo acabar um quadro antes.
+     */
+    long clipFrames(Timeline grid, int i, double fps) {
+        long s = frameBaseMs + grid.clipStartMs(i), e = s + project.clips.get(i).durationMs();
+        return Math.max(1, Math.round(e * fps / 1000.0) - Math.round(s * fps / 1000.0));
+    }
+
+    String frameEnd(Timeline grid, int i, double fps) {
+        return ",tpad=stop_mode=clone:stop=3,trim=end_frame=" + clipFrames(grid, i, fps);
+    }
+
+    /**
+     * Tamanho do som de um trecho da principal: o mesmo da imagem em quadros inteiros. O concat do ffmpeg só começa o
+     * próximo trecho quando o mais comprido dos dois (imagem ou som) acaba; com o som no tempo exato e a imagem em
+     * quadros, sobravam alguns ms a cada corte e tudo ia atrasando (0,3 s no fim de um vídeo com 58 cortes, escondido
+     * pelo -t do fim, que cortava o último trecho). Assim cada trecho começa no seu quadro da régua (no máximo meio
+     * quadro do instante exato), sem somar.
+     */
+    String audioLen(Timeline grid, int i, double fps) {
+        return String.format(Locale.ROOT, "%.6f", clipFrames(grid, i, fps) / fps);
+    }
+
     /** Põe o grafo no comando: direto, ou num arquivo (-/filter_complex) quando as mídias estão dentro dele. */
     private static void addGraph(List<String> cmd, String graph, Path work, boolean inGraph) throws IOException {
         if (!inGraph) { cmd.addAll(List.of("-filter_complex", graph)); return; }
@@ -564,9 +596,11 @@ public final class Exporter {
         String fpsStr = fmt(fps);
         int input = 0;
         StringBuilder concatIn = new StringBuilder();
+        Timeline grid = new Timeline(project);
         for (int i = 0; i < project.clips.size(); i++) {
             Project.Clip c = project.clips.get(i);
             MediaInfo info = infos.get(c.mediaId);
+            String vEnd = frameEnd(grid, i, fps);
             String file = MediaPaths.resolve(projectDir, project.media(c.mediaId).path).toAbsolutePath().toString();
             String start = secs(c.sourceInMs), dur = secs(c.durationMs()), srcDur = secs(c.sourceSpanMs());
 
@@ -600,23 +634,24 @@ public final class Exporter {
                      .append(transformFilters(c.transform)).append(",trim=duration=").append(dur).append(",setpts=PTS-STARTPTS[fg").append(i).append("];");
                 graph.append("color=c=black:s=").append(w).append('x').append(h).append(":r=").append(fpsStr).append(":d=").append(dur)
                      .append(",setsar=1[bg").append(i).append("];[bg").append(i).append("][fg").append(i).append("]overlay=").append(overlayXY(c.transform))
-                     .append(":eof_action=pass,format=yuv420p,trim=duration=").append(dur).append(",setpts=PTS-STARTPTS")
+                     .append(":eof_action=pass,format=yuv420p").append(vEnd).append(",setpts=PTS-STARTPTS")
                      .append(imageFades(c, false)).append("[v").append(i).append("];");
             } else
             graph.append(v).append(speedVideo(c)).append("scale=").append(w).append(':').append(h)
                  .append(":force_original_aspect_ratio=decrease,pad=").append(w).append(':').append(h)
                  .append(":(ow-iw)/2:(oh-ih)/2:black,setsar=1").append(colorFilters(c.color, false, h)).append(",fps=").append(fpsStr)
-                 .append(",format=yuv420p,trim=duration=").append(dur).append(",setpts=PTS-STARTPTS")
+                 .append(",format=yuv420p").append(vEnd).append(",setpts=PTS-STARTPTS")
                  .append(imageFades(c, false)).append("[v").append(i).append("];");
             graph.append(a).append("aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo").append(speedAudio(c)).append(",apad,atrim=duration=")
-                 .append(dur).append(",asetpts=PTS-STARTPTS");
+                 .append(audioLen(grid, i, fps)).append(",asetpts=PTS-STARTPTS");
             double vol = volumeOf(c);
             if (Math.abs(vol - 1) > 0.0005) graph.append(",volume=").append(fmt(vol));
             // corte suave: fade de 10 ms no som de cada lado de um corte (evita o "estalo"); juntas contínuas ficam sem fade
             // (na exportação em blocos, a emenda entre um bloco e o próximo também conta como corte: fadeInFirst / fadeOutLast)
             if (c.fadeIn() <= FADE_MS && (i > 0 ? isCut(project.clips.get(i - 1), c) : fadeInFirst)) graph.append(",afade=t=in:st=0:d=").append(secs(FADE_MS));
             if (c.fadeOut() <= FADE_MS && (i < project.clips.size() - 1 ? isCut(c, project.clips.get(i + 1)) : fadeOutLast) && c.durationMs() > 2 * FADE_MS)
-                graph.append(",afade=t=out:st=").append(secs(c.durationMs() - FADE_MS)).append(":d=").append(secs(FADE_MS));
+                graph.append(",afade=t=out:st=").append(String.format(Locale.ROOT, "%.6f", clipFrames(grid, i, fps) / fps - FADE_MS / 1000.0))
+                     .append(":d=").append(secs(FADE_MS));
             graph.append(soundFades(c)); // fade do som pedido no trecho (v7)
             graph.append("[a").append(i).append("];");
             concatIn.append("[v").append(i).append("][a").append(i).append(']');

@@ -236,6 +236,7 @@ public final class FullPreview {
         Path dir = Files.createDirectories(folder(projectDir));
         Path tmp = dir.resolve(c.key() + ".fazendo.mp4");
         Exporter ex = new Exporter(c.sub(), projectDir, settings()).withTextFrames(text);
+        ex.frameBaseMs = c.startMs(); // a mesma régua de quadros da timeline inteira
         ex.fadeInFirst = c.fadeIn();
         ex.fadeOutLast = c.fadeOut();
         ex.threads = PerfProfile.current().backgroundThreads();

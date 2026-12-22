@@ -1905,20 +1905,13 @@ public final class TimelineView extends Pane {
         g.fill();
     }
 
-    /** Arquivo existe? Guardado por uns segundos: a timeline pergunta para cada trecho a cada desenho (500 trechos = 500 idas ao disco). */
-    private record Seen(boolean ok, long until) {}
-    private final Map<Path, Seen> fileSeen = new java.util.HashMap<>();
+    /** Arquivo existe? A timeline pergunta para cada trecho a cada desenho: a resposta vem de {@link com.emgn.newzeditor.io.FileExists}. */
 
     private Path mediaFile(Project.Clip c) {
         Project.Media m = project.media(c.mediaId);
         if (m == null || projectDir == null || MediaPaths.portabilityIssue(m.path) != null) return null;
         Path f = MediaPaths.resolve(projectDir, m.path);
-        long now = System.nanoTime();
-        Seen seen = fileSeen.get(f);
-        if (seen != null && now - seen.until() < 0) return seen.ok() ? f : null;
-        boolean ok = Files.isRegularFile(f);
-        fileSeen.put(f, new Seen(ok, now + (ok ? 10_000_000_000L : 2_000_000_000L)));
-        return ok ? f : null;
+        return com.emgn.newzeditor.io.FileExists.isFile(f) ? f : null; // reconferido por fora, sem parar o desenho
     }
 
     private void drawThumbs(GraphicsContext g, Project.Clip c, Path file, boolean image, double x0, double x1, double top, double h) {

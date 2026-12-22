@@ -1,5 +1,16 @@
 # Resultados dos testes
 
+## 21/12/2026 (42): caça de bugs (imagem atrasando no MP4, janela parada esperando o disco)
+
+- Pesquisa nos defeitos comuns de editores abertos (fórum do Shotcut, Kdenlive, OpenShot "Start of image sequence is shown at end", ffmpeg trac 6664): perda de sincronia em vídeo VFR, cortes andando, fim de trecho aparecendo no lugar do próximo. Os vídeos dos projetos do usuário são todos de quadros fixos (30/60); os 270 pares de áudio vinculado do virei-muie e do resenhando estão alinhados.
+- **MP4 com a imagem atrasando (o "quadro do começo aparecendo no fim")**: no virei-muie, o último quadro do c57 ficava parado 0,3 s depois do corte e o c59 entrava atrasado. Medida pelas trocas de cena do MP4: +17 ms no começo, crescendo até +296 ms no último corte; o `-t` do fim escondia isso (cortava o último trecho), por isso o MP4 tinha o tamanho certo. Duas causas: (1) cada trecho guardava até um quadro a mais (`trim=duration`): agora a imagem vai do quadro do começo ao do fim na régua da timeline inteira (`Exporter.frameEnd`, `frameBaseMs` nos blocos e na Prévia do vídeo inteiro); (2) o concat só começa o próximo trecho quando o mais comprido (imagem ou som) acaba, e o som era cortado no tempo exato: agora o som de cada trecho tem o tamanho da imagem em quadros (`Exporter.audioLen`). Depois: todos os cortes do virei-muie a até meio quadro (−15 a +17 ms; c59 em −4 ms).
+- Teste novo `ExportDriftTest.cadaQuadroNoLugarCerto`: mídia com o número do quadro no brilho, 40 cortes; confere que todo quadro do MP4 é o quadro pedido (±1). Sem a correção ele falha.
+- Janela parando para perguntar ao disco se o arquivo existe (timeline e vídeos por cima, achado em `travadas.log`): `io/FileExists` reconfere por fora e avisa quando muda.
+- Abrir projeto com mídias sumidas: a procura roda por fora e mostra um aviso só com a lista (antes, uma janela por arquivo, com a janela parada).
+- Pastas vinculadas na biblioteca listam por fora.
+- Fase nova do autoteste `fimdetrecho` com o projeto `testes/fim-de-trecho/`: a camada por cima segue a agulha e some no fim; a principal mostra o trecho certo e nunca volta. Passou no projeto de teste e numa cópia do virei-muie.
+- `gradlew test` OK; autoteste completo PASSOU (360 itens OK; a prova da pasta vinculada agora espera a pasta ser lida por fora).
+
 ## 21/12/2026 (41): prévia em blocos com "Ajustar cores"
 
 - Problema: com saturação (ou outra cor) na principal, a prévia mostrava pedaços de quadros velhos misturados e cores erradas (sol rosa), até em trechos sem cor. Causa: o efeito do JavaFX por cima da imagem escrita pelo leitor não acompanhava os quadros novos.
