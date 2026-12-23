@@ -92,6 +92,31 @@ public final class Project {
         return m != null && isAudioPath(m.path) ? TrackKind.AUDIO : TrackKind.VIDEO;
     }
 
+    /** Nome do arquivo de uma mídia, sem a pasta. */
+    public static String fileName(String path) { return path == null ? "" : path.replaceFirst("^.*[/\\\\]", ""); }
+
+    /**
+     * Como a pessoa reconhece este item: o nome do arquivo (com o nome que ela deu na frente, se deu) ou o texto escrito.
+     * O código (c47) fica para a IA e para o arquivo do projeto.
+     */
+    public String titleOf(Clip c) {
+        String given = c.label == null || c.label.isBlank() ? null : c.label.strip();
+        String own;
+        if (c.isText()) own = c.text.content == null ? "" : c.text.content.strip().replaceAll("\\s+", " ");
+        else {
+            Media m = media(c.mediaId);
+            own = m == null ? "" : fileName(m.path);
+        }
+        if (own.isEmpty()) return given != null ? given : c.id;
+        return given == null || given.equals(own) ? own : c.isText() ? given : given + " · " + own;
+    }
+
+    /** Nome do bloco, ou o código dele se não tem nome. */
+    public String groupTitle(String groupId) {
+        Group g = group(groupId);
+        return g == null || g.label == null || g.label.isBlank() ? groupId.toUpperCase(java.util.Locale.ROOT) : g.label.strip();
+    }
+
     /** Faixa abaixo da principal (fica atrás do vídeo principal: só o som dela aparece). */
     public boolean isBelowMain(Track t) { return tracks.indexOf(t) < tracks.indexOf(main); }
 

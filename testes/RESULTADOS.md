@@ -1,5 +1,24 @@
 # Resultados dos testes
 
+## 23/12/2026 (52): instalador, computador fraco, tela pequena, nome do arquivo e prévia antes de pôr
+
+Pedido: depois de testar no computador de outra pessoa (mais fraco e com tela menor): o play não saía direito, a janela não cabia, o painel Posição não rolava até "Desfocar uma parte", e faltava um instalador. Na edição: mostrar o nome do arquivo em vez do código (c47), marcar na biblioteca a mídia do item escolhido e ver ou ouvir um arquivo antes de pôr.
+
+**Play em computador fraco.** Imitado com 4 threads e sem placa de vídeo (vídeo 1080p60, primeira vez que abre): o primeiro quadro aparece em 1,3 a 2 s, depois 22 a 24 quadros por segundo, som e imagem separados por no máximo 17 ms, nenhuma parada (17 por segundo e uma parada de 0,3 s com a janela desenhada sem placa nenhuma). Com 2 threads, antes ficava em 0 quadros para sempre; agora toca a 18 por segundo, mas ainda com pequenas paradas. Causas:
+
+- O leitor era recomeçado antes de terminar de abrir, sem parar (21 vezes em 12 s). Agora tem até 8 s para abrir, e no play o som espera o primeiro quadro (até 4 s), com o aviso "Abrindo o vídeo…".
+- O ffmpeg analisava 5 MB do arquivo em cada abertura (0,8 a 1 s). Com `-probesize 1M`, abre logo; arquivo que não abre assim é lido do jeito comum.
+- A cópia leve, a onda, as miniaturas e o som disputavam o processador com a prévia: agora rodam em prioridade baixa (`io/Background.java`), e a cópia espera os rápidos.
+- Placa de som que para de responder prendia o play no mesmo ponto: agora a prévia segue pelo relógio do computador.
+
+**Tela pequena.** Testado em 1366x720, 1093x566 (notebook com zoom de 125 %) e 900x520: todos os painéis rolam até o fim, "Desfocar uma parte" é clicável, e nenhum botão das barras, dos ícones ou da biblioteca fica cortado (`ui/Fit.java`).
+
+**Edição.** Os trechos mostram o nome do arquivo ou o texto escrito; o código está no botão direito. O arquivo do item escolhido ganha um contorno na biblioteca e nas pastas. Clicar na miniatura (ou no ▶) abre um cartão com o som e a onda, o vídeo, o GIF ou a imagem, sem mudar nada no projeto (`ui/MediaPreview.java`, `io/FileSound.java`).
+
+**Instalador.** `.\gradlew.bat instalavel` gera `NewzEditor-0.2.0-setup.exe` (161 MB; o .zip tem 230). Provado numa pasta de teste: instala em 20 s sem administrador, aparece em Aplicativos do Windows, atualizar por cima tira os arquivos velhos, não desinstala com o editor aberto, desinstala tudo sem tocar nos projetos e se recusa a gravar por cima do editor feito do código. O programa instalado abriu, tocou e exportou com o PATH sem Java nem ffmpeg.
+
+Não testado: outro computador de verdade e uma tela pequena de verdade. O instalador não tem assinatura digital: o Windows pode mostrar um aviso.
+
 ## 22/12/2026 (51): programa para qualquer pessoa baixar
 
 Pedido: o NewzEditor na página de Lançamentos do GitHub, funcionando em um PC sem Java, sem ffmpeg e sem a pasta do código, sem levar nada deste computador.

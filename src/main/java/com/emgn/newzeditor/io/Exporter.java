@@ -56,6 +56,8 @@ public final class Exporter {
     public static boolean gpuAvailable() {
         Boolean g = gpu;
         if (g != null) return g;
+        // para imitar (ou contornar) um computador sem placa NVIDIA
+        if (System.getenv("NEWZ_SEM_PLACA") != null) return gpu = false;
         boolean ok = false;
         try {
             Process p = new ProcessBuilder(ffmpeg(), "-hide_banner", "-loglevel", "error", "-nostdin", "-f", "lavfi", "-i",

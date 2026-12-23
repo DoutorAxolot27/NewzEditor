@@ -45,7 +45,10 @@ final class FolderBrowser {
     private final BiConsumer<Path, Project.TrackKind> use;
     private final java.util.function.Consumer<String> status;
 
-    FolderBrowser(LinkedFolders linked, BiConsumer<Path, Project.TrackKind> use, java.util.function.Consumer<String> status) {
+    private final EditorApp app;
+
+    FolderBrowser(EditorApp app, LinkedFolders linked, BiConsumer<Path, Project.TrackKind> use, java.util.function.Consumer<String> status) {
+        this.app = app;
         this.linked = linked;
         this.use = use;
         this.status = status;
@@ -89,11 +92,20 @@ final class FolderBrowser {
         alignTopLeft(empty);
         VBox.setVgrow(area, Priority.ALWAYS);
         box = new VBox(6, head, area);
-        SoundPreview.onChange(() -> { tree.refresh(); found.refresh(); }); // ▶ vira ■ no que está tocando
         refresh();
     }
 
     Node node() { return box; }
+
+    /** Diz se o arquivo é de um item escolhido na timeline. */
+    java.util.function.Predicate<Path> used = f -> false;
+    private static final javafx.css.PseudoClass USED = javafx.css.PseudoClass.getPseudoClass("na-timeline");
+
+    /** O que está escolhido na timeline mudou: marca os arquivos dele nas listas. */
+    void markUsed() {
+        for (javafx.scene.Node n : box.lookupAll(".indexed-cell"))
+            if (n instanceof javafx.scene.control.IndexedCell<?> c) c.pseudoClassStateChanged(USED, c.getItem() instanceof Path f && used.test(f));
+    }
 
     /** Tipo de arquivo à mostra (aba Música = só sons; Por cima = vídeos e imagens; null = tudo). Pastas continuam aparecendo. */
     static volatile Project.TrackKind kindFilter;
@@ -267,14 +279,15 @@ final class FolderBrowser {
             super.updateItem(p, empty);
             if (empty || p == null) { setText(null); setGraphic(null); setTooltip(null); return; }
             boolean dir = getTreeItem() instanceof DirItem;
+            pseudoClassStateChanged(USED, !dir && used.test(p));
             String name = p.getFileName() == null ? p.toString() : p.getFileName().toString();
             if (isLinkedRoot(p)) {
                 for (LinkedFolders.Folder f : linked.folders()) if (f.dir().equals(p)) name = f.name();
                 if (!Files.isDirectory(p)) name += " · " + t("não encontrada");
             }
             setText(name);
-            // som: o ícone vira o botão de ouvir antes de pôr
-            setGraphic(dir ? Icons.icon(Icons.OPEN) : EditorApp.isAudioOnly(p.toString()) ? SoundPreview.button(p) : Icons.icon(Icons.MOVIE));
+            // o ícone do arquivo é o botão de ver ou ouvir antes de pôr
+            setGraphic(dir ? Icons.icon(Icons.OPEN) : MediaPreview.button(app, p));
             setTooltip(new Tooltip(dir ? p.toString() : p + "\n" + t("Clique duplo: pôr no projeto (sem copiar)") + "\n" + t("Arraste para a timeline")));
             setOnDragDetected(e -> {
                 Path f = getItem();
@@ -337,12 +350,13 @@ final class FolderBrowser {
         @Override protected void updateItem(Path p, boolean empty) {
             super.updateItem(p, empty);
             if (empty || p == null) { setText(null); setGraphic(null); setTooltip(null); setOnDragDetected(null); return; }
+            pseudoClassStateChanged(USED, used.test(p));
             Label name = new Label(p.getFileName().toString());
             Label where = new Label(p.getParent() == null ? "" : p.getParent().toString().replace('\\', '/'));
             where.getStyleClass().add("dica");
             VBox text = new VBox(1, name, where);
             text.setMinWidth(0);
-            HBox row = new HBox(8, EditorApp.isAudioOnly(p.toString()) ? SoundPreview.button(p) : Icons.icon(Icons.MOVIE), text);
+            HBox row = new HBox(8, MediaPreview.button(app, p), text);
             row.setAlignment(Pos.CENTER_LEFT);
             setText(null);
             setGraphic(row);

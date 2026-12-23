@@ -354,6 +354,15 @@
 /* Configurações */
 .titulo-grupo { -fx-font-weight: bold; -fx-font-size: 13px; -fx-text-fill: -texto; }
 .grupo-config { -fx-padding: 0 0 8 0; -fx-border-color: transparent transparent -borda transparent; -fx-border-width: 0 0 1 0; }
+.grupo-abas:compacto .button.aba-grupo, .visual-novo .grupo-abas:compacto .button.aba-grupo { -fx-padding: 5 4 5 4; }
+.tempo:compacto, .visual-novo .tempo:compacto, .visual-pelicula .tempo:compacto { -fx-font-size: 11px; }
+/* painéis e barras que rolam quando a tela é pequena */
+.rolagem-painel, .rolagem-painel > .viewport, .rolagem-trilho, .rolagem-trilho > .viewport { -fx-background-color: transparent; -fx-background: transparent; }
+.rolagem-painel, .rolagem-trilho { -fx-padding: 0; -fx-background-insets: 0; }
+.rolagem-trilho { -fx-min-width: 70; -fx-pref-width: 70; }
+.rolagem-trilho:compacto, .trilho:compacto { -fx-min-width: 46; -fx-pref-width: 46; }
+.trilho:compacto .button.trilho-botao, .visual-novo .trilho:compacto .button.trilho-botao { -fx-min-width: 38; -fx-pref-width: 38; -fx-padding: 7 2 7 2; }
+.visual-pelicula .trilho:compacto .button.trilho-botao { -fx-min-width: 46; -fx-pref-width: 46; -fx-padding: 7 2 7 2; }
 .rolagem-config, .rolagem-config > .viewport { -fx-background-color: transparent; -fx-background: transparent; }
 
 /* "⋯" no canto da capa do projeto (menu inicial) */
@@ -632,3 +641,30 @@
 .visual-pelicula .mais-cartao:hover { -fx-background-color: #191815; -fx-border-color: #f4efe2; }
 .visual-pelicula .claude-ponto:ativo { -fx-effect: null; }
 .visual-pelicula .button.trilho-botao:claude { -fx-effect: null; }
+
+/* arquivo do item escolhido na timeline: contorno na cor de destaque (biblioteca e pastas) */
+.list-cell:filled:na-timeline, .list-cell:filled:selected:na-timeline, .tree-cell:filled:na-timeline, .tree-cell:filled:selected:na-timeline,
+.visual-novo .list-cell:filled:na-timeline, .visual-novo .list-cell:filled:selected:na-timeline,
+.visual-novo .tree-cell:filled:na-timeline, .visual-novo .tree-cell:filled:selected:na-timeline {
+    -fx-background-color: -destaque, -superficie, -destaque-suave;
+    -fx-background-insets: 1 0 1 0, 3 2 3 2, 3 2 3 2;
+    -fx-background-radius: 8, 6, 6;
+    -fx-text-fill: -texto;
+}
+.list-cell:filled:selected:na-timeline .nome-midia { -fx-text-fill: -texto; }
+.list-cell:filled:selected:na-timeline .dica { -fx-text-fill: -texto-2; }
+.list-cell:filled:selected:na-timeline .tirar-midia .icone { -fx-fill: -texto-2; }
+.visual-pelicula .list-cell:filled:na-timeline, .visual-pelicula .list-cell:filled:selected:na-timeline,
+.visual-pelicula .tree-cell:filled:na-timeline, .visual-pelicula .tree-cell:filled:selected:na-timeline { -fx-background-radius: 0; }
+
+/* prévia de um arquivo da biblioteca, antes de ir para a timeline */
+.cartao-previa { -fx-background-color: -superficie; -fx-background-radius: 10; -fx-border-color: -borda; -fx-border-radius: 10; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.45), 18, 0.2, 0, 4); }
+.visual-pelicula.cartao-previa { -fx-background-radius: 0; -fx-border-radius: 0; }
+
+/* play com o vídeo ainda abrindo */
+.abrindo-video { -fx-background-color: rgba(0,0,0,0.65); -fx-background-radius: 8; -fx-text-fill: white; -fx-padding: 8 14 8 14; -fx-font-size: 13px; }
+
+/* ▶ em cima da miniatura da biblioteca */
+.button.ver-midia, .visual-novo .button.ver-midia, .visual-pelicula .button.ver-midia { -fx-background-color: rgba(0,0,0,0.6); -fx-background-radius: 14; -fx-border-color: transparent; -fx-padding: 0; -fx-min-width: 28; -fx-min-height: 28; -fx-max-width: 28; -fx-max-height: 28; }
+.button.ver-midia:hover, .visual-novo .button.ver-midia:hover, .visual-pelicula .button.ver-midia:hover { -fx-background-color: -destaque; }
+.miniatura-midia .button.ver-midia .icone { -fx-fill: white; }

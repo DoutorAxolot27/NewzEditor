@@ -46,7 +46,7 @@ public final class FrameReader implements AutoCloseable {
     private final ArrayBlockingQueue<Frame> queue = new ArrayBlockingQueue<>(AHEAD);
     /** Quadros já mostrados ou pulados: a memória deles volta para os próximos (cada um tem alguns MB, 30 por segundo). */
     private final ArrayBlockingQueue<byte[]> spare = new ArrayBlockingQueue<>(4);
-    private final CountDownLatch sized = new CountDownLatch(1);
+    private volatile CountDownLatch sized = new CountDownLatch(1);
     private volatile int width, height;
     private volatile boolean closed, ended;
     private volatile Process proc;
@@ -89,15 +89,37 @@ public final class FrameReader implements AutoCloseable {
         this.image = image;
         double s = Math.max(1, speed);
         this.stepMs = 1000.0 * s / FPS;
-        Thread t = new Thread(() -> run(command(maxWidth, s, frames, loop)), "newz-quadros");
+        Thread t = new Thread(() -> run(maxWidth, s, frames, loop), "newz-quadros");
         t.setDaemon(true);
         t.start();
     }
 
-    private List<String> command(int maxWidth, double speed, int frames, boolean loop) {
-        VideoTraits traits = image || loop ? VideoTraits.NONE : VideoTraits.of(file);
+    /** Vídeos que não abriram do jeito rápido (a placa de vídeo não soube ler, por exemplo): estes vão sempre pelo jeito comum. */
+    private static final java.util.Set<String> SLOW_ONLY = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** Estes arquivos dizem no cabeçalho tudo o que têm dentro. */
+    static boolean fullHeader(Path f) {
+        String n = f.getFileName().toString().toLowerCase(Locale.ROOT);
+        return n.endsWith(".mp4") || n.endsWith(".mov") || n.endsWith(".m4v") || n.endsWith(".mkv") || n.endsWith(".webm");
+    }
+
+    /**
+     * Jeito rápido de abrir: sem ele, o ffmpeg analisa os 5 primeiros MB do arquivo toda vez, e cada clique na timeline e cada
+     * corte esperavam 1 s a mais. Num computador fraco, o original é lido pela placa de vídeo, qualquer que seja: gasta
+     * um terço do processador (a cópia leve é pequena, não precisa).
+     */
+    private static List<String> quickInput(Path f, VideoTraits traits) {
+        List<String> a = new ArrayList<>();
+        if (fullHeader(f)) a.addAll(List.of("-probesize", "1M"));
+        if (PerfProfile.current() == PerfProfile.LEVE && !VideoTraits.copy(f) && traits.decoder() == null && !traits.alpha()) a.addAll(List.of("-hwaccel", "auto"));
+        return a;
+    }
+
+    private List<String> command(int maxWidth, double speed, int frames, boolean loop, boolean quick) {
+        VideoTraits traits = image || loop ? VideoTraits.NONE : VideoTraits.forPreview(file);
         long lead = traits.lead(startMs);
         List<String> cmd = new ArrayList<>(List.of(Exporter.ffmpeg(), "-hide_banner", "-nostdin", "-loglevel", "info"));
+        if (quick && !image && !loop) cmd.addAll(quickInput(file, traits));
         if (!image && !loop) cmd.addAll(List.of("-ss", String.format(Locale.ROOT, "%.3f", (startMs - lead) / 1000.0)));
         cmd.addAll(List.of("-threads", String.valueOf(threadsFor(file))));
         cmd.addAll(traits.input());
@@ -105,7 +127,7 @@ public final class FrameReader implements AutoCloseable {
         String fps = String.format(Locale.ROOT, "%.4f", FPS / speed);
         String before = loop ? gifLoop(String.format(Locale.ROOT, "%.0f", FPS), String.format(Locale.ROOT, "%.3f", startMs / 1000.0))
                 : VideoTraits.packed(file) ? VideoTraits.UNPACK : traits.fill(lead);
-        cmd.addAll(List.of("-vf", before + (image ? "scale='min(" + maxWidth + ",iw)':-2" : "scale='min(" + maxWidth + ",iw)':-2,fps=" + fps) + this.filters));
+        cmd.addAll(List.of("-vf", before + (image ? "scale='min(" + maxWidth + ",iw)':-2" : "fps=" + fps + ",scale='min(" + maxWidth + ",iw)':-2") + this.filters));
         if (image || frames > 0) cmd.addAll(List.of("-frames:v", String.valueOf(image ? 1 : frames)));
         cmd.addAll(List.of("-f", "rawvideo", "-pix_fmt", "bgra"));
         return cmd;
@@ -155,16 +177,32 @@ public final class FrameReader implements AutoCloseable {
         return null;
     }
 
-    private void run(List<String> base) {
+    private void run(int maxWidth, double speed, int frames, boolean loop) {
         try {
-            if (!read(base) && refused && !closed) { // conexão interna bloqueada: daqui em diante, pelo cano
+            boolean quick = !SLOW_ONLY.contains(file.toString());
+            List<String> base = command(maxWidth, speed, frames, loop, quick);
+            boolean ok = read(base);
+            if (!ok && refused && !closed) { // conexão interna bloqueada: daqui em diante, pelo cano
                 pipeOnly = true;
-                refused = false;
-                read(base);
+                again();
+                ok = read(base);
+            }
+            List<String> plain;
+            if (firstFrameNanos == 0 && quick && !closed && !(plain = command(maxWidth, speed, frames, loop, false)).equals(base)) {
+                again();
+                read(plain);
+                if (firstFrameNanos != 0) SLOW_ONLY.add(file.toString()); // o jeito rápido é que não serve para este
             }
         } finally {
             ended = true;
         }
+    }
+
+    /** Antes de tentar de novo: o tamanho dos quadros vem da tentativa nova. */
+    private void again() {
+        refused = false;
+        width = height = 0;
+        sized = new CountDownLatch(1);
     }
 
     /** Lê até o fim. false = o ffmpeg nem conseguiu ligar. */
@@ -176,13 +214,14 @@ public final class FrameReader implements AutoCloseable {
             Process p = new ProcessBuilder(cmd).start();
             proc = p;
             if (closed) { p.destroyForcibly(); return true; }
-            Thread err = new Thread(() -> readErr(p), "newz-quadros-log");
+            CountDownLatch known = sized;
+            Thread err = new Thread(() -> readErr(p, known), "newz-quadros-log");
             err.setDaemon(true);
             err.start();
             Socket socket = server == null ? null : accept(server, p);
             if (server != null && socket == null) { err.join(1000); return false; }
             try (DataInputStream in = new DataInputStream(socket == null ? new java.io.BufferedInputStream(p.getInputStream(), 1 << 20) : socket.getInputStream())) {
-            if (!sized.await(15, TimeUnit.SECONDS) || width == 0) return true;
+            if (!known.await(15, TimeUnit.SECONDS) || width == 0) return true;
             int n = width * height * 4;
             for (long k = 0; !closed; k++) {
                 byte[] buf = spare.poll();
@@ -205,7 +244,7 @@ public final class FrameReader implements AutoCloseable {
         return true;
     }
 
-    private void readErr(Process p) {
+    private void readErr(Process p, CountDownLatch known) {
         boolean output = false;
         try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getErrorStream(), StandardCharsets.UTF_8))) {
             for (String line; (line = r.readLine()) != null; ) {
@@ -216,13 +255,13 @@ public final class FrameReader implements AutoCloseable {
                     if (m.find()) {
                         width = Integer.parseInt(m.group(1));
                         height = Integer.parseInt(m.group(2));
-                        sized.countDown();
+                        known.countDown();
                     }
                 }
             }
         } catch (Exception ignored) {
         } finally {
-            if (!refused) sized.countDown(); // recusado: a segunda tentativa ainda vai dizer o tamanho
+            known.countDown();
         }
     }
 

@@ -114,9 +114,9 @@ final class ExportDialog {
         VBox root = new VBox(12, title, q, options, new VBox(1, gpuBox, gpuHint), new VBox(1, levelBox, levelHint), buttons);
         root.setPadding(new Insets(18));
         root.setPrefWidth(380);
-        Scene scene = new Scene(root);
+        Scene scene = new Scene(Fit.window(st, root));
         scene.getStylesheets().add(EditorApp.class.getResource("/newzeditor.css").toExternalForm());
-        app.theme.apply(root);
+        app.theme.apply(scene.getRoot());
         st.setScene(scene);
         app.exportStage = st;
         st.show();
@@ -216,9 +216,9 @@ final class ExportDialog {
         VBox root = new VBox(10, title, where, bar, error, buttons);
         root.setPadding(new Insets(18));
         root.setPrefWidth(520);
-        Scene scene = new Scene(root);
+        Scene scene = new Scene(Fit.window(st, root));
         scene.getStylesheets().add(EditorApp.class.getResource("/newzeditor.css").toExternalForm());
-        app.theme.apply(root);
+        app.theme.apply(scene.getRoot());
         st.setScene(scene);
         st.setOnCloseRequest(e -> exporter.cancel());
         st.show();

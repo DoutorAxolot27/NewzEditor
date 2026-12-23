@@ -8,16 +8,19 @@ O NewzEditor faz parte do [Newz Creator](https://emgngroup.com/newz-creator/), d
 
 ## Baixar
 
-1. Baixe o `NewzEditor-…-windows.zip` na [página da versão mais nova](https://github.com/DoutorAxolot27/NewzEditor/releases/latest).
-2. Extraia tudo para uma pasta sua e abra o `NewzEditor.exe`. Não precisa instalar: o Java e o ffmpeg já vêm junto.
-3. O programa ainda não tem assinatura digital, então o Windows pode mostrar um aviso. Baixe somente por aqui e, se quiser, confira o código SHA-256 que está na página da versão.
+1. Baixe o `NewzEditor-…-setup.exe` na [página da versão mais nova](https://github.com/DoutorAxolot27/NewzEditor/releases/latest).
+2. Abra e siga as telas. Ele instala só para você (não pede administrador), põe os atalhos no Menu Iniciar e na Área de Trabalho, e aparece em *Aplicativos* do Windows para desinstalar. O Java e o ffmpeg já vêm junto.
+3. O programa ainda não tem assinatura digital, então o Windows pode mostrar um aviso: clique em *Mais informações* e em *Executar assim mesmo*. Baixe somente por aqui e, se quiser, confira o código SHA-256 que está na página da versão.
 
-Funciona no Windows 10 e 11 de 64 bits. Os projetos ficam em `Vídeos\NewzEditor`, e os seus vídeos originais nunca são alterados.
+Para atualizar, é só abrir o instalador novo por cima. Se preferir não instalar, baixe o `NewzEditor-…-windows.zip`, extraia tudo para uma pasta sua e abra o `NewzEditor.exe`.
+
+Funciona no Windows 10 e 11 de 64 bits. Os projetos ficam em `Vídeos\NewzEditor`: desinstalar não apaga nenhum, e os seus vídeos originais nunca são alterados.
 
 ## O que ele faz
 
 - **Timeline com várias faixas:** vídeo, imagem, GIF, música, texto e legendas, com blocos e modelos prontos.
 - **Edição com IA:** o botão *Copiar pedido para IA* leva as regras e o projeto para o chat que você usa. O editor recarrega sozinho quando o arquivo muda e mostra o que mudou.
+- **Biblioteca:** ouça o som ou veja o vídeo, o GIF e a imagem antes de pôr na timeline; o arquivo do trecho escolhido fica marcado na lista.
 - **Marcadores:** deixe um pedido em um ponto do vídeo para a IA fazer depois.
 - **Som:** volume em decibéis, 11 efeitos na voz, fade, e o som do MP4 sai nivelado.
 - **Imagem:** texto animado e colorido, velocidade, cores e filtros, posição, recorte, perspectiva e desfoque só em uma parte.
@@ -26,7 +29,7 @@ Funciona no Windows 10 e 11 de 64 bits. Os projetos ficam em `Vídeos\NewzEditor
 
 ## O que ainda falta
 
-- É uma versão inicial (0.1.0): guarde uma cópia do que for importante.
+- É uma versão inicial (0.2.0): guarde uma cópia do que for importante.
 - Só existe para Windows.
 - Não tem assinatura digital nem atualização automática.
 - Ainda não tem transições entre trechos, animação por pontos (keyframes) nem importação de legendas SRT.
@@ -44,5 +47,5 @@ Java 17, JavaFX e Gradle. Precisa do ffmpeg no PATH (`winget install Gyan.FFmpeg
 
 - Manual completo: [LEIA-ME.md](LEIA-ME.md)
 - Formato do projeto: [docs/FORMATO.md](docs/FORMATO.md)
-- Gerar o arquivo de baixar: `.\gradlew.bat baixavel`
+- Gerar o instalador (precisa do Inno Setup 6): `.\gradlew.bat instalavel`; só o .zip: `.\gradlew.bat baixavel`
 - Licenças do que vai junto no programa: [LICENCAS.txt](instalador/baixavel/LICENCAS.txt)

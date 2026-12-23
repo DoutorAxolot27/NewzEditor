@@ -137,7 +137,7 @@ final class ColorPanel {
         clipChip.setVisible(has);
         if (!has) return;
         int many = app.targets(c.id, o -> true).size();
-        clipChip.setText(many > 1 ? com.emgn.newzeditor.Idioma.n(many, "1 item escolhido", "{0} itens escolhidos") : c.id);
+        app.nameChip(clipChip, c, many);
         filling = true;
         Project.ColorAdjust a = c.color == null ? new Project.ColorAdjust() : c.color;
         exposure.setValue(a.exposure);

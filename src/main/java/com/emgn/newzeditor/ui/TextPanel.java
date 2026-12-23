@@ -223,7 +223,7 @@ final class TextPanel {
         body.setVisible(has); body.setManaged(has);
         clipChip.setVisible(has);
         if (!has) return;
-        clipChip.setText(cur.id);
+        app.nameChip(clipChip, cur, 1);
         Project.Text tx = cur.text;
         filling = true;
         if (!content.getText().equals(tx.content)) content.setText(tx.content);

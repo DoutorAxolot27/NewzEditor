@@ -914,7 +914,7 @@ public final class TimelineView extends Pane {
                 selection.clear();
                 selection.add(hitClip);
                 onSelection.accept(selection());
-                onDragInfo.accept(t("Dentro do bloco {0}: cada item anda sozinho. Clique fora do bloco para sair.", hc.groupId.toUpperCase(java.util.Locale.ROOT)));
+                onDragInfo.accept(t("Dentro do bloco {0}: cada item anda sozinho. Clique fora do bloco para sair.", project.groupTitle(hc.groupId)));
                 draw();
                 return;
             }
@@ -1969,9 +1969,9 @@ public final class TimelineView extends Pane {
         g.setFont(theme.font(11));
         g.setTextBaseline(VPos.TOP);
         g.setTextAlign(TextAlignment.LEFT);
-        String name = c.id + (c.speed != null && c.speed != 1 ? "  " + speedLabel(c.speed()) : "")
+        String name = project.titleOf(c) + (c.speed != null && c.speed != 1 ? "  " + speedLabel(c.speed()) : "")
                 + (c.volume != null && c.volume != 1 ? "  " + com.emgn.newzeditor.model.Decibels.label(c.volume) : "")
-                + (c.voice != null ? "  " + AudioPanel.effectName(c.voice.effect) : "") + (c.label != null ? "  " + c.label : c.isText() ? "  " + c.text.content.replace('\n', ' ') : "");
+                + (c.voice != null ? "  " + AudioPanel.effectName(c.voice.effect) : "");
         g.setFill(Color.color(0, 0, 0, thumbH > 0 ? 0.45 : 0));
         if (thumbH > 0) g.fillRect(x0 + 1, top, Math.min(cw, name.length() * 6.6 + 10), 16);
         g.setFill(thumbH > 0 ? Color.WHITE : ink);
@@ -2002,7 +2002,8 @@ public final class TimelineView extends Pane {
             Color gc = theme.accentColor();
             g.setFill(gc);
             g.fillRect(x0 + 1 + rad, top + hgt - 3, Math.max(0, cw - 2 * rad), 3);
-            String tag = c.groupId.toUpperCase(java.util.Locale.ROOT);
+            String tag = project.groupTitle(c.groupId);
+            if (tag.length() > 16) tag = tag.substring(0, 15) + "…";
             double tw = tag.length() * 6.5 + 8;
             if (cw > tw + 30) {
                 g.fillRoundRect(x0 + cw - tw - 3, top + 2, tw, 14, arc(6), arc(6));

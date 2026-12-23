@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'com.emgn.newzeditor'
-version = '0.1.0'
+version = '0.2.0'
 
 java {
     toolchain { languageVersion = JavaLanguageVersion.of(17) }
@@ -168,4 +168,24 @@ tasks.register('baixavel', Zip) {
     archiveFileName = "NewzEditor-${project.version}-windows.zip"
     preserveFileTimestamps = false
     doLast { println "Pronto: ${archiveFile.get().asFile} (${Math.round(archiveFile.get().asFile.length() / 1e6)} MB)" }
+}
+
+// Instalador de verdade, para quem baixa: .\gradlew.bat instalavel   →   build\baixavel\NewzEditor-<versão>-setup.exe
+// É o mesmo programa do .zip, num .exe que instala sem administrador, cria os atalhos e aparece em Aplicativos do Windows.
+// Precisa do Inno Setup 6 (winget install JRSoftware.InnoSetup). O script é instalador/instalador.iss.
+tasks.register('instalavel', Exec) {
+    group = 'distribution'
+    description = 'Gera o instalador (.exe) do programa em build/baixavel'
+    dependsOn 'programaBaixavel'
+    def out = layout.buildDirectory.dir('baixavel').get().asFile
+    def iscc = [System.getenv('LOCALAPPDATA') + '/Programs', System.getenv('ProgramFiles(x86)'), System.getenv('ProgramFiles')]
+            .collect { new File("${it}/Inno Setup 6/ISCC.exe") }.find { it.isFile() }
+    def setup = new File(out, "NewzEditor-${project.version}-setup.exe")
+    inputs.dir(new File(out, 'NewzEditor'))
+    inputs.files('instalador/instalador.iss', 'instalador/newzeditor.ico', 'instalador/newzeditor-512.png')
+    outputs.file(setup)
+    doFirst { if (iscc == null) throw new GradleException('Falta o Inno Setup 6: winget install JRSoftware.InnoSetup') }
+    commandLine iscc?.absolutePath ?: 'ISCC.exe', '/Qp', "/DVersao=${project.version}", "/DOrigem=${new File(out, 'NewzEditor').absolutePath}",
+            "/DSaida=${out.absolutePath}", file('instalador/instalador.iss').absolutePath
+    doLast { println "Pronto: ${setup} (${Math.round(setup.length() / 1e6)} MB)" }
 }

@@ -73,6 +73,7 @@ final class LayerPlayer {
         double speed;
         int width;
         long openedFor = -1, openedNs, shownNs, lateSinceNs;
+        double lateFromMs;
         /** Precisa recomeçar, mas o leitor acabou de abrir (arrastando a agulha: no máximo um a cada 70 ms). */
         boolean pending;
         /** Leitores seguidos que acabaram sem dar nenhum quadro. */
@@ -396,7 +397,7 @@ final class LayerPlayer {
 
     /** Tocando, o leitor novo começa um pouco à frente, o tanto que ele demora a abrir: a imagem já chega na hora certa. */
     private long headStart(Project.Clip c, long src) {
-        return Math.max(0, Math.min(Math.round(Math.min(700, openDelayMs) * c.speed()), c.sourceOutMs - 100 - src));
+        return Math.max(0, Math.min(Math.round(Math.min(PreviewPlayer.MAX_HEAD_START_MS, openDelayMs) * c.speed()), c.sourceOutMs - 100 - src));
     }
 
     private void paint(ClipFrames f, Path original, FrameReader.Frame q) {
@@ -406,7 +407,7 @@ final class LayerPlayer {
         f.image.getPixelWriter().setPixels(0, 0, w, h, PixelFormat.getByteBgraInstance(), q.bgra(), 0, w * 4);
         ratios.put(original, h / (double) w);
         if (w < f.width - 1) widest.put("lido|" + original, w);
-        if (f.shownBy != f.reader && f.reader.firstFrameDelayMs() >= 0) openDelayMs = openDelayMs * 0.6 + 0.4 * f.reader.firstFrameDelayMs();
+        if (f.shownBy != f.reader && f.reader.firstFrameDelayMs() >= 0) openDelayMs = PreviewPlayer.learnDelay(openDelayMs, f.reader.firstFrameDelayMs());
         f.shown = q;
         f.shownBy = f.reader;
         f.shownNs = System.nanoTime();
@@ -421,9 +422,10 @@ final class LayerPlayer {
         if (r.finished()) return; // o arquivo acabou: o último quadro fica
         double late = (src - (mine ? f.shown.srcMs() : Math.min(src, r.startMs))) / Math.max(1, c.speed());
         long open = now - f.openedNs;
+        if (!mine && !r.started() && open < PreviewPlayer.OPEN_PATIENCE_MS * 1_000_000L) return; // ainda abrindo: recomeçar só atrasaria mais
         if (late <= PreviewPlayer.LATE_MS) f.lateSinceNs = 0;
-        else if (f.lateSinceNs == 0) f.lateSinceNs = now;
-        boolean behind = f.lateSinceNs != 0 && now - f.lateSinceNs > PreviewPlayer.LATE_HOLD_MS * 1_000_000L && open > 1_200_000_000L;
+        else if (f.lateSinceNs == 0 || late < f.lateFromMs - 40) { f.lateSinceNs = now; f.lateFromMs = late; } // alcançando sozinho: espera
+        boolean behind = f.lateSinceNs != 0 && now - f.lateSinceNs > PreviewPlayer.LATE_HOLD_MS * 1_000_000L && open > Math.max(1200, 2 * openDelayMs) * 1_000_000L;
         boolean stalled = (!mine || src - f.shown.srcMs() > 2 * r.stepMs) && now - f.shownNs > PreviewPlayer.STALL_MS * 1_000_000L
                 && open > PreviewPlayer.STALL_MS * 1_000_000L;
         if (!behind && !stalled) return;

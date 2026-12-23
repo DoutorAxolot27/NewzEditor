@@ -165,7 +165,7 @@ public final class EditorApp extends Application {
                 }
             });
     /** Pastas vinculadas (ex.: Músicas): as mesmas em todos os projetos; o Claude lê o mesmo arquivo. */
-    final FolderBrowser folders = new FolderBrowser(
+    final FolderBrowser folders = new FolderBrowser(this,
             new com.emgn.newzeditor.io.LinkedFolders(com.emgn.newzeditor.io.LinkedFolders.defaultFile()), this::useFromFolder, this::setStatus);
     /** Modelos (M5): blocos guardados em modelos/, os mesmos em todos os projetos; o Claude lê a mesma pasta. */
     final ModelBrowser modelBrowser = new ModelBrowser(new com.emgn.newzeditor.io.Models(com.emgn.newzeditor.io.Models.defaultDir()), this);
@@ -303,23 +303,27 @@ public final class EditorApp extends Application {
         stage.setScene(scene);
         stage.setTitle(t("NewzEditor"));
         stage.getIcons().add(new javafx.scene.image.Image(getClass().getResource("/logo-icone.png").toExternalForm()));
-        stage.setMinWidth(900);
-        stage.setMinHeight(560);
-        // posição e tamanho antes de mostrar: a janela já nasce no tamanho certo (maximizada, se era assim),
-        // senão a biblioteca e os detalhes ficariam com a largura da janela pequena
-        stage.setWidth(scene.getWidth());
-        stage.setHeight(scene.getHeight());
         double x = PREFS.getDouble("janelaX", Double.NaN), y = PREFS.getDouble("janelaY", Double.NaN);
         boolean onScreen = !Double.isNaN(x) && !Double.isNaN(y)
                 && !javafx.stage.Screen.getScreensForRectangle(x + 40, y + 10, 1, 1).isEmpty(); // monitor desligado, por exemplo
-        if (onScreen) { stage.setX(x); stage.setY(y); } else stage.centerOnScreen();
+        if (!onScreen) x = y = Double.NaN;
+        javafx.geometry.Rectangle2D area = Fit.area(x + 40, y + 10);
+        stage.setMinWidth(Math.min(900, area.getWidth()));
+        stage.setMinHeight(Math.min(520, area.getHeight()));
+        // posição e tamanho antes de mostrar: a janela já nasce no tamanho certo (maximizada, se era assim),
+        // senão a biblioteca e os detalhes ficariam com a largura da janela pequena
+        double[] at = Fit.place(x, y, scene.getWidth(), scene.getHeight(), area);
+        stage.setX(at[0]); stage.setY(at[1]);
+        stage.setWidth(at[2]); stage.setHeight(at[3]);
         chrome.install(scene);
         stage.setOnCloseRequest(e -> {
             if (!confirmDiscard(t("Fechar o NewzEditor?"))) { e.consume(); return; }
             rememberWindow();
             shutdown();
         });
-        chrome.setMaximized(PREFS.getBoolean("janelaMax", false) || autotest);
+        // primeira vez, ou tela menor que a janela padrão: ocupa a tela toda, como os outros editores
+        boolean roomy = area.getWidth() >= 1280 && area.getHeight() >= 780;
+        chrome.setMaximized(PREFS.getBoolean("janelaMax", !roomy || PREFS.get("janelaL", null) == null) || autotest);
         // autoteste quieto: a janela fica fora da tela, para não cobrir o que você está fazendo
         if (autotest && System.getenv("NEWZ_AUTOTESTE_QUIETO") != null) stage.setX(-20000);
         stage.show();
@@ -525,6 +529,8 @@ public final class EditorApp extends Application {
         });
     }
 
+    private Runnable barFit = () -> { };
+
     private Node buildToolbar() {
         Text name = new Text("NewzEditor");
         name.getStyleClass().addAll("marca");
@@ -552,9 +558,19 @@ public final class EditorApp extends Application {
         Region left = new Region(), right = new Region();
         HBox.setHgrow(left, Priority.ALWAYS);
         HBox.setHgrow(right, Priority.ALWAYS);
-        HBox bar = new HBox(4, homeB, logoView(24), brand, gap(6), buildMenuBar(), gap(4), save, undoB, redoB, left, titleBox, right, ai);
-        bar.getChildren().addAll(themeControls());
-        bar.getChildren().addAll(helpButton(), gap(8), export, gap(10), windowControls());
+        Node logo = logoView(24);
+        Button help = helpButton();
+        List<Node> themes = themeControls();
+        javafx.scene.control.MenuBar menus = buildMenuBar();
+        HBox bar = new HBox(4, homeB, logo, brand, gap(6), menus, gap(4), save, undoB, redoB, left, titleBox, right, ai);
+        bar.getChildren().addAll(themes);
+        bar.getChildren().addAll(help, gap(8), export, gap(10), windowControls());
+        for (Node n : bar.getChildren()) if (n instanceof Region r && n != titleBox && n != left && n != right) r.setMinWidth(Region.USE_PREF_SIZE); // só o nome do projeto encolhe
+        savedLabel.setMinWidth(Region.USE_PREF_SIZE);
+        titleBox.setMinWidth(0);
+        // tela estreita: some primeiro o que também está nos menus
+        barFit = Fit.collapse(bar, () -> Fit.needed(bar, titleBox, 170), List.of(Fit.hide(brand), Fit.hide(help), Fit.iconOnly((ThemeMenu) themes.get(1)),
+                Fit.hide(ai), Fit.hide(themes.get(0)), Fit.hide(logo), Fit.hide(undoB, redoB)));
         bar.setPadding(new Insets(0, 0, 0, 14));
         bar.setMinHeight(48);
         bar.setAlignment(Pos.CENTER_LEFT);
@@ -613,7 +629,7 @@ public final class EditorApp extends Application {
         d.initOwner(stage);
         d.setTitle(t("Configurações"));
         Node n = new SettingsPanel(this).node();
-        ((javafx.scene.layout.Region) n).setPrefSize(460, 560);
+        ((javafx.scene.layout.Region) n).setPrefSize(460, Math.min(560, Fit.area(stage.getX() + 40, stage.getY() + 40).getHeight() - 150));
         d.getDialogPane().setContent(n);
         d.getDialogPane().getButtonTypes().add(new ButtonType(t("Fechar"), ButtonBar.ButtonData.CANCEL_CLOSE));
         d.getDialogPane().getStylesheets().setAll(stage.getScene().getStylesheets());
@@ -684,8 +700,9 @@ public final class EditorApp extends Application {
         if (lib && det) hsplit.setDividerPositions(l, r);
         else if (lib) hsplit.setDividerPositions(l);
         else if (det) hsplit.setDividerPositions(r);
-        double t = AutoTest.running ? 0.68 : PREFS.getDouble("divTimeline", 0.68);
-        double hh = vsplit.getHeight(), tpx = AutoTest.running ? -1 : PREFS.getDouble("pxTimeline", -1);
+        double hh = vsplit.getHeight(), usual = hh > 0 && hh < 560 ? 0.56 : hh > 0 && hh < 720 ? 0.62 : 0.68; // tela baixa: mais espaço para as faixas
+        double t = AutoTest.running ? usual : PREFS.getDouble("divTimeline", usual);
+        double tpx = AutoTest.running ? -1 : PREFS.getDouble("pxTimeline", -1);
         if (tpx > 0 && hh > 200) t = Math.max(0.2, Math.min(0.9, 1 - tpx / hh));
         if (vsplit.getDividers().size() == 1) vsplit.setDividerPositions(t < 0.2 || t > 0.9 ? 0.68 : t);
     }
@@ -726,6 +743,8 @@ public final class EditorApp extends Application {
         mediaList.setContextMenu(mediaMenu());
         mediaList.setOnMouseClicked(e -> { if (e.isStillSincePress() && selectedMedia() != null) lastSelection = "media"; });
         VBox mediaPage = new VBox(6, mediaHead, mediaList);
+        folders.used = this::isUsed;
+        mediaList.widthProperty().addListener((o, a, b) -> { if (a.doubleValue() < 250 != b.doubleValue() < 250) javafx.application.Platform.runLater(mediaList::refresh); }); // miniatura menor na lista estreita
         libPages = new Node[]{mediaPage, folders.node(), modelBrowser.node()};
         for (Node n : libPages) VBox.setVgrow(n, Priority.ALWAYS);
         libContent.getChildren().setAll(libPages);
@@ -760,10 +779,11 @@ public final class EditorApp extends Application {
 
         libTitle.getStyleClass().add("titulo-secao");
         libTitle.setVisible(false); libTitle.setManaged(false);
-        SoundPreview.onChange(mediaList::refresh); // ▶ vira ■ no som que está tocando
         VBox box = new VBox(10, libTitle, tabsBar, search, libContent, hint(t("Os arquivos de mídia nunca são alterados.")));
         box.setPadding(new Insets(12));
-        box.setMinWidth(170);
+        box.setMinWidth(200);
+        tabsBar.widthProperty().addListener((o, a, b) -> tabsBar.pseudoClassStateChanged(Fit.COMPACT, b.doubleValue() < 230));
+        for (Button b : libTabs) b.setMinWidth(Region.USE_PREF_SIZE);
         box.getStyleClass().add("lateral");
         showLibraryTab(AutoTest.running ? LIB_MEDIA : Math.max(0, Math.min(2, PREFS.getInt("abaBiblioteca", LIB_MEDIA))));
         return box;
@@ -855,7 +875,7 @@ public final class EditorApp extends Application {
             project.captions.removeIf(x -> gone.contains(x.clipId));
             project.media.remove(m);
         });
-        SoundPreview.stop();
+        MediaPreview.stop();
         setStatus(t("{0} saiu da biblioteca (o arquivo continua no disco)", name) + undoHint());
         return true;
     }
@@ -868,6 +888,9 @@ public final class EditorApp extends Application {
         selectButton.setSelected(on);
         setStatus(on ? t("Selecionar ligado: arraste para escolher uma área, clique para pôr ou tirar um item. Esc sai.") : t("Selecionar desligado"));
     }
+
+    /** Contas de "o que cabe" das barras: refeitas quando muda a letra (tema) ou o idioma. */
+    private final List<Runnable> fits = new ArrayList<>();
 
     private Node buildTimelinePane() {
         // esquerda: ferramentas · meio: tocar e tempo · direita: faixa e zoom (como nos editores de vídeo do Windows)
@@ -930,43 +953,43 @@ public final class EditorApp extends Application {
         HBox heightBox = new HBox(4, heightIcon, rowHeight);
         heightBox.setAlignment(Pos.CENTER);
 
-        HBox right = new HBox(4, sourceLabel, gap(8), addTrackB, gap(8), heightBox, gap(8), zoomOut, zoomIn, fitB);
+        Region sourceGap = gap(8), trackGap = gap(8), heightGap = gap(8);
+        HBox right = new HBox(4, sourceLabel, sourceGap, addTrackB, trackGap, heightBox, heightGap, zoomOut, zoomIn, fitB);
         right.setAlignment(Pos.CENTER_RIGHT);
         for (Node n : List.of(zoomOut, zoomIn, fitB, addTrackB, rowHeight)) n.setFocusTraversable(false);
         for (Region r : List.of(zoomOut, zoomIn, fitB, addTrackB)) r.setMinWidth(Region.USE_PREF_SIZE); // quem encolhe é o texto do trecho, nunca o nome do botão
 
-        // tocar no meio de verdade: os dois lados têm a mesma largura (a do maior), então o centro fica no centro da linha
+        // tocar no meio de verdade: os dois lados têm a mesma largura (a do maior), então o centro fica no centro da linha;
+        // se faltar espaço, o centro anda um pouco, mas nada se sobrepõe
         StackPane leftSide = new StackPane(tools), rightSide = new StackPane(right);
         StackPane.setAlignment(tools, Pos.CENTER_LEFT);
         StackPane.setAlignment(right, Pos.CENTER_RIGHT);
-        for (StackPane side : List.of(leftSide, rightSide)) {
-            HBox.setHgrow(side, Priority.ALWAYS);
-            side.prefWidthProperty().bind(javafx.beans.binding.Bindings.createDoubleBinding(
-                    () -> Math.max(tools.prefWidth(-1), right.prefWidth(-1)), tools.widthProperty(), right.widthProperty(),
-                    sourceLabel.textProperty(), sourceLabel.managedProperty()));
-        }
-        // se faltar espaço, o lado esquerdo cede primeiro (o centro anda um pouco, mas nada se sobrepõe)
-        leftSide.minWidthProperty().bind(javafx.beans.binding.Bindings.createDoubleBinding(() -> tools.prefWidth(-1), tools.widthProperty()));
-        rightSide.minWidthProperty().bind(javafx.beans.binding.Bindings.createDoubleBinding(() -> right.prefWidth(-1),
-                right.widthProperty(), sourceLabel.managedProperty(), heightBox.managedProperty()));
+        for (StackPane side : List.of(leftSide, rightSide)) HBox.setHgrow(side, Priority.ALWAYS);
         HBox head = new HBox(8, leftSide, transport, rightSide);
         head.setAlignment(Pos.CENTER);
         head.setPadding(new Insets(6, 10, 4, 10));
-        // janela estreita: some primeiro o texto do trecho e a régua de altura (Alt+roda e Shift+↑/↓ continuam valendo),
-        // depois corte anterior/próximo (↑ e ↓ continuam valendo), para caber em telas de 1280 px sem cortar os lados
         // (a linha não exige largura: assim nunca empurra a biblioteca e os detalhes; o que não cabe some antes)
         head.setMinWidth(0);
         javafx.scene.shape.Rectangle headClip = new javafx.scene.shape.Rectangle();
         headClip.widthProperty().bind(head.widthProperty());
         headClip.heightProperty().bind(head.heightProperty());
         head.setClip(headClip);
-        head.widthProperty().addListener((o, a, b) -> {
-            double w = b.doubleValue();
-            boolean wide = w >= 1250, medium = w >= 860, small = w >= 760;
-            for (Node n : List.of(sourceLabel, heightBox)) { n.setVisible(wide); n.setManaged(wide); }
-            for (Node n : List.of(prevCut, nextCut)) { n.setVisible(medium); n.setManaged(medium); }
-            for (Node n : List.of(toStart, zoomOut, zoomIn)) { n.setVisible(small); n.setManaged(small); }
-        });
+        for (Node n : transport.getChildren()) if (n instanceof Region r) r.setMinWidth(Region.USE_PREF_SIZE);
+        // janela estreita: some primeiro o que tem outro jeito de fazer (Alt+roda muda a altura, ↑ e ↓ vão de corte em corte,
+        // Ctrl+roda dá zoom); por último os nomes viram só o desenho
+        java.util.function.DoubleSupplier needed = () -> {
+            double l = tools.prefWidth(-1), r = right.prefWidth(-1);
+            leftSide.setMinWidth(l);
+            rightSide.setMinWidth(r);
+            leftSide.setPrefWidth(Math.max(l, r));
+            rightSide.setPrefWidth(Math.max(l, r));
+            // com o tempo do original à mostra, só se o tocar continuar bem no meio
+            return (sourceLabel.isManaged() ? 2 * Math.max(l, r) : l + r) + transport.prefWidth(-1) + 2 * head.getSpacing() + 20;
+        };
+        fits.add(Fit.collapse(head, needed, List.of(Fit.hide(sourceLabel, sourceGap), Fit.hide(heightBox, heightGap), Fit.hide(prevCut, nextCut), Fit.iconOnly(selectButton),
+                Fit.hide(toStart), Fit.iconOnly(addTrackB), Fit.hide(zoomOut, zoomIn, trackGap), Fit.hide(back5, fwd5), Fit.hide(addTrackB),
+                yes -> { timeLabel.pseudoClassStateChanged(Fit.COMPACT, yes); timeLabel.applyCss(); }, Fit.hide(fitB), Fit.hide(full), Fit.hide(selectButton))));
+        timeLabel.textProperty().addListener((o, a, b) -> { if (a == null || a.length() != b.length()) fits.get(0).run(); });
         VBox.setVgrow(timelineView, Priority.ALWAYS);
         VBox box = new VBox(head, timelineView);
         box.setMinHeight(150);
@@ -1029,7 +1052,7 @@ public final class EditorApp extends Application {
         rail.setPadding(new Insets(8, 4, 8, 4));
         rail.getStyleClass().add("trilho");
         updateRails();
-        return rail;
+        return Fit.rail(rail);
     }
 
     /**
@@ -1048,7 +1071,7 @@ public final class EditorApp extends Application {
         mediaList.setPlaceholder(hint(kind == null ? t("Nenhuma mídia. Importe ou arraste um vídeo para a janela.")
                 : kind == Project.TrackKind.AUDIO ? t("Nenhum som no projeto. Veja a aba Pastas ou importe uma música.")
                 : t("Nenhum vídeo ou imagem no projeto. Veja a aba Pastas ou importe um arquivo.")));
-        if (kind != Project.TrackKind.AUDIO) SoundPreview.stop();
+        MediaPreview.stop();
         updateRails();
     }
 
@@ -1102,7 +1125,7 @@ public final class EditorApp extends Application {
         rail.setPadding(new Insets(8, 4, 8, 4));
         rail.getStyleClass().add("trilho");
         updateRails();
-        return rail;
+        return Fit.rail(rail);
     }
 
     /** Ícone da direita: abre o painel naquela aba; clicar na aba que já está aberta esconde o painel. */
@@ -1263,7 +1286,7 @@ public final class EditorApp extends Application {
         layers.setOnShown(handles::refresh);
         layers.setFrame(frame);
         video.getStyleClass().add("video");
-        video.setMinSize(320, 180);
+        video.setMinSize(160, 90);
         mediaView.setPreserveRatio(true);
         mediaView.fitWidthProperty().bind(video.widthProperty());
         mediaView.fitHeightProperty().bind(video.heightProperty());
@@ -1281,6 +1304,15 @@ public final class EditorApp extends Application {
         video.heightProperty().addListener((o, a, b) -> fitCaption.run());
         fitCaption.run();
         VBox.setVgrow(video, Priority.ALWAYS);
+
+        // play com o vídeo ainda abrindo (computador lento): diz que está vindo, em vez de parecer travado
+        opening.getStyleClass().add("abrindo-video");
+        opening.setMouseTransparent(true);
+        opening.setVisible(false);
+        video.getChildren().add(opening);
+        javafx.animation.PauseTransition soon = new javafx.animation.PauseTransition(javafx.util.Duration.millis(300)); // abriu logo: nem aparece
+        soon.setOnFinished(e -> opening.setVisible(true));
+        player.onStarting = on -> { if (on) soon.playFromStart(); else { soon.stop(); opening.setVisible(false); } };
 
         timelineView.setOnSeek(ms -> player.seek(ms));
         timelineView.setOnScrub(ms -> player.scrub(ms));
@@ -1309,11 +1341,25 @@ public final class EditorApp extends Application {
         StackPane center = new StackPane(video);
         center.setPadding(new Insets(10, 10, 6, 10));
         center.getStyleClass().add("area-previa");
-        center.setMinWidth(360);
+        center.setMinWidth(260);
+        center.setMinHeight(110);
         screen = video;
         screenBox = center;
         return center;
     }
+
+    final Label opening = new Label(t("Abrindo o vídeo…"));
+
+    /** Onde está a biblioteca na tela (a prévia de um arquivo abre ao lado dela); null = escondida. */
+    javafx.geometry.Bounds libraryBounds() {
+        return libraryPane == null || libraryPane.getScene() == null || libraryPane.getParent() == null ? null : libraryPane.localToScreen(libraryPane.getLayoutBounds());
+    }
+
+    /** A cópia leve deste arquivo, se já existe (senão ele mesmo; não pede para fazer). */
+    Path lightCopy(Path f) { return copies.playable(f); }
+
+    Region previewForTest() { return (Region) previewPane; }
+    TabPane tabsForTest() { return tabs; }
 
     private Node buildSide() {
         tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
@@ -1322,20 +1368,20 @@ public final class EditorApp extends Application {
                 new Tab(t("Legendas"), buildCaptionPanel()),
                 new Tab(t("JSON"), claudeGroup(buildJsonPanel(), 2)),
                 new Tab(t("Mudanças"), claudeGroup(buildChangePanel(), 3)),
-                new Tab(t("IA"), claudeGroup(claude.node(), 4)),
+                new Tab(t("IA"), claudeGroup(Fit.scrollFill((Region) claude.node()), 4)),
                 new Tab(t("Configurações"), settings.node()),
-                new Tab(t("Áudio"), audioPanel.node()),
+                new Tab(t("Áudio"), Fit.scroll(audioPanel.node())),
                 new Tab(t("Texto"), textPanel.node()),
-                new Tab(t("Cores"), colorPanel.node()),
-                new Tab(t("Marcadores"), markerPanel.node()),
-                new Tab(t("Velocidade"), speedPanel.node()),
-                new Tab(t("Fade"), fadePanel.node()),
-                new Tab(t("Posição"), positionPanel.node()));
+                new Tab(t("Cores"), Fit.scroll(colorPanel.node())),
+                new Tab(t("Marcadores"), Fit.scrollFill((Region) markerPanel.node())),
+                new Tab(t("Velocidade"), Fit.scroll(speedPanel.node())),
+                new Tab(t("Fade"), Fit.scroll(fadePanel.node())),
+                new Tab(t("Posição"), Fit.scroll(positionPanel.node())));
         int savedTab = Math.min(PREFS.getInt("aba", 1), tabs.getTabs().size() - 1);
         tabs.getSelectionModel().select(savedTab <= 0 ? 1 : savedTab); // Trechos não tem mais ícone: abre em Legendas
         tabs.getSelectionModel().selectedIndexProperty().addListener((o, a, b) -> PREFS.putInt("aba", b.intValue()));
         tabs.getSelectionModel().selectedIndexProperty().addListener((o, a, b) -> { if (b.intValue() == 2 && jsonStale) refreshJson(); });
-        tabs.setMinWidth(300);
+        tabs.setMinWidth(260);
         tabs.getStyleClass().addAll("lateral", "sem-abas"); // as abas são escolhidas pelos ícones da direita
         return tabs;
     }
@@ -1376,6 +1422,12 @@ public final class EditorApp extends Application {
         form.addRow(2, new Label(t("Fim")), capEnd, unit(t("ms no trecho")));
         form.add(capText, 0, 3, 3, 1);
         autoApply(this::applyCaptionForm, capStart, capEnd, capText);
+        // na lista, o nome do arquivo junto do código (vários trechos podem ser do mesmo arquivo)
+        capClip.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String id) { Project.Clip c = id == null || project == null ? null : project.clip(id); return c == null ? id : id + " · " + shorten(project.titleOf(c), 28); }
+            @Override public String fromString(String s) { return s; }
+        });
+        capClip.setMaxWidth(170);
         capClip.setOnAction(e -> { if (!filling) applyCaptionForm(); });
         capText.addEventFilter(KeyEvent.KEY_PRESSED, e -> {
             if (e.getCode() == KeyCode.ENTER && !e.isShiftDown()) { applyCaptionForm(); e.consume(); }
@@ -1503,6 +1555,8 @@ public final class EditorApp extends Application {
         timelineView.setTheme(theme);
         handles.setTheme(theme);
         settings.syncTheme();
+        fits.forEach(Runnable::run); // cada tema tem a sua letra: o que cabe muda
+        barFit.run();
         mediaList.refresh(); // o canto das miniaturas muda com o tema
     }
 
@@ -1518,6 +1572,7 @@ public final class EditorApp extends Application {
         Node n = Icons.icon(player != null && player.isPlaying() ? Icons.PAUSE : Icons.PLAY);
         playButton.setGraphic(n);
         mediaCache.setHold(player != null && player.isPlaying());
+        if (player != null && player.isPlaying()) MediaPreview.stop(); // um som de cada vez
         updatePcVolume();
         if (layers != null && player != null && project != null) {
             layers.update(player.positionMs(), player.isPlaying());
@@ -1718,15 +1773,14 @@ public final class EditorApp extends Application {
         clipRows = new ArrayList<>(project.clips);
         for (int i = 0; i < project.clips.size(); i++) {
             Project.Clip c = project.clips.get(i);
-            clipItems.add((bad.contains(c.id) ? "⚠ " : "") + c.id + (c.label != null ? " · " + c.label : "")
+            clipItems.add((bad.contains(c.id) ? "⚠ " : "") + project.titleOf(c)
                     + "    " + Main.fmt(tl.clipStartMs(i)) + " → " + Main.fmt(tl.clipEndMs(i)));
         }
         for (Project.Track t : project.extraTracks())
             for (Project.Clip c : t.clips) {
                 clipRows.add(c);
                 long s = c.timelineStartMs == null ? 0 : c.timelineStartMs;
-                clipItems.add((bad.contains(c.id) ? "⚠ " : "") + "[" + t.id.toUpperCase(java.util.Locale.ROOT) + "] " + c.id
-                        + (c.label != null ? " · " + c.label : "") + "    " + Main.fmt(s) + " → " + Main.fmt(s + c.durationMs()));
+                clipItems.add((bad.contains(c.id) ? "⚠ " : "") + "[" + t.id.toUpperCase(java.util.Locale.ROOT) + "] " + project.titleOf(c) + "    " + Main.fmt(s) + " → " + Main.fmt(s + c.durationMs()));
             }
         clipList.setItems(FXCollections.observableArrayList(clipItems));
         if (!clipItems.isEmpty()) clipList.getSelectionModel().select(Math.max(0, Math.min(ci, clipItems.size() - 1)));
@@ -1787,7 +1841,7 @@ public final class EditorApp extends Application {
         // posição, tamanho, giro e espelho (v8) do trecho da principal
         frame.apply(mediaView, pos == null ? null : project.clips.get(pos.clipIndex()).transform);
         handles.refresh();
-        sourceLabel.setText(pos == null ? "" : project.clips.get(pos.clipIndex()).id + " · " + t("original {0}", Main.fmt(pos.sourceMs())));
+        sourceLabel.setText(pos == null ? "" : t("original {0}", Main.fmt(pos.sourceMs())));
         String text = captionTextAt(ms);
         captionOverlay.setText(text == null ? "" : text);
         captionOverlay.setVisible(text != null);
@@ -1934,6 +1988,51 @@ public final class EditorApp extends Application {
         return null;
     }
 
+    /** Etiqueta do painel com o nome do que está escolhido (parar o mouse em cima mostra inteiro, com o código). */
+    void nameChip(Label chip, Project.Clip c, int many) {
+        chip.setMinWidth(0);
+        chip.setText(many > 1 ? com.emgn.newzeditor.Idioma.n(many, "1 item escolhido", "{0} itens escolhidos") : project.titleOf(c));
+        chip.setTooltip(many > 1 ? null : new Tooltip(project.titleOf(c) + "\n" + t("Código para a IA: {0}", c.id)));
+    }
+
+    /** Mídias dos itens escolhidos na timeline: ficam marcadas na biblioteca, para saber qual arquivo é qual. */
+    private final Set<String> usedMedia = new HashSet<>();
+    private static final javafx.css.PseudoClass USED = javafx.css.PseudoClass.getPseudoClass("na-timeline");
+
+    boolean isUsed(String mediaId) { return usedMedia.contains(mediaId); }
+
+    /** O arquivo desta mídia é de um item escolhido? (para as listas das pastas) */
+    boolean isUsed(Path f) {
+        if (project == null || file == null || usedMedia.isEmpty()) return false;
+        Path real = f.toAbsolutePath().normalize();
+        for (String id : usedMedia) {
+            Project.Media m = project.media(id);
+            if (m != null && MediaPaths.portabilityIssue(m.path) == null && MediaPaths.resolve(file.getParent(), m.path).equals(real)) return true;
+        }
+        return false;
+    }
+
+    /** Marca na biblioteca as mídias do que está escolhido e rola a lista até a primeira, se ela não está à vista. */
+    private void markUsedMedia() {
+        Set<String> now = new HashSet<>();
+        Project.Clip one = selectedClip();
+        if (project != null && one != null && one.mediaId != null) now.add(one.mediaId);
+        if (project != null) for (String id : timelineView.selection()) { Project.Clip c = project.clip(id); if (c != null && c.mediaId != null) now.add(c.mediaId); }
+        if (now.equals(usedMedia)) return;
+        usedMedia.clear();
+        usedMedia.addAll(now);
+        for (Node n : mediaList.lookupAll(".list-cell")) if (n instanceof ListCell<?> cell) cell.pseudoClassStateChanged(USED, cell.getItem() != null && isUsed((String) cell.getItem()));
+        folders.markUsed();
+        int first = -1;
+        for (int i = 0; i < mediaList.getItems().size() && first < 0; i++) if (isUsed(mediaList.getItems().get(i))) first = i;
+        if (first < 0) return;
+        mediaList.getSelectionModel().select(first); // só marca: o Delete continua valendo para a timeline
+        if (mediaList.lookup(".virtual-flow") instanceof javafx.scene.control.skin.VirtualFlow<?> flow && flow.getFirstVisibleCell() != null && flow.getLastVisibleCell() != null) {
+            if (first > flow.getFirstVisibleCell().getIndex() && first < flow.getLastVisibleCell().getIndex()) return;
+        }
+        mediaList.scrollTo(Math.max(0, first - 1)); // com a de cima aparecendo um pouco
+    }
+
     void selectClip(String id) {
         lastSelection = "clip";
         int i = -1;
@@ -1961,6 +2060,7 @@ public final class EditorApp extends Application {
         clipStart.setPromptText(c != null && !extra ? t("ordem da lista") : "");
         clipVol.setText(c == null ? "" : c.volume != null && c.volume == 0 ? t("mudo") : com.emgn.newzeditor.model.Decibels.text(com.emgn.newzeditor.model.Decibels.of(c.volume)));
         if (c != null && project.trackOf(c) != null) timelineView.selectTrack(project.trackOf(c).id);
+        markUsedMedia();
         audioPanel.show(c);
         textPanel.show(c);
         colorPanel.show(c);
@@ -2508,6 +2608,13 @@ public final class EditorApp extends Application {
         menu.getItems().add(Shortcuts.menuItem(t("Duplicar"), keys.find("Duplicar").keys(), this::duplicateSelected));
         menu.getItems().add(Shortcuts.menuItem(t("Copiar"), keys.find("Copiar").keys(), this::copySelected));
         if (copiedFrom != null) menu.getItems().add(Shortcuts.menuItem(t("Colar no cursor"), keys.find("Colar no cursor").keys(), this::pasteAtCursor));
+        menu.getItems().add(new javafx.scene.control.SeparatorMenuItem());
+        menu.getItems().add(Shortcuts.menuItem(t("Copiar o código para a IA ({0})", c.id), "", () -> {
+            javafx.scene.input.ClipboardContent cc = new javafx.scene.input.ClipboardContent();
+            cc.putString(c.id);
+            javafx.scene.input.Clipboard.getSystemClipboard().setContent(cc);
+            setStatus(t("Código {0} copiado: use no chat para dizer de qual trecho está falando", c.id));
+        }));
         menu.setOnShown(ev -> { if (menu.getScene() != null) theme.apply(menu.getScene().getRoot()); });
         menu.show(stage, sx, sy);
     }
@@ -2516,7 +2623,7 @@ public final class EditorApp extends Application {
         Project.Clip c = selectedClip();
         if (c == null || locked(c)) return;
         long caps = project.captions.stream().filter(x -> x.clipId.equals(c.id)).count();
-        if (caps > 0 && !ask(t("Excluir o trecho {0}?", c.id), t("As {0} legenda(s) desse trecho também serão removidas.", caps))) return;
+        if (caps > 0 && !ask(t("Excluir o trecho {0}?", project.titleOf(c)), t("As {0} legenda(s) desse trecho também serão removidas.", caps))) return;
         Project.Track from = project.trackOf(c);
         edit(t("excluiu o trecho {0}", c.id), () -> {
             from.clips.remove(c);
@@ -3478,7 +3585,7 @@ public final class EditorApp extends Application {
     private void registerShortcuts() {
         java.util.function.BooleanSupplier always = () -> true, ed = this::inEditor;
         String play = k("Tocar e navegar"), edit = k("Editar"), tl = k("Timeline"), proj = k("Projeto"), win = k("Janela");
-        keys.add(play, k("Tocar / pausar"), false, ed, () -> player.togglePlay(), "Space");
+        keys.add(play, k("Tocar / pausar"), false, ed, () -> { if (!MediaPreview.toggleOpen()) player.togglePlay(); }, "Space");
         keys.add(play, k("Tocar"), false, ed, () -> { if (!player.isPlaying()) player.togglePlay(); }, "L");
         keys.add(play, k("Pausar"), false, ed, () -> player.pause(), "K");
         keys.add(play, k("Voltar 1 segundo"), false, ed, () -> seekTo(player.positionMs() - 1000), "J", "Shift+Left");
@@ -4089,6 +4196,8 @@ public final class EditorApp extends Application {
         return b;
     }
 
+    static String shorten(String s, int max) { return s.length() <= max ? s : s.substring(0, max - 1) + "…"; }
+
     private static Label hint(String s) {
         Label l = new Label(s);
         l.setWrapText(true);
@@ -4121,11 +4230,7 @@ public final class EditorApp extends Application {
         return g;
     }
 
-    private static ScrollPane scroll(Node n) {
-        ScrollPane s = new ScrollPane(n);
-        s.setFitToWidth(true);
-        return s;
-    }
+    private static ScrollPane scroll(Node n) { return Fit.scroll(n); }
 
     // ---------------------------------------------------------------- zoom da timeline por projeto
 
@@ -4208,26 +4313,31 @@ public final class EditorApp extends Application {
 
     /** Mídia na biblioteca: miniatura (com a duração por cima), nome e pasta. Áudio mostra uma nota musical. */
     private final class MediaCell extends ListCell<String> {
+        { setPrefWidth(0); } // a linha tem a largura da lista: o nome quebra, em vez de aparecer uma barra de rolagem
+
         @Override protected void updateItem(String item, boolean empty) {
             super.updateItem(item, empty);
             setText(null);
             Project.Media m = empty || project == null || item == null ? null : project.media(item);
+            pseudoClassStateChanged(USED, m != null && isUsed(item));
             if (m == null) { setGraphic(null); setTooltip(null); setOnDragDetected(null); return; }
             Path f = MediaPaths.portabilityIssue(m.path) == null ? MediaPaths.resolve(file.getParent(), m.path) : null;
             boolean ok = f != null && Files.isRegularFile(f);
 
             StackPane thumb = new StackPane();
             thumb.getStyleClass().add("miniatura-midia");
-            thumb.setMinSize(96, 54);
-            thumb.setPrefSize(96, 54);
-            thumb.setMaxSize(96, 54);
+            // biblioteca estreita: miniatura menor, para sobrar lugar para o nome
+            double tw = mediaList.getWidth() > 0 && mediaList.getWidth() < 250 ? 64 : 96, th = tw * 9 / 16;
+            thumb.setMinSize(tw, th);
+            thumb.setPrefSize(tw, th);
+            thumb.setMaxSize(tw, th);
             javafx.scene.image.Image img = ok ? thumbFor(m, f) : null;
             if (img != null) {
                 javafx.scene.image.ImageView iv = new javafx.scene.image.ImageView(img);
                 iv.setPreserveRatio(true);
-                iv.setFitWidth(96);
-                iv.setFitHeight(54);
-                javafx.scene.shape.Rectangle clip = new javafx.scene.shape.Rectangle(96, 54);
+                iv.setFitWidth(tw);
+                iv.setFitHeight(th);
+                javafx.scene.shape.Rectangle clip = new javafx.scene.shape.Rectangle(tw, th);
                 clip.setArcWidth(theme.film() ? 0 : 10);
                 clip.setArcHeight(theme.film() ? 0 : 10);
                 thumb.setClip(clip);
@@ -4245,16 +4355,26 @@ public final class EditorApp extends Application {
             String name = m.path.replaceFirst("^.*/", "");
             Label title = new Label(name);
             title.getStyleClass().add("nome-midia");
+            title.setWrapText(true); // nome comprido: até 2 linhas
+            title.setMaxHeight(36);
             Label where = new Label(ok ? m.path.substring(0, Math.max(0, m.path.length() - name.length())) : t("não encontrada") + " · " + m.path);
             where.getStyleClass().add(ok ? "dica" : "erro-midia");
             VBox text = new VBox(2, title, where);
             text.setAlignment(Pos.CENTER_LEFT);
             text.setMinWidth(0);
-            HBox row = new HBox(10, thumb, text);
-            Region gap = new Region();
-            HBox.setHgrow(gap, Priority.ALWAYS);
-            row.getChildren().add(gap);
-            if (ok && isAudioOnly(m.path)) row.getChildren().add(SoundPreview.button(f)); // som: botão de ouvir antes de pôr
+            HBox row = new HBox(tw < 96 ? 8 : 10, thumb, text);
+            HBox.setHgrow(text, Priority.ALWAYS);
+            if (ok) {
+                // ver ou ouvir antes de pôr: o ▶ fica em cima da miniatura (sempre à vista no som; nos outros, com o mouse em cima)
+                Button see = MediaPreview.button(EditorApp.this, f);
+                see.getStyleClass().add("ver-midia");
+                if (isAudioOnly(m.path)) thumb.getChildren().removeIf(n -> n.getStyleClass().contains("icone"));
+                else see.visibleProperty().bind(hoverProperty().or(selectedProperty()));
+                if (tw < 96) { StackPane.setAlignment(see, Pos.CENTER_LEFT); StackPane.setMargin(see, new Insets(0, 0, 0, 4)); } // sem tapar a duração
+                thumb.getChildren().add(see);
+                thumb.setCursor(javafx.scene.Cursor.HAND);
+                thumb.setOnMouseClicked(e -> { if (e.isStillSincePress() && e.getButton() == javafx.scene.input.MouseButton.PRIMARY && e.getClickCount() == 1) MediaPreview.toggle(EditorApp.this, f, thumb); });
+            }
             // lixeira: aparece com o mouse em cima (ou na mídia escolhida)
             Button remove = new Button(null, Icons.icon(Icons.DELETE));
             remove.getStyleClass().add("tirar-midia");
@@ -4266,7 +4386,7 @@ public final class EditorApp extends Application {
             row.getChildren().add(remove);
             row.setAlignment(Pos.CENTER_LEFT);
             setGraphic(row);
-            setTooltip(new Tooltip(m.path + (m.durationMs != null ? "\n" + Main.fmt(m.durationMs) : "") + "\n" + t("Arraste para a timeline")));
+            setTooltip(new Tooltip(m.path + (m.durationMs != null ? "\n" + Main.fmt(m.durationMs) : "") + "\n" + t("Clique na miniatura para ver ou ouvir antes de pôr") + "\n" + t("Arraste para a timeline")));
             String mediaId = m.id;
             setOnDragDetected(e -> {
                 if (getItem() == null) return;

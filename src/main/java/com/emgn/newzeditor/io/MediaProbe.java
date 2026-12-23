@@ -92,7 +92,7 @@ public interface MediaProbe {
 
         private static Read run(Path file) {
             try {
-                JsonObject format = MediaInfo.read(file, "format=duration:stream=codec_type,width:stream_disposition=attached_pic").getAsJsonObject("format");
+                JsonObject format = MediaInfo.read(file, "format=duration:stream=codec_type,width:stream_disposition=attached_pic", true).getAsJsonObject("format");
                 if (format == null || !format.has("duration")) return UNKNOWN; // imagem: não tem duração
                 return new Read(OptionalLong.of(new BigDecimal(format.get("duration").getAsString().trim()).movePointRight(3)
                         .setScale(0, RoundingMode.HALF_UP).longValueExact()), null);

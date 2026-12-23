@@ -168,7 +168,17 @@ public final class PreviewCopies {
 
     /** Vídeo com fundo transparente ({@code alpha}): a máscara vai embaixo da imagem, no mesmo quadro. */
     static List<String> command(Path original, Path out, boolean gpu, VideoTraits alpha) {
+        return command(original, out, gpu, alpha, false);
+    }
+
+    /** @param fast lê o original pela placa de vídeo, qualquer que seja (se ela não souber, o ffmpeg lê pelo processador) */
+    static List<String> command(Path original, Path out, boolean gpu, VideoTraits alpha, boolean fast) {
         List<String> cmd = new ArrayList<>(List.of(Exporter.ffmpeg(), "-hide_banner", "-loglevel", "error", "-nostdin", "-y"));
+        boolean light = PerfProfile.current() == PerfProfile.LEVE;
+        if (!isAudio(original)) {
+            if (fast && !alpha.alpha()) cmd.addAll(List.of("-hwaccel", "auto"));
+            if (light) cmd.addAll(List.of("-threads", String.valueOf(PerfProfile.LEVE.backgroundThreads())));
+        }
         cmd.addAll(alpha.input());
         cmd.addAll(List.of("-i", original.toString()));
         if (isAudio(original)) {
@@ -178,13 +188,25 @@ public final class PreviewCopies {
             // "-p4") cada um tinha que caber sozinho em poucos bytes, e grama e folhas viravam borrões que mudavam a cada
             // quadro. Assim a imagem fica como a do original, quase no mesmo tamanho, e buscar continua na hora
             cmd.addAll(List.of("-map", "0:v:0", "-map", "0:a:0?", "-vf",
-                    "scale='min(1280,iw)':'min(720,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,fps=30," + (alpha.alpha() ? VideoTraits.PACK : "format=yuv420p")));
+                    (light ? "scale='min(960,iw)':'min(540,ih)'" : "scale='min(1280,iw)':'min(720,ih)'") + ":force_original_aspect_ratio=decrease:force_divisible_by=2,fps=30," + (alpha.alpha() ? VideoTraits.PACK : "format=yuv420p")));
             cmd.addAll(gpu ? List.of("-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", "19", "-b:v", "0")
+                    : light ? List.of("-c:v", "libx264", "-preset", "superfast", "-crf", "20", "-threads", String.valueOf(PerfProfile.LEVE.backgroundThreads()))
                     : List.of("-c:v", "libx264", "-preset", "veryfast", "-crf", "20"));
             cmd.addAll(List.of("-maxrate", "30M", "-bufsize", "30M", "-bf", "0", "-g", "15", "-movflags", "+faststart"));
         }
         cmd.addAll(List.of("-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", "-f", "mp4", out.toString()));
         return cmd;
+    }
+
+    /** Roda em prioridade baixa: quem está tocando o vídeo vem primeiro. */
+    private static boolean run(List<String> cmd, Path part) throws IOException, InterruptedException {
+        Process p = Background.start(new ProcessBuilder(cmd).redirectErrorStream(true));
+        try (InputStream in = p.getInputStream()) {
+            in.transferTo(java.io.OutputStream.nullOutputStream());
+            return p.waitFor() == 0 && Files.isRegularFile(part) && Files.size(part) > 0;
+        } finally {
+            p.destroyForcibly(); // o editor fechou no meio
+        }
     }
 
     private static boolean make(Path original, Path out) {
@@ -193,9 +215,10 @@ public final class PreviewCopies {
             Files.createDirectories(out.getParent());
             // disco quase cheio: a prévia fica com o original (a cópia de 20 min ocupa uns 1,5 GB)
             if (Files.getFileStore(out.getParent()).getUsableSpace() < 4L << 30) return false;
-            Process p = new ProcessBuilder(command(original, part, !isAudio(original) && Exporter.gpuAvailable(), isAudio(original) ? VideoTraits.NONE : VideoTraits.of(original))).redirectErrorStream(true).start();
-            try (InputStream in = p.getInputStream()) { in.transferTo(java.io.OutputStream.nullOutputStream()); }
-            if (p.waitFor() != 0 || !Files.isRegularFile(part) || Files.size(part) == 0) {
+            Background.awaitQuick(60_000); // primeiro o som e as miniaturas: a cópia pode levar minutos
+            boolean gpu = !isAudio(original) && Exporter.gpuAvailable();
+            VideoTraits traits = isAudio(original) ? VideoTraits.NONE : VideoTraits.of(original);
+            if (!run(command(original, part, gpu, traits, true), part) && !run(command(original, part, gpu, traits, false), part)) {
                 Files.deleteIfExists(part);
                 return false;
             }

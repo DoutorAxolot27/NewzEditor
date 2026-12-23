@@ -173,7 +173,7 @@ final class AudioPanel {
         see(voiceGroup, m != null && !MediaPaths.anyLength(m.path));
         if (!has) return;
         int many = app.volumeTargets(c.id).size();
-        clipChip.setText(many > 1 ? com.emgn.newzeditor.Idioma.n(many, "1 item escolhido", "{0} itens escolhidos") : c.id);
+        app.nameChip(clipChip, c, many);
         filling = true;
         double v = c.volume == null ? 1 : c.volume;
         volume.setValue(Math.max(Decibels.MIN, Decibels.of(v)));

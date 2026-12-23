@@ -69,6 +69,7 @@ final class ClaudePanel {
         ListView<String> list = new ListView<>(history);
         list.setPlaceholder(new Label(t("Nada ainda")));
         VBox.setVgrow(list, Priority.ALWAYS);
+        list.setPrefHeight(160); // cresce se o painel tiver altura
 
         Label how = new Label(t("Como usar: no seu assistente de IA que edita arquivos, aberto nesta pasta, peça por exemplo \"corta o começo do projeto guloso\". Quando ele começar a editar, a bolinha fica roxa e aparece aqui o que ele está fazendo. Quando ele salvar, o editor recarrega sozinho e o que mudou entra no histórico."));
         how.setWrapText(true);

@@ -48,7 +48,10 @@ public final class ProjectWatcher implements AutoCloseable {
         thread.start();
     }
 
+    private boolean closed;
+
     private synchronized void schedule(Runnable onChangedFx) {
+        if (closed) return; // o arquivo mudou no instante em que o projeto fechava
         if (pending != null) pending.cancel();
         pending = new TimerTask() {
             @Override public void run() { Platform.runLater(onChangedFx); }
@@ -58,7 +61,7 @@ public final class ProjectWatcher implements AutoCloseable {
 
     @Override
     public void close() {
-        debounce.cancel();
+        synchronized (this) { closed = true; debounce.cancel(); }
         try { service.close(); } catch (IOException ignored) { }
         thread.interrupt();
     }

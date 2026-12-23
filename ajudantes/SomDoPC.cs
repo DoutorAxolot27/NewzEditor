@@ -2,6 +2,7 @@
 // E' o mesmo volume por programa do "Misturador de volume" do Windows; o som do editor e os avisos do Windows ficam como estao.
 //
 //   SomDoPC.exe <pid do editor> <arquivo de seguranca> [so este pid, para teste]
+//   SomDoPC.exe calma <pid>     poe um ffmpeg de fundo do editor em prioridade baixa e termina
 //
 // Pela entrada chegam as ordens, uma por linha: "baixa 20" (deixa em 20%), "volta" e "lista" (teste).
 // Quando a entrada fecha (o editor saiu ou caiu), devolve tudo e termina. Enquanto algo esta baixo, os volumes de antes
@@ -75,6 +76,10 @@ static class SomDoPC {
     [MTAThread]
     static int Main(string[] args) {
         if (args.Length < 2) return 2;
+        if (args[0] == "calma") {
+            try { System.Diagnostics.Process.GetProcessById(int.Parse(args[1])).PriorityClass = System.Diagnostics.ProcessPriorityClass.BelowNormal; return 0; }
+            catch (Exception) { return 1; } // ja terminou
+        }
         editor = int.Parse(args[0]);
         safety = args[1];
         only = args.Length > 2 ? int.Parse(args[2]) : 0;

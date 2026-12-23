@@ -931,5 +931,15 @@
   "O NewzEditor usa o ffmpeg para ler, tocar e exportar os vídeos, e não conseguiu abrir ele neste computador.": "NewzEditor usa ffmpeg para leer, reproducir y exportar los videos, y no pudo abrirlo en esta computadora.",
   "Ele vem na pasta ffmpeg, ao lado do NewzEditor.exe. Baixe o arquivo de novo e extraia tudo antes de abrir. Se ainda faltar, o antivírus pode ter tirado a pasta.": "Viene en la carpeta ffmpeg, junto a NewzEditor.exe. Descarga el archivo otra vez y extrae todo antes de abrirlo. Si sigue faltando, el antivirus pudo haber quitado la carpeta.",
   "Outro jeito:": "Otra forma:",
-  "Faz parte do Newz Creator, do EMGN Studio, junto com o NewzStudio. A EMGN também é a casa da APSO Studio.": "Forma parte de Newz Creator, de EMGN Studio, junto con NewzStudio. EMGN también es la casa de APSO Studio."
+  "Faz parte do Newz Creator, do EMGN Studio, junto com o NewzStudio. A EMGN também é a casa da APSO Studio.": "Forma parte de Newz Creator, de EMGN Studio, junto con NewzStudio. EMGN también es la casa de APSO Studio.",
+  "Abrindo o vídeo…": "Abriendo el vídeo…",
+  "Abrindo…": "Abriendo…",
+  "Clique na miniatura para ver ou ouvir antes de pôr": "Haz clic en la miniatura para ver o escuchar antes de poner",
+  "Copiar o código para a IA ({0})": "Copiar el código para la IA ({0})",
+  "Código para a IA: {0}": "Código para la IA: {0}",
+  "Código {0} copiado: use no chat para dizer de qual trecho está falando": "Código {0} copiado: úsalo en el chat para decir de qué clip hablas",
+  "Entra onde está a agulha": "Entra donde está el cursor",
+  "Não consegui abrir este arquivo": "No pude abrir este archivo",
+  "Pôr na timeline": "Poner en la línea de tiempo",
+  "Ver antes de pôr": "Ver antes de poner"
 }

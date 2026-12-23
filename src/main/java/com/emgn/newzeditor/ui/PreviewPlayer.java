@@ -44,6 +44,13 @@ public final class PreviewPlayer {
     static final long STALL_MS = 700;
     /** Imagem atrás do som mais que isto, por {@link #LATE_HOLD_MS} seguidos: o leitor não dá conta e recomeça lá na frente. */
     static final long LATE_MS = 350, LATE_HOLD_MS = 400;
+    /**
+     * Leitor que ainda não mandou nenhum quadro: num computador lento, abrir o ffmpeg passa de 1 s. Recomeçar antes disto
+     * só fazia ele abrir do zero outra vez, para sempre, e a imagem nunca chegava.
+     */
+    static final long OPEN_PATIENCE_MS = 8000;
+    /** Play com o leitor ainda abrindo: o relógio espera o primeiro quadro, no máximo isto. */
+    static final long START_WAIT_MS = 4000;
     /** Arrastando a agulha: no máximo um leitor novo a cada 70 ms. */
     static final long SCRUB_SEEK_NANOS = 70_000_000L;
 
@@ -72,7 +79,9 @@ public final class PreviewPlayer {
     private boolean scrubHeld;
     private String lastError;
     private int restarts, stills, catchUps;
-    private long lateSinceNs;
+    private long lateSinceNs, lateFromMs;
+    /** Deu play e o primeiro quadro ainda não chegou: desde quando (0 = já andando). */
+    private long startingSinceNs;
     private final List<CutInfo> cuts = new ArrayList<>();
     private final List<Long> lagSamples = new ArrayList<>();
     private long lastLagMs;
@@ -139,7 +148,7 @@ public final class PreviewPlayer {
         closeReaders();
         clipIndex = -1;
         positionMs = Math.max(0, Math.min(positionMs, Math.max(0, timeline.mainTotalMs() - 1)));
-        if (playing && audio != null) audio.play(positionMs);
+        moveClock();
         openAt(positionMs);
         onPosition.accept(positionMs);
     }
@@ -158,6 +167,12 @@ public final class PreviewPlayer {
 
     // ---------- comandos ----------
 
+    /** A agulha foi para outro ponto: o som vai junto (esperando o primeiro quadro, ele só guarda o ponto). */
+    private void moveClock() {
+        if (audio == null) return;
+        if (playing && startingSinceNs == 0) audio.play(positionMs); else audio.seekPaused(positionMs);
+    }
+
     public void togglePlay() { if (playing) pause(); else play(); }
 
     public void play() {
@@ -167,9 +182,35 @@ public final class PreviewPlayer {
         cuts.clear();
         lagSamples.clear();
         shownSinceNs = 0;
-        if (reader != null && reader.asleep()) openAt(positionMs);
-        if (audio != null) audio.play(positionMs);
+        if (reader != null && reader.asleep()) openAt(positionMs, false);
+        lateSinceNs = 0;
+        // leitor ainda abrindo (primeiro play, computador lento): som e imagem saem juntos, em vez de o som ir sozinho na frente
+        startingSinceNs = reader == null || reader.started() || reader.finished() ? 0 : System.nanoTime();
+        if (startingSinceNs != 0) onStarting.accept(true);
+        if (startingSinceNs == 0) startClock(); else if (audio != null) audio.seekPaused(positionMs);
         onPlayingChanged.run();
+    }
+
+    /** true = deu play e o vídeo ainda está abrindo; false = saiu andando (ou pausou). */
+    java.util.function.Consumer<Boolean> onStarting = b -> { };
+
+    private void notStarting() {
+        if (startingSinceNs == 0) return;
+        startingSinceNs = 0;
+        onStarting.accept(false);
+    }
+
+    private void startClock() {
+        notStarting();
+        if (audio != null) audio.play(positionMs);
+    }
+
+    /** Deu play e está esperando o primeiro quadro (ou o tempo máximo de espera). */
+    private boolean starting(long now) {
+        if (startingSinceNs == 0) return false;
+        if (reader != null && !reader.started() && !reader.finished() && now - startingSinceNs < START_WAIT_MS * 1_000_000L) return true;
+        startClock();
+        return false;
     }
 
     public void pause() {
@@ -185,6 +226,7 @@ public final class PreviewPlayer {
             lastPauseForTest = positionMs + " de " + timeline.mainTotalMs() + " ms, por " + StackWalker.getInstance().walk(s -> s.skip(1).limit(6)
                     .map(f -> f.getMethodName() + ":" + f.getLineNumber()).collect(java.util.stream.Collectors.joining(" < ")));
         }
+        notStarting();
         if (audio != null && playing) {
             long clock = audio.positionMs();
             audio.pause();
@@ -197,7 +239,7 @@ public final class PreviewPlayer {
     public void seek(long timelineMs) {
         if (project == null || timeline == null) return;
         positionMs = Math.max(0, Math.min(timelineMs, timeline.mainTotalMs()));
-        if (audio != null) { if (playing) audio.play(positionMs); else audio.seekPaused(positionMs); }
+        moveClock();
         if (!project.clips.isEmpty() && !covers(positionMs)) openAt(positionMs);
         shownSinceNs = 0;
         onPosition.accept(positionMs);
@@ -207,7 +249,7 @@ public final class PreviewPlayer {
     public void scrub(long timelineMs) {
         if (project == null || timeline == null) return;
         positionMs = Math.max(0, Math.min(timelineMs, timeline.mainTotalMs()));
-        if (audio != null) { if (playing) audio.play(positionMs); else audio.seekPaused(positionMs); }
+        moveClock();
         long now = System.nanoTime();
         scrubHeld = now - lastReaderStartNs < SCRUB_SEEK_NANOS;
         if (!scrubHeld && !project.clips.isEmpty() && !covers(positionMs)) openAt(positionMs);
@@ -339,7 +381,10 @@ public final class PreviewPlayer {
     boolean asleepForTest() { return reader != null && reader.asleep(); }
 
     /** Começa a ler do instante da timeline (fecha o que estava lendo, menos o próximo se for o mesmo trecho). */
-    private void openAt(long tlMs) {
+    private void openAt(long tlMs) { openAt(tlMs, true); }
+
+    /** @param ahead tocando, pede o quadro um pouco à frente (o relógio não espera); no play, o relógio espera por ele */
+    private void openAt(long tlMs, boolean ahead) {
         Timeline.Position pos = timeline.locate(tlMs);
         if (pos == null) return;
         if (reader != null) reader.close();
@@ -347,7 +392,7 @@ public final class PreviewPlayer {
             reader = next;
         } else {
             if (next != null) next.close();
-            reader = open(pos.clipIndex(), pos.sourceMs() + headStart(pos));
+            reader = open(pos.clipIndex(), pos.sourceMs() + (ahead && startingSinceNs == 0 ? headStart(pos) : 0));
         }
         next = null;
         nextClip = -1;
@@ -355,14 +400,20 @@ public final class PreviewPlayer {
         setClip(pos.clipIndex());
     }
 
-    /** Quanto a imagem costuma demorar para chegar depois de pedida (média, em ms). */
+    static final long MAX_HEAD_START_MS = 2500;
+    /** A demora nova na conta: mais lento vale na hora (o próximo já abre com folga), mais rápido vale aos poucos. */
+    static double learnDelay(double was, long now) { return now > was ? now : was * 0.6 + 0.4 * now; }
+
+    /** Quanto a imagem costuma demorar para chegar depois de pedida (em ms). */
     private double openDelayMs = 200;
+    /** Quanto o último leitor demorou para dar o primeiro quadro (média, ms). */
+    long openDelay() { return Math.round(openDelayMs); }
 
     /** Tocando, o leitor novo começa um pouco à frente, o tanto que ele demora a abrir: a imagem já chega na hora certa. */
     private long headStart(Timeline.Position pos) {
         if (!playing) return 0;
         Project.Clip c = project.clips.get(pos.clipIndex());
-        long want = Math.round(Math.min(700, openDelayMs) * c.speed());
+        long want = Math.round(Math.min(MAX_HEAD_START_MS, openDelayMs) * c.speed());
         return Math.max(0, Math.min(want, c.sourceOutMs - 100 - pos.sourceMs()));
     }
 
@@ -383,7 +434,7 @@ public final class PreviewPlayer {
 
     private void tick(long now) {
         if (project == null || timeline == null || project.clips.isEmpty()) return;
-        if (playing) {
+        if (playing && !starting(now)) {
             long clock = audio != null ? audio.positionMs() : positionMs;
             clock = Math.min(timeline.mainTotalMs(), clock);
             if (clock >= timeline.mainTotalMs() - 5) {
@@ -435,7 +486,7 @@ public final class PreviewPlayer {
             long lag = shown == null || reader != null && reader.image && shownBy == reader ? 0 : Math.round((src - (shownBy == reader ? shown.srcMs() : reader == null ? src : Math.min(src, reader.startMs))) / Math.max(1, project.clips.get(idx).speed()));
             lastLagMs = lag;
             if (lagSamples.size() < 20000) lagSamples.add(lag);
-            watch(now, src);
+            if (startingSinceNs == 0) watch(now, src);
         }
         rest(now, idx, src);
         if (tickListener != null) tickListener.accept(new Tick(now, positionMs, idx, shown == null ? -1 : shown.srcMs()));
@@ -458,7 +509,7 @@ public final class PreviewPlayer {
         }
         askedKey = sharpKey = ""; // a imagem na tela voltou a ser a da cópia leve
         image.getPixelWriter().setPixels(0, 0, w, h, PixelFormat.getByteBgraInstance(), f.bgra(), 0, w * 4);
-        if (shownBy != reader && reader.firstFrameDelayMs() >= 0) openDelayMs = openDelayMs * 0.6 + 0.4 * reader.firstFrameDelayMs();
+        if (shownBy != reader && reader.firstFrameDelayMs() >= 0) openDelayMs = learnDelay(openDelayMs, reader.firstFrameDelayMs());
         shown = f;
         shownBy = reader;
         shownSinceNs = System.nanoTime();
@@ -469,9 +520,14 @@ public final class PreviewPlayer {
     private void watch(long now, long src) {
         if (reader == null || reader.image) return;
         // chegam quadros, mas cada vez mais atrasados (vídeo pesado, trecho acelerado, computador ocupado): sem isto o atraso só crescia
+        if (!reader.started() && shownBy != reader) { // ainda abrindo: recomeçar só atrasaria mais
+            lateSinceNs = 0;
+            if (reader.finished() ? now - lastReaderStartNs > STALL_MS * 1_000_000L : now - lastReaderStartNs > OPEN_PATIENCE_MS * 1_000_000L) reopenStalled(now);
+            return;
+        }
         if (lastLagMs <= LATE_MS) lateSinceNs = 0;
-        else if (lateSinceNs == 0) lateSinceNs = now;
-        else if (now - lateSinceNs > LATE_HOLD_MS * 1_000_000L && now - lastReaderStartNs > 1_200_000_000L) {
+        else if (lateSinceNs == 0 || lastLagMs < lateFromMs - 40) { lateSinceNs = now; lateFromMs = lastLagMs; } // alcançando sozinho: espera
+        else if (now - lateSinceNs > LATE_HOLD_MS * 1_000_000L && now - lastReaderStartNs > Math.max(1200, 2 * openDelayMs) * 1_000_000L) {
             catchUps++;
             lateSinceNs = 0;
             openAt(positionMs);
@@ -484,14 +540,17 @@ public final class PreviewPlayer {
         // quadro de outro leitor (o trecho de antes do corte): as contas de tempo são de outro arquivo, então conta como atrasado
         boolean behind = shown == null || shownBy != reader || src - shown.srcMs() > 2 * reader.stepMs;
         if (!behind) return;
-        if (stillMs > STALL_MS && now - lastReaderStartNs > STALL_MS * 1_000_000L) {
-            restarts++;
-            if (stillMs >= 500 && stills < 50) { stills++; logStill(stillMs, shownSincePos); }
-            injectFreeze = false;
-            openAt(positionMs);
-            shownSinceNs = now;
-            shownSincePos = positionMs;
-        }
+        if (stillMs > STALL_MS && now - lastReaderStartNs > STALL_MS * 1_000_000L) reopenStalled(now);
+    }
+
+    private void reopenStalled(long now) {
+        long stillMs = shownSinceNs == 0 ? 0 : (now - shownSinceNs) / 1_000_000;
+        restarts++;
+        if (stillMs >= 500 && stills < 50) { stills++; logStill(stillMs, shownSincePos); }
+        injectFreeze = false;
+        openAt(positionMs);
+        shownSinceNs = now;
+        shownSincePos = positionMs;
     }
 
     // ---------- cores e fade ----------

@@ -148,7 +148,7 @@ public final class MediaCache {
         try {
             Path f = cacheDir.resolve("onda").resolve(key(media) + ".bin");
             if (Files.isRegularFile(f)) { waves.put(media, Files.readAllBytes(f)); return; }
-            byte[] pcm = run(List.of(Exporter.ffmpeg(), "-hide_banner", "-loglevel", "error", "-nostdin", "-i", media.toString(),
+            byte[] pcm = longRun(List.of(Exporter.ffmpeg(), "-hide_banner", "-loglevel", "error", "-nostdin", "-i", media.toString(),
                     "-map", "0:a:0", "-ac", "1", "-ar", String.valueOf(WAVE_RATE), "-f", "s16le", "-"));
             byte[] w = pcm == null ? NONE : peaks(pcm);
             waves.put(media, w);
@@ -188,9 +188,9 @@ public final class MediaCache {
                 List<String> cmd = new ArrayList<>(List.of(Exporter.ffmpeg(), "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-hwaccel", "auto"));
                 if (durationMs <= 0 || durationMs > 120_000) cmd.addAll(List.of("-skip_frame", "nokey"));
                 cmd.addAll(List.of("-i", media.toString(), "-vf", "fps=" + fps + ":round=down,scale=-2:" + THUMB_H, "-q:v", "4", dir.resolve("%05d.jpg").toString()));
-                byte[] r = run(cmd);
+                byte[] r = longRun(cmd);
                 if (r == null) // algum formato não aceita o jeito rápido: do jeito de antes
-                    r = run(List.of(Exporter.ffmpeg(), "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", media.toString(),
+                    r = longRun(List.of(Exporter.ffmpeg(), "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", media.toString(),
                             "-vf", "fps=" + fps + ":round=down,scale=-2:" + THUMB_H, "-q:v", "4", dir.resolve("%05d.jpg").toString()));
                 if (r == null) { thumbs.put(media, new Thumbs(interval, List.of())); return; }
                 Files.writeString(done, String.valueOf(interval), StandardCharsets.UTF_8);
@@ -226,10 +226,19 @@ public final class MediaCache {
         }
     }
 
+    /** Trabalho que lê o arquivo inteiro: em prioridade baixa, e a cópia leve espera por ele. */
+    private static byte[] longRun(List<String> cmd) {
+        Background.quickStarted();
+        try { return run(cmd, true); } finally { Background.quickDone(); }
+    }
+
+    private static byte[] run(List<String> cmd) { return run(cmd, false); }
+
     /** Roda o ffmpeg e devolve a saída, ou null se falhou. */
-    private static byte[] run(List<String> cmd) {
+    private static byte[] run(List<String> cmd, boolean calm) {
         try {
             Process p = new ProcessBuilder(cmd).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            if (calm) Background.calm(p);
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             try (InputStream in = p.getInputStream()) { in.transferTo(out); }
             return p.waitFor() == 0 ? out.toByteArray() : null;

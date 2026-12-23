@@ -235,7 +235,7 @@ final class PositionPanel {
         regionBox.setVisible(region); regionBox.setManaged(region);
         clipChip.setVisible(has);
         if (!has) return;
-        clipChip.setText(c.id);
+        app.nameChip(clipChip, c, 1);
         filling = true;
         Project.Transform tf = c.tf();
         size.setValue(tf.scale * 100);

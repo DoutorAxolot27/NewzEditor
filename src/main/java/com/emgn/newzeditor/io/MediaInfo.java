@@ -69,14 +69,20 @@ public record MediaInfo(boolean hasVideo, boolean hasAudio, int width, int heigh
      *
      * @throws Unreadable se a mídia não pode ser lida; outra IOException se o ffprobe nem rodou
      */
-    static JsonObject read(Path file, String entries) throws IOException {
+    static JsonObject read(Path file, String entries) throws IOException { return read(file, entries, false); }
+
+    /** @param quick só o que está no cabeçalho (a duração, por exemplo): não precisa analisar 5 MB do vídeo */
+    static JsonObject read(Path file, String entries, boolean quick) throws IOException {
         // imagem: abre o quadro também (uma cortada no meio diz o tamanho certo, mas não abre)
         boolean still = MediaPaths.isImage(file.toString());
         if (still) entries += ":frame=width";
         String ffprobe = AppFolder.ffprobe();
         Answer a;
         try {
-            a = ask(java.util.List.of(ffprobe, "-v", "error", "-show_entries", entries, "-of", "json", file.toAbsolutePath().toString()));
+            java.util.List<String> cmd = new java.util.ArrayList<>(java.util.List.of(ffprobe, "-v", "error"));
+            if (quick && FrameReader.fullHeader(file)) cmd.addAll(java.util.List.of("-probesize", "1M"));
+            cmd.addAll(java.util.List.of("-show_entries", entries, "-of", "json", file.toAbsolutePath().toString()));
+            a = ask(cmd);
         } catch (IOException e) { // o ffprobe não abriu ou demorou demais
             throw new IOException("não consegui conferir " + file.getFileName() + ": " + e.getMessage(), e);
         }

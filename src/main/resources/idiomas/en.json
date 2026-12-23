@@ -931,5 +931,15 @@
   "O NewzEditor usa o ffmpeg para ler, tocar e exportar os vídeos, e não conseguiu abrir ele neste computador.": "NewzEditor uses ffmpeg to read, play and export videos, and couldn't open it on this computer.",
   "Ele vem na pasta ffmpeg, ao lado do NewzEditor.exe. Baixe o arquivo de novo e extraia tudo antes de abrir. Se ainda faltar, o antivírus pode ter tirado a pasta.": "It comes in the ffmpeg folder, next to NewzEditor.exe. Download the file again and extract everything before opening it. If it's still missing, your antivirus may have removed the folder.",
   "Outro jeito:": "Another way:",
-  "Faz parte do Newz Creator, do EMGN Studio, junto com o NewzStudio. A EMGN também é a casa da APSO Studio.": "Part of Newz Creator, by EMGN Studio, along with NewzStudio. EMGN is also the home of APSO Studio."
+  "Faz parte do Newz Creator, do EMGN Studio, junto com o NewzStudio. A EMGN também é a casa da APSO Studio.": "Part of Newz Creator, by EMGN Studio, along with NewzStudio. EMGN is also the home of APSO Studio.",
+  "Abrindo o vídeo…": "Opening the video…",
+  "Abrindo…": "Opening…",
+  "Clique na miniatura para ver ou ouvir antes de pôr": "Click the thumbnail to watch or listen before adding",
+  "Copiar o código para a IA ({0})": "Copy the code for the AI ({0})",
+  "Código para a IA: {0}": "Code for the AI: {0}",
+  "Código {0} copiado: use no chat para dizer de qual trecho está falando": "Code {0} copied: use it in the chat to say which clip you mean",
+  "Entra onde está a agulha": "Goes in at the playhead",
+  "Não consegui abrir este arquivo": "I couldn't open this file",
+  "Pôr na timeline": "Add to timeline",
+  "Ver antes de pôr": "Watch before adding"
 }

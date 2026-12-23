@@ -81,6 +81,12 @@ public final class AudioEngine implements AutoCloseable {
     private volatile long baseNanos;
     /** Quadros de som entregues à placa desde o começo do trecho tocando (para medir a folga). */
     private volatile long writtenFrames;
+    /** Último instante em que a placa andou: parada tempo demais (fone tirado, saída desligada), quem conta é o relógio do computador. */
+    private long lastPlayed = -1, lastPlayedNanos;
+    private volatile boolean stuck;
+    private long stuckMs, stuckNanos;
+    static final long STUCK_NANOS = 900_000_000L;
+    private volatile boolean freezeForTest;
     private long pausedMs;
 
     /** Autoteste quieto (NEWZ_AUTOTESTE_QUIETO=1): a placa toca silêncio; o relógio e as medidas não mudam. */
@@ -207,6 +213,7 @@ public final class AudioEngine implements AutoCloseable {
         if (ready.containsKey(key) || failed.contains(key) || !queued.add(key)) return;
         Source s = pending.get(key);
         Path out = cacheDir.resolve(key + ".pcm");
+        Background.quickStarted();
         decoder.execute(() -> {
             try {
                 if (closed || !wanted(key)) return; // mexeu de novo antes de chegar a vez deste
@@ -222,6 +229,7 @@ public final class AudioEngine implements AutoCloseable {
                 failed.add(key);
             } finally {
                 queued.remove(key);
+                Background.quickDone();
             }
         });
     }
@@ -243,7 +251,7 @@ public final class AudioEngine implements AutoCloseable {
         if (c != null) cmd.addAll(List.of("-af", "aresample=" + RATE + ",aformat=sample_fmts=fltp:channel_layouts=stereo"
                 + Exporter.speedAudio(c) + VoiceFilters.of(c, s.file(), out.getParent().getParent())));
         cmd.addAll(List.of("-ac", "2", "-ar", String.valueOf(RATE), "-f", "s16le", part.toString()));
-        Process pr = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+        Process pr = Background.start(new ProcessBuilder(cmd).redirectErrorStream(true));
         try (InputStream in = pr.getInputStream()) { in.transferTo(java.io.OutputStream.nullOutputStream()); }
         if (pr.waitFor() == 0 && Files.isRegularFile(part) && Files.size(part) > 0)
             Files.move(part, out, StandardCopyOption.REPLACE_EXISTING);
@@ -276,6 +284,9 @@ public final class AudioEngine implements AutoCloseable {
         synchronized (lock) {
             startMs = Math.max(0, ms);
             baseNanos = System.nanoTime();
+            stuck = false;
+            lastPlayed = -1;
+            lastPlayedNanos = baseNanos;
             epoch++;
             playing = true;
             lock.notifyAll();
@@ -302,14 +313,29 @@ public final class AudioEngine implements AutoCloseable {
     /** Instante da timeline que está saindo no alto-falante agora (o relógio da prévia). */
     public long positionMs() {
         if (!playing) return pausedMs;
-        if (line == null || mixedEpoch != epoch) {
-            // sem placa de som, ou a mistura ainda não começou este trecho: o relógio do computador
-            if (line != null) return startMs;
-            return startMs + (System.nanoTime() - baseNanos) / 1_000_000L;
-        }
-        long played = line.getLongFramePosition() - baseLineFrame;
-        return startMs + Math.max(0, played) * 1000 / RATE;
+        if (line == null) return startMs + (System.nanoTime() - baseNanos) / 1_000_000L;
+        // a mistura ainda não começou este trecho: 0 quadros tocados
+        long played = freezeForTest || mixedEpoch != epoch ? 0 : Math.max(0, line.getLongFramePosition() - baseLineFrame);
+        return clock(played);
     }
+
+    /**
+     * O instante pelo que a placa já tocou. Se ela não anda por {@link #STUCK_NANOS} (caixa de som desligada no meio, fone
+     * tirado, driver travado), a prévia segue pelo relógio do computador: antes o play ficava preso no mesmo ponto.
+     */
+    private synchronized long clock(long played) {
+        long now = System.nanoTime();
+        if (stuck) return stuckMs + (now - stuckNanos) / 1_000_000L;
+        long ms = startMs + played * 1000 / RATE;
+        if (played != lastPlayed) { lastPlayed = played; lastPlayedNanos = now; }
+        else if (now - lastPlayedNanos > STUCK_NANOS) { stuck = true; stuckMs = ms; stuckNanos = now; }
+        return ms;
+    }
+
+    /** A placa de som parou de responder neste play (o relógio é o do computador). */
+    public boolean stuck() { return stuck; }
+    /** Imita uma saída de som travada. */
+    public void freezeForTest(boolean on) { freezeForTest = on; }
 
     // ---------------------------------------------------------------- mistura
 

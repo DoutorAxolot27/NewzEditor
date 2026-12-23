@@ -52,7 +52,7 @@ final class AutoTest {
 
     /** As partes, na ordem em que rodam. */
     static final List<String> PARTS = List.of("tocar", "ia", "marcadores", "som", "posicao", "desfoque", "visual", "telacheia", "velocidade",
-            "faixas", "camadas", "biblioteca", "blocos", "modelos", "texto", "audios", "projeto", "exportar");
+            "faixas", "camadas", "biblioteca", "blocos", "modelos", "texto", "audios", "projeto", "exportar", "telapequena");
     /** Pedidas em --partes= (vazio = todas). */
     static List<String> only = List.of();
     private final java.util.ArrayDeque<String> todo = new java.util.ArrayDeque<>();
@@ -89,13 +89,14 @@ final class AutoTest {
             case "velocidade" -> this::phaseSpeed;
             case "faixas" -> this::phaseF;
             case "camadas" -> () -> layersTest(this::nextPart);
-            case "biblioteca" -> () -> { testMusic(); linkedFoldersTest(() -> libraryDropTest(() -> gifTest(this::nextPart))); };
+            case "biblioteca" -> () -> { testMusic(); namesTest(); linkedFoldersTest(() -> libraryDropTest(() -> gifTest(() -> previewBeforeTest(this::nextPart)))); };
             case "blocos" -> () -> blocksTest(() -> shiftVolumeTest(this::nextPart));
             case "modelos" -> () -> modelsTest(this::nextPart);
             case "texto" -> () -> textTrackTest(() -> textPreviewTest(this::nextPart));
             case "audios" -> this::splitAudioTest;
             case "projeto" -> this::phaseH;
             case "exportar" -> this::phaseD;
+            case "telapequena" -> () -> smallScreenTest(this::nextPart);
             default -> throw new IllegalArgumentException(p);
         };
     }
@@ -140,6 +141,7 @@ final class AutoTest {
         if ("desempenho".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(Long.parseLong(System.getenv().getOrDefault("NEWZ_AUTOTESTE_ESPERA", "8000")), () -> perfTest(() -> finish(null))); return; }
         if ("fimdetrecho".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(3000, () -> waitCopies(120, () -> endOfClipTest(() -> finish(null)))); return; }
         if ("congela".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(4000, () -> waitCopies(240, () -> freezeTest(() -> finish(null)))); return; }
+        if ("primeiravez".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(1500, () -> firstPlayTest(() -> finish(null))); return; }
         if ("tocar".equals(System.getenv("NEWZ_AUTOTESTE_FASE"))) { after(Long.parseLong(System.getenv().getOrDefault("NEWZ_AUTOTESTE_ESPERA", "3000")), () -> playStallTest(() -> finish(null))); return; }
         if (!com.emgn.newzeditor.Idioma.code().equals("pt")) { after(1500, this::phaseIdioma); return; }
         for (String p : only) if (!PARTS.contains(p)) { finish("não existe a parte \"" + p + "\"; as partes são: " + String.join(", ", PARTS)); return; }
@@ -803,6 +805,228 @@ final class AutoTest {
     }
 
     /** "Desfocar uma parte": arrastar leva só a janelinha (a imagem da cópia fica em cima do original), e o original a leva junto. */
+    /**
+     * Notebook de 1366x768, o mesmo com o Windows em 125 % (sobram 1093x566) e o menor tamanho da janela: nenhum botão sai
+     * da tela e todo painel rola até o último controle.
+     */
+    private void smallScreenTest(Runnable then) {
+        line("");
+        line("TELA PEQUENA");
+        app.chrome.setMaximized(false);
+        keepQuiet();
+        app.selectClip(app.project.clips.get(0).id);
+        java.util.ArrayDeque<double[]> sizes = new java.util.ArrayDeque<>(List.of(new double[]{1366, 720}, new double[]{1093, 566}, new double[]{900, 520}));
+        smallScreen(sizes, () -> {
+            app.dirty = false;
+            app.showHome(); // o menu inicial, ainda no menor tamanho
+            after(500, () -> {
+                List<String> out = new ArrayList<>();
+                for (javafx.scene.Node n : app.stage.getScene().getRoot().lookupAll(".button")) if (shown(n) && !inside(n, ".scroll-pane") && !inWindow(n)) out.add(tip(n));
+                check(out.isEmpty(), "menu inicial em 900x520: os botões de cima cabem" + (out.isEmpty() ? "" : " — " + out));
+                app.chrome.setMaximized(true);
+                keepQuiet();
+                after(600, then);
+            });
+        });
+    }
+
+    /** Autoteste quieto: a janela continua fora da tela. */
+    private void keepQuiet() { if (System.getenv("NEWZ_AUTOTESTE_QUIETO") != null) app.stage.setX(-20000); }
+
+    private void smallScreen(java.util.ArrayDeque<double[]> sizes, Runnable then) {
+        double[] s = sizes.poll();
+        if (s == null) { then.run(); return; }
+        app.stage.setWidth(s[0]);
+        app.stage.setHeight(s[1]);
+        String size = (int) s[0] + "x" + (int) s[1];
+        after(700, () -> {
+            javafx.scene.Parent root = app.stage.getScene().getRoot();
+            check(Math.abs(root.getScene().getWidth() - s[0]) < 2 && Math.abs(root.getScene().getHeight() - s[1]) < 2, size + ": a janela aceita este tamanho");
+            List<String> out = cutButtons(root);
+            check(out.isEmpty(), size + ": todos os botões das barras cabem" + (out.isEmpty() ? "" : " — " + out));
+            check(app.previewForTest().getWidth() >= 250 && inWindow(app.previewForTest()), size + ": a prévia continua à vista (" + Math.round(app.previewForTest().getWidth()) + " px)");
+            shot("prova-tela-" + size + ".png");
+            java.util.ArrayDeque<Integer> tabs = new java.util.ArrayDeque<>(List.of(1, 4, EditorApp.SETTINGS_TAB, EditorApp.AUDIO_TAB, EditorApp.COLOR_TAB, EditorApp.MARKER_TAB, EditorApp.SPEED_TAB, EditorApp.FADE_TAB, EditorApp.TEXT_TAB, EditorApp.POSITION_TAB));
+            after(250, () -> smallPanels(size, tabs, new ArrayList<>(), () -> {
+                List<String> late = cutButtons(root);
+                check(late.isEmpty(), size + ": e continuam cabendo depois de abrir os painéis" + (late.isEmpty() ? "" : " — " + late));
+                smallScreen(sizes, then);
+            }));
+        });
+    }
+
+    /** Botões das barras, dos ícones e da biblioteca que aparecem cortados ou fora do lugar. */
+    private static List<String> cutButtons(javafx.scene.Parent root) {
+        List<String> out = new ArrayList<>();
+        for (javafx.scene.Node n : root.lookupAll(".button")) if (shown(n) && inside(n, ".trilho") && !inWindow(n)) out.add("ícone " + tip(n));
+        for (String bar : List.of(".barra", ".area-timeline"))
+            for (javafx.scene.Node b : root.lookupAll(bar))
+                for (javafx.scene.Node n : b.lookupAll(".button")) if (shown(n)) {
+                    if (!inWindow(n)) out.add("fora da janela: " + tip(n));
+                    else if (n instanceof javafx.scene.control.Labeled l && l.getText() != null && !l.getText().isEmpty() && l.getWidth() < l.prefWidth(-1) - 1) out.add("nome cortado: " + tip(n));
+                }
+        for (javafx.scene.Node cell : root.lookupAll(".list-cell")) {
+            javafx.scene.Node name = cell.lookup(".nome-midia");
+            if (name == null || !shown(cell)) continue;
+            if (name.getLayoutBounds().getWidth() < 48) out.add("biblioteca: sem lugar para o nome (" + Math.round(name.getLayoutBounds().getWidth()) + " px)");
+            javafx.geometry.Bounds c = cell.localToScene(cell.getLayoutBounds());
+            for (javafx.scene.Node n : cell.lookupAll(".button")) if (shown(n) && n.localToScene(n.getLayoutBounds()).getMaxX() > c.getMaxX() + 1) out.add("biblioteca: " + tip(n) + " cortado");
+        }
+        return out;
+    }
+
+    private void smallPanels(String size, java.util.ArrayDeque<Integer> tabs, List<String> bad, Runnable then) {
+        Integer tab = tabs.poll();
+        if (tab == null) {
+            check(bad.isEmpty(), size + ": todos os painéis da direita rolam até o fim" + (bad.isEmpty() ? "" : " — " + bad));
+            javafx.scene.control.Button b = app.positionPanel.blurPart;
+            for (javafx.scene.Node n = b; n != null; n = n.getParent()) if (n instanceof javafx.scene.control.ScrollPane sp) {
+                double all = sp.getContent().getLayoutBounds().getHeight(), view = sp.getViewportBounds().getHeight();
+                double y = sp.getContent().sceneToLocal(b.localToScene(b.getLayoutBounds())).getMinY();
+                sp.setVvalue(all <= view ? 0 : Math.max(0, Math.min(1, (y - view / 2) / (all - view))));
+                break;
+            }
+            after(150, () -> {
+                javafx.geometry.Bounds at = b.localToScene(b.getLayoutBounds());
+                javafx.scene.Node hit = pickAt(at.getCenterX(), at.getCenterY());
+                check(shown(b) && inWindow(b) && inside(hit, b), size + ": dá para rolar até \"Desfocar uma parte\" e clicar nele");
+                shot("prova-tela-" + size + "-posicao.png");
+                after(200, then);
+            });
+            return;
+        }
+        app.showDetails(tab);
+        after(140, () -> {
+            javafx.scene.control.Tab t = app.tabsForTest().getTabs().get(tab);
+            javafx.scene.control.ScrollPane sp = (javafx.scene.control.ScrollPane) firstScroll(t.getContent());
+            if (sp == null) { bad.add(t.getText() + ": não rola"); after(1, () -> smallPanels(size, tabs, bad, then)); return; }
+            sp.setVvalue(1);
+            after(90, () -> {
+                javafx.geometry.Bounds view = sp.localToScene(sp.getLayoutBounds()), c = sp.getContent().localToScene(sp.getContent().getLayoutBounds());
+                if (!inWindow(sp)) bad.add(t.getText() + ": sai da janela");
+                if (c.getMaxY() > view.getMaxY() + 2) bad.add(t.getText() + ": sobra " + Math.round(c.getMaxY() - view.getMaxY()) + " px embaixo");
+                if (c.getMaxX() > view.getMaxX() + 2) bad.add(t.getText() + ": sobra " + Math.round(c.getMaxX() - view.getMaxX()) + " px do lado");
+                for (javafx.scene.Node n : sp.getContent().lookupAll(".button")) if (shown(n) && n.localToScene(n.getLayoutBounds()).getMaxX() > view.getMaxX() + 2) bad.add(t.getText() + ": " + tip(n) + " cortado");
+                smallPanels(size, tabs, bad, then);
+            });
+        });
+    }
+
+    private static javafx.scene.Node firstScroll(javafx.scene.Node n) {
+        if (n instanceof javafx.scene.control.ScrollPane) return n;
+        if (n instanceof javafx.scene.Parent p) for (javafx.scene.Node c : p.getChildrenUnmodifiable()) { javafx.scene.Node f = firstScroll(c); if (f != null) return f; }
+        return null;
+    }
+
+    private static boolean shown(javafx.scene.Node n) {
+        for (javafx.scene.Node p = n; p != null; p = p.getParent()) if (!p.isVisible() || !p.isManaged() && p instanceof javafx.scene.control.Button) return false;
+        return n != null && n.getScene() != null;
+    }
+
+    private static boolean inside(javafx.scene.Node n, String style) {
+        for (javafx.scene.Node p = n; p != null; p = p.getParent()) if (p.getStyleClass().contains(style.substring(1))) return true;
+        return false;
+    }
+
+    private static boolean inside(javafx.scene.Node n, javafx.scene.Node parent) {
+        for (javafx.scene.Node p = n; p != null; p = p.getParent()) if (p == parent) return true;
+        return false;
+    }
+
+    /** Inteiro dentro da janela e de tudo o que corta em volta dele. */
+    private static boolean inWindow(javafx.scene.Node n) {
+        javafx.geometry.Bounds b = n.localToScene(n.getLayoutBounds());
+        if (b.getMinX() < -1 || b.getMinY() < -1 || b.getMaxX() > n.getScene().getWidth() + 1 || b.getMaxY() > n.getScene().getHeight() + 1) return false;
+        for (javafx.scene.Node p = n.getParent(); p != null; p = p.getParent()) {
+            if (p.getClip() == null && !(p instanceof javafx.scene.control.ScrollPane)) continue;
+            javafx.geometry.Bounds a = p.localToScene(p.getLayoutBounds());
+            if (b.getMinX() < a.getMinX() - 1 || b.getMaxX() > a.getMaxX() + 1 || b.getMinY() < a.getMinY() - 1 || b.getMaxY() > a.getMaxY() + 1) return false;
+        }
+        return true;
+    }
+
+    private static String tip(javafx.scene.Node n) {
+        String t = n instanceof javafx.scene.control.Labeled l && l.getText() != null && !l.getText().isEmpty() ? l.getText()
+                : n instanceof javafx.scene.control.Control c && c.getTooltip() != null ? c.getTooltip().getText() : n.toString();
+        return t.split("\n")[0].replaceFirst("[:(].*", "").strip();
+    }
+
+    /** O que o mouse acertaria neste ponto da janela. */
+    private javafx.scene.Node pickAt(double x, double y) {
+        return deepest(app.stage.getScene().getRoot(), x, y);
+    }
+
+    private static javafx.scene.Node deepest(javafx.scene.Node n, double x, double y) {
+        if (!n.isVisible() || n.isMouseTransparent()) return null;
+        javafx.geometry.Point2D p = n.sceneToLocal(x, y);
+        if (n.getClip() != null && !n.getClip().contains(p)) return null;
+        if (n instanceof javafx.scene.Parent q) {
+            List<javafx.scene.Node> kids = q.getChildrenUnmodifiable();
+            for (int i = kids.size() - 1; i >= 0; i--) { javafx.scene.Node f = deepest(kids.get(i), x, y); if (f != null) return f; }
+        }
+        return n.contains(p) ? n : null;
+    }
+
+    /** Ver ou ouvir um arquivo da biblioteca antes de pôr na timeline: som, vídeo, GIF e imagem. */
+    private void previewBeforeTest(Runnable then) {
+        line("");
+        line("PRÉVIA ANTES DE PÔR NA TIMELINE");
+        Path midia = app.file.getParent().resolve("midia");
+        Path sound = midia.resolve("musica-teste.m4a"), video = midia.resolve("clipe-teste.mp4"), gif = midia.resolve("cores.gif"), photo = midia.resolve("foto.jfif"), fake = midia.resolve("azul.png");
+        String before = ProjectFile.toJson(app.project);
+        app.player.play();
+        MediaPreview.toggle(app, sound, app.mediaList);
+        check(!app.player.isPlaying(), "abrir a prévia de um som pausa o vídeo (um som de cada vez)");
+        waitFor(() -> MediaPreview.currentForTest() != null && MediaPreview.currentForTest().positionForTest() > 700 && MediaPreview.currentForTest().waveForTest(), System.nanoTime(), 8, ok -> {
+            check(ok, "som: toca e mostra a onda");
+            shotNode("prova-previa-som.png", MediaPreview.currentForTest().cardForTest());
+            MediaPreview.toggleOpen();
+            check(!MediaPreview.currentForTest().playingForTest(), "a tecla de tocar pausa a prévia aberta");
+            MediaPreview.currentForTest().seekTo(5000);
+            after(600, () -> {
+                long at = MediaPreview.currentForTest().positionForTest();
+                check(at >= 5000 && at < 6200, "clicar na onda pula para o ponto (" + at + " ms)");
+                previewPicture(video, "vídeo", () -> previewPicture(gif, "GIF", () -> previewPicture(photo, "foto .jfif", () -> previewPicture(fake, "WebP com nome de .png", () -> {
+                    check(before.equals(ProjectFile.toJson(app.project)), "ver e ouvir não muda nada no projeto");
+                    int n = app.project.allClips().size();
+                    MediaPreview.toggle(app, sound, app.mediaList);
+                    ((javafx.scene.control.Button) MediaPreview.currentForTest().cardForTest().lookup("#previa-por")).fire();
+                    waitFor(() -> app.project.allClips().size() == n + 1, System.nanoTime(), 5, put -> {
+                        check(put && MediaPreview.playing() == null, "\"Pôr na timeline\" põe o arquivo e fecha a prévia");
+                        then.run();
+                    });
+                }))));
+            });
+        });
+    }
+
+    private void previewPicture(Path f, String what, Runnable then) {
+        MediaPreview.stop();
+        MediaPreview.toggle(app, f, app.mediaList);
+        waitFor(() -> MediaPreview.currentForTest() != null && MediaPreview.currentForTest().pictureForTest(), System.nanoTime(), 8, ok -> after(400, () -> {
+            check(ok, what + ": aparece na prévia");
+            if (what.equals("vídeo") || what.equals("GIF")) shotNode("prova-previa-" + (what.equals("GIF") ? "gif" : "video") + ".png", MediaPreview.currentForTest().cardForTest());
+            MediaPreview.toggle(app, f, app.mediaList);
+            check(MediaPreview.playing() == null, what + ": clicar de novo fecha");
+            then.run();
+        }));
+    }
+
+    /** A timeline e os painéis dizem o nome do arquivo, e a biblioteca marca a mídia do que está escolhido. */
+    private void namesTest() {
+        line("");
+        line("NOMES E MÍDIA MARCADA NA BIBLIOTECA");
+        Project.Clip c = app.project.clips.get(0);
+        app.timelineView.select(List.of(c.id));
+        app.selectClip(c.id);
+        app.stage.getScene().getRoot().layout();
+        String file = Project.fileName(app.project.media(c.mediaId).path);
+        check(app.project.titleOf(c).endsWith(file), "o trecho aparece com o nome do arquivo (" + app.project.titleOf(c) + ")");
+        check(app.isUsed(c.mediaId) && c.mediaId.equals(app.mediaList.getSelectionModel().getSelectedItem()), "a mídia dele fica marcada na biblioteca");
+        long marked = app.mediaList.lookupAll(".list-cell").stream().filter(n -> n.getPseudoClassStates().contains(javafx.css.PseudoClass.getPseudoClass("na-timeline"))).count();
+        check(marked == 1, "só a mídia dele ganha o contorno (" + marked + ")");
+    }
+
     private void blurRegionTest(Runnable then) {
         line("");
         line("DESFOCAR UMA PARTE");
@@ -2118,6 +2342,56 @@ final class AutoTest {
             return;
         }
         after(1000, () -> waitCopies(secs - 1, then));
+    }
+
+    /**
+     * O primeiro play de um projeto novo, com a cópia leve ainda sendo feita (é assim que a pessoa conhece o editor):
+     * $env:NEWZ_AUTOTESTE_FASE="primeiravez", num projeto sem .newz-cache. Para imitar um computador fraco, prenda o
+     * programa a 2 threads (start /affinity 3) e ponha NEWZ_SEM_PLACA=1.
+     */
+    private void firstPlayTest(Runnable then) {
+        line("");
+        long secs = Long.parseLong(System.getenv().getOrDefault("NEWZ_AUTOTESTE_SEG", "25"));
+        line("W2) PRIMEIRO PLAY, sem cópia leve: " + secs + " s · " + com.emgn.newzeditor.io.PerfProfile.cores() + " threads, perfil " + com.emgn.newzeditor.io.PerfProfile.current()
+                + ", placa " + (com.emgn.newzeditor.io.Exporter.gpuAvailable() ? "sim" : "não") + " · imagem antes do play: " + (app.player.mediaMsForTest() >= 0 ? "sim" : "não"));
+        boolean busy = app.copies.busy();
+        long t0 = System.nanoTime();
+        long[] st = {Long.MIN_VALUE, t0, 0, 0, -1, 0}; // último quadro, desde quando, maior parada, soma das paradas > 0,3 s, 1º quadro, quadros
+        List<String> stops = new ArrayList<>();
+        app.player.play();
+        javafx.animation.AnimationTimer probe = new javafx.animation.AnimationTimer() {
+            @Override public void handle(long now) {
+                long m = app.player.mediaMsForTest();
+                now = System.nanoTime();
+                if (m == st[0] || m < 0) return;
+                long still = (now - st[1]) / 1_000_000;
+                if (st[4] < 0) st[4] = (now - t0) / 1_000_000; // o primeiro quadro: conta à parte, o relógio espera por ele
+                else {
+                    if (still > st[2]) st[2] = still;
+                    if (still > 300) { st[3] += still; stops.add(still + " ms em " + Main.fmt(app.player.positionMs())); }
+                }
+                st[0] = m; st[1] = now; st[5]++;
+            }
+        };
+        probe.start();
+        after(secs * 1000, () -> {
+            probe.stop();
+            long wall = (System.nanoTime() - t0) / 1_000_000, walked = app.player.positionMs(), p90 = app.player.lagP90();
+            st[2] = Math.max(st[2], (System.nanoTime() - st[1]) / 1_000_000);
+            String lag = app.player.lagStats();
+            boolean on = app.player.isPlaying();
+            app.player.pause();
+            line("   fazendo a cópia: no começo " + (busy ? "sim" : "não") + ", no fim " + (app.copies.busy() ? "sim" : "não"));
+            line("   do play ao primeiro quadro: " + st[4] + " ms · abrir um leitor: " + app.player.openDelay() + " ms · paradas: " + stops);
+            line("   agulha andou " + walked + " ms em " + wall + " ms · quadros diferentes na tela: " + String.format(java.util.Locale.ROOT, "%.1f", st[5] * 1000.0 / wall) + " por segundo");
+            line("   maior parada da imagem " + st[2] + " ms · parada no total " + st[3] + " ms · recomeços " + app.player.videoRevives() + "+" + app.player.catchUps());
+            line("   som × imagem: " + lag);
+            check(st[4] >= 0 && st[4] < 4000, "a imagem chega em menos de 4 s no primeiro play (deu " + st[4] + " ms)");
+            check(on && walked > (wall - Math.max(0, st[4])) * 0.9, "o play anda no tempo certo logo no primeiro uso");
+            check(st[2] < 1000 && st[3] < wall * 0.05, "a imagem não fica parada no primeiro uso");
+            check(p90 >= 0 && p90 <= 250, "a imagem acompanha o som no primeiro uso (90 % até 250 ms: deu " + p90 + " ms)");
+            then.run();
+        });
     }
 
     private void freezeTest(Runnable then) {
@@ -3540,19 +3814,24 @@ final class AutoTest {
 
 
     private void shotOf(javafx.stage.Window st, String name) {
-        Platform.runLater(() -> {
-            try {
-                WritableImage img = st.getScene().snapshot(null);
-                int w = (int) img.getWidth(), h = (int) img.getHeight();
-                BufferedImage bi = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
-                PixelReader r = img.getPixelReader();
-                for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) bi.setRGB(x, y, r.getArgb(x, y));
-                ImageIO.write(bi, "png", outDir.resolve(name).toFile());
-                line("   (print salvo: testes/" + name + ")");
-            } catch (IOException | RuntimeException e) {
-                line("   (não consegui salvar o print " + name + ": " + e.getMessage() + ")");
-            }
-        });
+        Platform.runLater(() -> saveShot(name, () -> st.getScene().snapshot(null)));
+    }
+
+    /** Print de um pedaço da tela, tirado na hora (o cartão da prévia fecha logo depois). */
+    private void shotNode(String name, javafx.scene.Node n) { saveShot(name, () -> n.snapshot(null, null)); }
+
+    private void saveShot(String name, java.util.function.Supplier<WritableImage> take) {
+        try {
+            WritableImage img = take.get();
+            int w = (int) img.getWidth(), h = (int) img.getHeight();
+            BufferedImage bi = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+            PixelReader r = img.getPixelReader();
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) bi.setRGB(x, y, r.getArgb(x, y));
+            ImageIO.write(bi, "png", outDir.resolve(name).toFile());
+            line("   (print salvo: testes/" + name + ")");
+        } catch (IOException | RuntimeException e) {
+            line("   (não consegui salvar o print " + name + ": " + e.getMessage() + ")");
+        }
     }
 
     private static void deleteTree(Path d) throws IOException {

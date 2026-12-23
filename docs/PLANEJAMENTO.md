@@ -245,7 +245,10 @@ No NewzEditor (Java):
    efeitos na voz iguais na prévia e no MP4, e o modo de escolher uma área arrastando (tecla A).
 10. **Programa para baixar** (feito em 22/12/2026, (51)): `gradlew baixavel` gera o .zip com Java e ffmpeg dentro; no programa baixado
     tudo fica em `Vídeos\NewzEditor` (`io/AppFolder.java`). Lançamentos em https://github.com/DoutorAxolot27/NewzEditor/releases.
-    Falta: assinatura digital, um instalador e atualização automática.
+    Falta: assinatura digital e atualização automática.
+11. **Instalador, computador fraco e tela pequena** (feito em 23/12/2026, (52)): `gradlew instalavel` gera o `-setup.exe` (Inno Setup);
+    o play espera o vídeo abrir e o trabalho de fundo tem prioridade baixa; a janela cabe a partir de 900x520; nome do arquivo nos
+    trechos, contorno na biblioteca e cartão para ver ou ouvir antes de pôr.
 
 ## Decisões tomadas
 

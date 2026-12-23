@@ -71,12 +71,33 @@ public record VideoTraits(boolean alpha, String decoder, boolean steady, int rat
         return a;
     }
 
-    private static VideoTraits probe(Path f) {
-        String ffprobe = AppFolder.ffprobe();
+    private static final Map<String, VideoTraits> QUICK = new ConcurrentHashMap<>();
+
+    /**
+     * Para a prévia: o que já se sabe, ou uma olhada rápida (só o primeiro 1 MB do arquivo). A pergunta completa leva 1 s e
+     * atrasava o primeiro play; quem faz a cópia leve e o MP4 pergunta tudo ({@link #of}), e daí em diante vale a resposta deles.
+     */
+    static VideoTraits forPreview(Path f) {
+        if (copy(f) || packed(f) || MediaPaths.anyLength(f.toString())) return NONE;
+        if (!FrameReader.fullHeader(f)) return of(f);
+        String key;
+        try { key = MediaCache.key(f); } catch (IOException e) { return NONE; }
+        VideoTraits known = CACHE.get(key);
+        if (known == null) known = QUICK.get(key);
+        if (known != null) return known;
+        VideoTraits a = probe(f, "-probesize", "1M");
+        if (a == null) return of(f);
+        QUICK.put(key, a);
+        return a;
+    }
+
+    private static VideoTraits probe(Path f, String... how) {
+        List<String> cmd = new java.util.ArrayList<>(List.of(AppFolder.ffprobe(), "-v", "error"));
+        cmd.addAll(List.of(how));
+        cmd.addAll(List.of("-select_streams", "v:0", "-show_entries",
+                    "stream=codec_name,pix_fmt,r_frame_rate,avg_frame_rate,start_time:stream_tags=alpha_mode:format=start_time", "-of", "default=nw=1", f.toAbsolutePath().toString()));
         try {
-            Process p = new ProcessBuilder(ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
-                    "stream=codec_name,pix_fmt,r_frame_rate,avg_frame_rate,start_time:stream_tags=alpha_mode:format=start_time", "-of", "default=nw=1", f.toAbsolutePath().toString())
-                    .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            Process p = new ProcessBuilder(cmd).redirectError(ProcessBuilder.Redirect.DISCARD).start();
             String out;
             try (InputStream in = p.getInputStream()) { out = new String(in.readAllBytes(), StandardCharsets.UTF_8); }
             if (!p.waitFor(20, TimeUnit.SECONDS)) { p.destroyForcibly(); return null; }
