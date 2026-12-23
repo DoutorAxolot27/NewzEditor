@@ -732,6 +732,11 @@ public final class TimelineView extends Pane {
     /** Bloco em que entrou com clique duplo (cada item anda sozinho); null = fora. */
     private String insideGroup;
     private boolean boxing;
+    /** Modo Selecionar: a caixa começa em qualquer lugar e o clique põe ou tira da escolha. */
+    private boolean selectMode;
+    /** No modo Selecionar, o item em que o botão foi apertado (null = vazio), e se a caixa soma à escolha (Shift ou Ctrl). */
+    private String boxPick;
+    private boolean boxAdd;
     /** Onde foi o clique que pode virar caixa de seleção (se não arrastar, a agulha vai para lá). */
     private long boxClickMs;
     private String boxTrack;
@@ -749,6 +754,13 @@ public final class TimelineView extends Pane {
         selection.clear();
         if (project != null) for (String id : ids) if (project.clip(id) != null) selection.add(id);
         onSelection.accept(selection());
+        draw();
+    }
+
+    public boolean selectMode() { return selectMode; }
+    public void setSelectMode(boolean on) {
+        selectMode = on;
+        canvas.setCursor(on ? Cursor.CROSSHAIR : Cursor.DEFAULT);
         draw();
     }
 
@@ -805,7 +817,7 @@ public final class TimelineView extends Pane {
     private void finishBox() {
         boxing = false;
         double x0 = Math.min(boxX0, boxX1), x1 = Math.max(boxX0, boxX1), y0 = Math.min(boxY0, boxY1), y1 = Math.max(boxY0, boxY1);
-        selection.clear();
+        if (!boxAdd) selection.clear();
         for (Row r : rows) {
             if (r.track() == null) continue;
             double top = rowTop(r);
@@ -868,6 +880,25 @@ public final class TimelineView extends Pane {
             Row r = rowAt(y);
             String hitClip = r == null || r.track() == null ? null : clipAt(r.track(), Math.max(0, Math.round(xToMsRaw(x))));
             boolean primary = e.getButton() == MouseButton.PRIMARY;
+            if (selectMode && primary && hitClip != null && selection.contains(hitClip)) {
+                // num item já escolhido: arrastar leva todos (nunca encurta sem querer); só clicar tira ele da escolha
+                Project.Track ht = r.track();
+                int hi = ht.clips.indexOf(project.clip(hitClip));
+                long hs = clipStart(ht, hi);
+                onClipClicked.accept(hitClip);
+                grab = new Grab(ClipEdit.Kind.MOVE, hitClip, ht, x, y, hs, hs + ht.clips.get(hi).durationMs());
+                draw();
+                return;
+            }
+            if (selectMode && primary) {
+                boxing = true;
+                boxAdd = e.isShiftDown() || e.isControlDown() || e.isShortcutDown();
+                boxPick = hitClip;
+                boxX0 = boxX1 = x; boxY0 = boxY1 = y;
+                boxClickMs = ms;
+                boxTrack = r == null || r.track() == null ? null : r.track().id;
+                return;
+            }
             if (primary && hitClip != null && (e.isShortcutDown() || e.isControlDown())) {
                 // Ctrl+clique: põe ou tira da seleção (o bloco inteiro, se não estiver dentro dele)
                 List<String> mem = members(hitClip);
@@ -909,6 +940,8 @@ public final class TimelineView extends Pane {
                 // arrastar no vazio de uma faixa: caixa de seleção (sem tecla). Se soltar sem arrastar, é um clique:
                 // limpa a escolha e leva a agulha para lá (ver released)
                 boxing = true;
+                boxAdd = false;
+                boxPick = null;
                 boxX0 = boxX1 = x; boxY0 = boxY1 = y;
                 boxClickMs = ms;
                 boxTrack = r.track().id;
@@ -951,7 +984,7 @@ public final class TimelineView extends Pane {
             draw();
             return;
         }
-        if (boxing) { boxX1 = e.getX(); boxY1 = e.getY(); draw(); return; }
+        if (boxing) { boxX1 = e.getX(); boxY1 = e.getY(); draw(); frames.start(); return; }
         if (grab != null) {
             if (!dragging && Math.abs(e.getX() - grab.x()) < DRAG_START_PX && Math.abs(e.getY() - grab.y()) < DRAG_START_PX) return;
             if (!dragging) {
@@ -1002,6 +1035,13 @@ public final class TimelineView extends Pane {
     private void rollAtEdge(long now) {
         double dt = rollNs == 0 ? 0 : Math.min(0.05, (now - rollNs) / 1e9);
         rollNs = now;
+        if (boxing && !fit && dt > 0) {
+            // caixa de seleção na beirada: a timeline rola e o começo da caixa fica preso no instante dele
+            double speed = edgeSpeed(boxX1, HEAD_W, canvas.getWidth() - RIGHT), before = scrollMs;
+            if (speed != 0) setScroll(scrollMs + speed * dt / pxPerMs);
+            if (scrollMs != before) { boxX0 -= (scrollMs - before) * pxPerMs; draw(); }
+            return;
+        }
         if (!scrubbing || fit || Double.isNaN(scrubX) || dt <= 0) return;
         double speed = edgeSpeed(scrubX, HEAD_W, canvas.getWidth() - RIGHT);
         if (speed == 0) return;
@@ -1031,13 +1071,28 @@ public final class TimelineView extends Pane {
         }
         if (boxing) {
             boxX1 = e.getX(); boxY1 = e.getY();
+            frames.stop();
+            rollNs = 0;
             if (Math.hypot(boxX1 - boxX0, boxY1 - boxY0) < BOX_MIN_PX) {
+                if (boxPick != null && project != null && project.clip(boxPick) != null) {
+                    // modo Selecionar: o clique num item põe ele na escolha
+                    boxing = false;
+                    selection.addAll(members(boxPick));
+                    anchorClip = boxPick;
+                    onClipClicked.accept(boxPick);
+                    onSelection.accept(selection());
+                    onDragInfo.accept(n(selection.size(), "1 item escolhido", "{0} itens escolhidos"));
+                    draw();
+                    return;
+                }
                 // foi só um clique no vazio: tira a escolha e leva a agulha para lá
                 boxing = false;
                 if (insideGroup != null) { onDragInfo.accept(t("Saiu do bloco")); insideGroup = null; }
                 if (!selection.isEmpty()) { selection.clear(); onSelection.accept(selection()); }
-                selectedTrack = boxTrack;
-                onTrackSelected.accept(selectedTrack);
+                if (boxTrack != null) {
+                    selectedTrack = boxTrack;
+                    onTrackSelected.accept(selectedTrack);
+                }
                 onSeek.accept(boxClickMs);
                 draw();
                 return;
@@ -1058,6 +1113,12 @@ public final class TimelineView extends Pane {
         Grab g = grab;
         if (!dragging) {
             grab = null;
+            if (selectMode && g.id() != null && project != null && project.clip(g.id()) != null) {
+                members(g.id()).forEach(selection::remove);
+                onSelection.accept(selection());
+                draw();
+                return;
+            }
             // clique (sem arrastar) num item que estava numa escolha de vários: fica escolhido só ele (e o bloco dele).
             // Antes a escolha antiga continuava e o Delete apagava todos.
             if (g.id() != null && project != null && project.clip(g.id()) != null && !e.isShiftDown() && !e.isControlDown()) {
@@ -1322,6 +1383,11 @@ public final class TimelineView extends Pane {
         if (dragging) return canvas.getCursor();
         if (y < RULER_H && markerAt(x, y) != null) return Cursor.HAND;
         if (onLabel(addTextRect(), x, y) || onLabel(addAudioRect(), x, y)) return Cursor.HAND;
+        if (selectMode && y >= RULER_H && x >= HEAD_W) {
+            Row r = timeline == null ? null : rowAt(y);
+            String hit = r == null || r.track() == null ? null : clipAt(r.track(), Math.max(0, Math.round(xToMsRaw(x))));
+            return hit != null && selection.contains(hit) ? Cursor.OPEN_HAND : Cursor.CROSSHAIR;
+        }
         Grab g = timeline == null ? null : hitAt(x, y);
         if (g == null || (g.track() != null && g.track().locked)) return Cursor.DEFAULT;
         return isMove(g.kind()) ? Cursor.OPEN_HAND : Cursor.H_RESIZE;
@@ -1835,7 +1901,7 @@ public final class TimelineView extends Pane {
             g.setFont(theme.font(10));
             g.setFill(theme.ruler());
             g.setTextBaseline(VPos.TOP);
-            g.fillText(Math.round(t.volume * 100) + "%", 10, top + hgt - BTN - 3);
+            g.fillText(com.emgn.newzeditor.model.Decibels.label(t.volume), 10, top + hgt - BTN - 3);
         }
     }
 
@@ -1903,7 +1969,9 @@ public final class TimelineView extends Pane {
         g.setFont(theme.font(11));
         g.setTextBaseline(VPos.TOP);
         g.setTextAlign(TextAlignment.LEFT);
-        String name = c.id + (c.speed != null && c.speed != 1 ? "  " + speedLabel(c.speed()) : "") + (c.label != null ? "  " + c.label : c.isText() ? "  " + c.text.content.replace('\n', ' ') : "");
+        String name = c.id + (c.speed != null && c.speed != 1 ? "  " + speedLabel(c.speed()) : "")
+                + (c.volume != null && c.volume != 1 ? "  " + com.emgn.newzeditor.model.Decibels.label(c.volume) : "")
+                + (c.voice != null ? "  " + AudioPanel.effectName(c.voice.effect) : "") + (c.label != null ? "  " + c.label : c.isText() ? "  " + c.text.content.replace('\n', ' ') : "");
         g.setFill(Color.color(0, 0, 0, thumbH > 0 ? 0.45 : 0));
         if (thumbH > 0) g.fillRect(x0 + 1, top, Math.min(cw, name.length() * 6.6 + 10), 16);
         g.setFill(thumbH > 0 ? Color.WHITE : ink);

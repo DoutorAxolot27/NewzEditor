@@ -163,11 +163,11 @@ final class LayerPlayer {
         host.getChildren().addAll(Math.min(insertIndex, host.getChildren().size()), boxes);
     }
 
-    /** Volume do trecho: faixa muda ou fora do solo = 0; senão volume da faixa × do trecho (máx. 1 na prévia). */
+    /** Volume do trecho: faixa muda ou fora do solo = 0; senão volume da faixa × do trecho . */
     double volumeOf(Project.Track t, Project.Clip c) {
         if (t.muted || (!solo.isEmpty() && !solo.contains(t.id))) return 0;
         double v = (t.volume == null ? 1 : t.volume) * (c.volume == null ? 1 : c.volume);
-        return Math.max(0, Math.min(1, v));
+        return Math.max(0, v);
     }
 
     // ---------- a cada quadro da prévia ----------

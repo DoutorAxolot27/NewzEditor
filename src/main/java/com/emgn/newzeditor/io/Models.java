@@ -43,7 +43,7 @@ public final class Models {
     public Models(Path dir) { this.dir = dir; }
 
     /** A pasta ao lado do editor (pasta onde ele roda). */
-    public static Path defaultDir() { return Path.of(DIR).toAbsolutePath().normalize(); }
+    public static Path defaultDir() { return AppFolder.resolve(DIR); }
 
     public Path dir() { return dir; }
 

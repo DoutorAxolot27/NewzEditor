@@ -1,5 +1,25 @@
 # Resultados dos testes
 
+## 22/12/2026 (51): programa para qualquer pessoa baixar
+
+Pedido: o NewzEditor na página de Lançamentos do GitHub, funcionando em um PC sem Java, sem ffmpeg e sem a pasta do código, sem levar nada deste computador.
+
+- `.\gradlew.bat baixavel` gera `build\baixavel\NewzEditor-0.1.0-windows.zip` (230 MB): programa, Java (Eclipse Temurin 21, só as partes que o editor usa), ffmpeg e ffprobe (build do gyan.dev, GPL 3) e as licenças. O `-Duser.dir` com a pasta do código só entra no programa deste computador (`instalador`), que continua igual.
+- `io/AppFolder.java`: no programa baixado, projetos, modelos, pastas vinculadas e diários ficam em `Vídeos\NewzEditor`, e as preferências ficam separadas. O ffmpeg de dentro do programa vem antes do PATH; se faltar, o editor avisa ao abrir e diz como instalar.
+- "Reabrir agora" (troca de idioma) no NewzEditor.exe passava as opções do Java como se fossem do editor: arrumado.
+- Teste com o arquivo final, extraído em uma pasta vazia fora do projeto, com o PATH só do Windows: autoteste no próprio `NewzEditor.exe`, com criar projeto, importar, cortar, legenda e exportar em MP4.
+- Defender: nenhuma ameaça. Busca nos 12.562 itens de dentro do arquivo (nome de usuário, nome do PC, caminhos, projetos, e-mails e chaves): nada.
+- Não testado: um computador de outra pessoa, sem placa NVIDIA. O aviso do Windows para programa sem assinatura é esperado.
+
+## 22/12/2026 (50): volume em decibéis até +40, efeitos na voz e botão Selecionar
+
+Pedido: aumentar o som bem além do limite antigo (200 % = +6 dB), em decibéis com o 0 no meio; efeitos na voz; e um botão para escolher uma área da timeline sem segurar Ctrl.
+
+- **Volume** de −40 a +40 dB (formato v14). Acima do original os picos são segurados em −1 dB. Prévia × MP4: diferença de no máximo 0,8 dB (em +30 dB; nos outros, até 0,1) e 0 ms no tempo.
+- **Efeitos** (11, com força de 0 a 100): os mesmos filtros na prévia e no MP4 (`io/VoiceFilters.java`), sem mudar o tempo do trecho.
+- **Selecionar** (tecla A): a caixa começa até em cima de um trecho, o clique põe ou tira, Esc sai.
+- O MP4 sai nivelado: aumentar todos os trechos juntos não deixa o vídeo mais alto.
+
 ## 22/12/2026 (49): "Failed to launch JVM" ao fechar o editor
 
 O editor abria e funcionava, mas ao fechar aparecia "Failed to launch JVM". Defeito da entrega 48: o desligamento roda duas vezes (no X da janela e quando o JavaFX termina), e o `PcVolume` não aceitava ser fechado de novo. O erro solto fazia o programa terminar com código 1, e o lançador do Windows mostra essa mensagem para qualquer erro. Nada se perdia: a primeira passada já tinha desligado tudo.
@@ -119,7 +139,7 @@ Em troca: tocando, a imagem em tela cheia vem da cópia leve (até 1280 de largu
 
 178 testes automáticos OK. Autoteste completo no `NewzEditor.exe` final: 414 OK, nenhuma falha. Memória do editor parado, duas cópias de cada versão abertas juntas: 274 a 281 MB na nova, 277 e 278 MB na anterior (igual). Não testado: mouse de verdade, ouvir o som, fone Bluetooth e a tela cheia num projeto comprido de verdade.
 
-## 21/12/2026 (44): os 10 bugs do teste com "Fazendo casa Jorge e Sérgio" e a exportação demorada
+## 21/12/2026 (44): os 10 bugs do teste com um vídeo de 17 min e a exportação demorada
 
 Provado numa cópia do projeto (16:47, 174 trechos, 1080p60, 24 textos, 14 efeitos), com hard link das mídias.
 
@@ -145,7 +165,7 @@ Provado numa cópia do projeto (16:47, 174 trechos, 1080p60, 24 textos, 14 efeit
 - **Prévia de onde vai cair**: o item aparece no lugar, com o tamanho, a imagem (ou onda) e o começo; na principal os trechos seguintes já abrem espaço; faixa nova abre o vão dela.
 - **Visual novo** (sem degradê, roxo da EMGN) e **Clássico** em Configurações > Aparência > Visual. Defeito achado na revisão: trocar de visual e voltar perdia a cor de destaque escolhida; corrigido e com prova.
 - **Tela cheia**: saiu o botão "Prévia"; o botão ao lado do tempo (e Ctrl+P) abre direto em tela cheia; Esc, F ou duplo clique voltam.
-- **Visor ruim**: os quadros tinham 960 px e eram esticados para uns 1.350. Tocando, agora vêm na largura do visor (até 1280); parado, o visor mostra o quadro do **arquivo original** no tamanho da tela (ideia do Concat). SSIM contra o original (8 s do virei-muie, visor de 1354 px): 0,881 antes, 0,889 tocando.
+- **Visor ruim**: os quadros tinham 960 px e eram esticados para uns 1.350. Tocando, agora vêm na largura do visor (até 1280); parado, o visor mostra o quadro do **arquivo original** no tamanho da tela (ideia do Concat). SSIM contra o original (8 s do projeto dublado, visor de 1354 px): 0,881 antes, 0,889 tocando.
 - **Imagem atrás do som depois de recomeçar a leitura**: 320 a 370 ms; o leitor novo agora começa à frente o tanto que ele demora a abrir: 22 a 55 ms (até 135 ms com o computador ocupado).
 - **Memória** (pedido: "quase 1 GB sem fazer nada"): do print de 812 MB, uns 470 MB eram do Gradle, que ficava aberto depois do `gradlew run`; agora ele fecha em 1 min. O editor, com o mesmo projeto parado: 295 → 243 MB; em uso (partes tocar, som, texto): média 400 → 329 MB, pico 517 → 449 MB. Parado 2 min, o ffmpeg da prévia (uns 90 MB) também é fechado.
 - **Nome e logo no Windows**: `.\gradlew.bat run` abre o `NewzEditor.exe` (antes era o `java.exe`, "OpenJDK Platform binary").
@@ -154,13 +174,13 @@ Provado numa cópia do projeto (16:47, 174 trechos, 1080p60, 24 textos, 14 efeit
 
 ## 21/12/2026 (42): caça de bugs (imagem atrasando no MP4, janela parada esperando o disco)
 
-- Pesquisa nos defeitos comuns de editores abertos (fórum do Shotcut, Kdenlive, OpenShot "Start of image sequence is shown at end", ffmpeg trac 6664): perda de sincronia em vídeo VFR, cortes andando, fim de trecho aparecendo no lugar do próximo. Os vídeos dos projetos do usuário são todos de quadros fixos (30/60); os 270 pares de áudio vinculado do virei-muie e do resenhando estão alinhados.
-- **MP4 com a imagem atrasando (o "quadro do começo aparecendo no fim")**: no virei-muie, o último quadro do c57 ficava parado 0,3 s depois do corte e o c59 entrava atrasado. Medida pelas trocas de cena do MP4: +17 ms no começo, crescendo até +296 ms no último corte; o `-t` do fim escondia isso (cortava o último trecho), por isso o MP4 tinha o tamanho certo. Duas causas: (1) cada trecho guardava até um quadro a mais (`trim=duration`): agora a imagem vai do quadro do começo ao do fim na régua da timeline inteira (`Exporter.frameEnd`, `frameBaseMs` nos blocos e na Prévia do vídeo inteiro); (2) o concat só começa o próximo trecho quando o mais comprido (imagem ou som) acaba, e o som era cortado no tempo exato: agora o som de cada trecho tem o tamanho da imagem em quadros (`Exporter.audioLen`). Depois: todos os cortes do virei-muie a até meio quadro (−15 a +17 ms; c59 em −4 ms).
+- Pesquisa nos defeitos comuns de editores abertos (fórum do Shotcut, Kdenlive, OpenShot "Start of image sequence is shown at end", ffmpeg trac 6664): perda de sincronia em vídeo VFR, cortes andando, fim de trecho aparecendo no lugar do próximo. Os vídeos dos projetos do usuário são todos de quadros fixos (30/60); os 270 pares de áudio vinculado do projeto dublado e do projeto da gravação estão alinhados.
+- **MP4 com a imagem atrasando (o "quadro do começo aparecendo no fim")**: no projeto dublado, o último quadro do c57 ficava parado 0,3 s depois do corte e o c59 entrava atrasado. Medida pelas trocas de cena do MP4: +17 ms no começo, crescendo até +296 ms no último corte; o `-t` do fim escondia isso (cortava o último trecho), por isso o MP4 tinha o tamanho certo. Duas causas: (1) cada trecho guardava até um quadro a mais (`trim=duration`): agora a imagem vai do quadro do começo ao do fim na régua da timeline inteira (`Exporter.frameEnd`, `frameBaseMs` nos blocos e na Prévia do vídeo inteiro); (2) o concat só começa o próximo trecho quando o mais comprido (imagem ou som) acaba, e o som era cortado no tempo exato: agora o som de cada trecho tem o tamanho da imagem em quadros (`Exporter.audioLen`). Depois: todos os cortes do projeto dublado a até meio quadro (−15 a +17 ms; c59 em −4 ms).
 - Teste novo `ExportDriftTest.cadaQuadroNoLugarCerto`: mídia com o número do quadro no brilho, 40 cortes; confere que todo quadro do MP4 é o quadro pedido (±1). Sem a correção ele falha.
 - Janela parando para perguntar ao disco se o arquivo existe (timeline e vídeos por cima, achado em `travadas.log`): `io/FileExists` reconfere por fora e avisa quando muda.
 - Abrir projeto com mídias sumidas: a procura roda por fora e mostra um aviso só com a lista (antes, uma janela por arquivo, com a janela parada).
 - Pastas vinculadas na biblioteca listam por fora.
-- Fase nova do autoteste `fimdetrecho` com o projeto `testes/fim-de-trecho/`: a camada por cima segue a agulha e some no fim; a principal mostra o trecho certo e nunca volta. Passou no projeto de teste e numa cópia do virei-muie.
+- Fase nova do autoteste `fimdetrecho` com o projeto `testes/fim-de-trecho/`: a camada por cima segue a agulha e some no fim; a principal mostra o trecho certo e nunca volta. Passou no projeto de teste e numa cópia do projeto dublado.
 - `gradlew test` OK; autoteste completo PASSOU (360 itens OK; a prova da pasta vinculada agora espera a pasta ser lida por fora).
 
 ## 21/12/2026 (41): prévia em blocos com "Ajustar cores"
@@ -171,7 +191,7 @@ Provado numa cópia do projeto (16:47, 174 trechos, 1080p60, 24 textos, 14 efeit
 
 ## 21/12/2026 (40): lerdeza ao cortar, Delete, copiar/colar, cores na prévia e recorte (v13)
 
-- Lerdeza (pedido do usuário, `travadas.log` com paradas de 3 a 5 s ao dividir, apagar e arrastar): era o `LinkedAudio.find` refazendo contas de arquivo para cada par. Com cache por par e por arquivo: no "resenhando" (273 itens, 156 vínculos) achar os vínculos leva 3 ms e dividir + seguir, 15 ms.
+- Lerdeza (pedido do usuário, `travadas.log` com paradas de 3 a 5 s ao dividir, apagar e arrastar): era o `LinkedAudio.find` refazendo contas de arquivo para cada par. Com cache por par e por arquivo: no projeto da gravação (273 itens, 156 vínculos) achar os vínculos leva 3 ms e dividir + seguir, 15 ms.
 - "Seleciono um vídeo e apaga tudo": a escolha antiga de vários itens continuava depois de um clique simples. Agora o clique deixa só aquele item (e o bloco dele). Apagar um vídeo numa cópia em memória: some só ele e os sons vinculados.
 - Som com o mesmo tamanho do vídeo e alinhado já vem vinculado (inclusive a dublagem); desvincular pelo botão direito ou Ctrl+L. Testes atualizados.
 - Imagem pode ir para a faixa principal arrastando.
@@ -183,10 +203,10 @@ Provado numa cópia do projeto (16:47, 174 trechos, 1080p60, 24 textos, 14 efeit
 
 ## 17/12/2026 (39): imagem da prévia pelo ffmpeg (etapa B da prévia nova)
 
-- Defeito do usuário (projeto "resenhando", 1080p60 com quadro-chave a cada 4,2 s): a imagem travava, repetia e pulava 4 s. Reproduzido numa cópia: parada de 5,9 s num corte e mais 3 perto de 1 s, com o MediaPlayer do JavaFX.
+- Defeito do usuário (projeto da gravação, 1080p60 com quadro-chave a cada 4,2 s): a imagem travava, repetia e pulava 4 s. Reproduzido numa cópia: parada de 5,9 s num corte e mais 3 perto de 1 s, com o MediaPlayer do JavaFX.
 - `io/FrameReader`: ffmpeg lê da cópia leve (ou do original enquanto ela não fica pronta) a partir do ponto, em BGRA até 960 px de largura, 30 quadros/s, fila de 12 quadros à frente. `PreviewPlayer` foi refeito: sem MediaPlayer na principal; a cada quadro da tela a agulha vem do relógio do som e a imagem é a do instante certo (quadro atrasado é pulado). Próximo trecho lido 1,5 s antes do corte; leitor sem quadro por 0,7 s é recomeçado (anota no diário).
 - O teste de parada comparava a imagem em miniatura e acusava parada falsa em gravação de tela parada; agora confere se chegou quadro novo (instante do original mostrado).
-- Cópia do resenhando, 60 s do começo: 0 paradas; som × imagem mediana 7 ms, pior 17 ms. Autoteste completo PASSOU (corte para c2 com imagem em 0 ms); `gradlew test` OK.
+- Cópia do projeto da gravação, 60 s do começo: 0 paradas; som × imagem mediana 7 ms, pior 17 ms. Autoteste completo PASSOU (corte para c2 com imagem em 0 ms); `gradlew test` OK.
 
 ## 16/12/2026 (38): motor de som da prévia (etapa A da prévia nova)
 
@@ -195,7 +215,7 @@ Provado numa cópia do projeto (16:47, 174 trechos, 1080p60, 24 textos, 14 efeit
 - Tentativa descartada: acelerar a imagem com `setRate` para alcançar o som deixou o tempo do vídeo aos trancos (diferença subindo e descendo 70–100 ms). Sem ela, tocando direto a imagem fica 20–30 ms atrás do som.
 - Depois de cada corte a imagem ficava ~0,19 s atrás: o reserva agora arranca 200 ms antes do corte (`PREROLL_MS`). Imagem a mais de 0,25 s do som é recolocada (no máx. a cada 1,5 s).
 - Defeito achado e corrigido no caminho: com a imagem presa num corte, a agulha parava junto (andou 2 s em 40 s); agora anda sempre pelo relógio do som.
-- Fase "congela" numa cópia do virei-muie (40 s a partir de 0:15): agulha 39,97 s em 40 s; som × imagem mediana 50 ms, 90 % até 190 ms, pior 350 ms; 1 parada de imagem de 1,1 s na passagem da intro para o vídeo (já existia antes); 4 recolocações.
+- Fase "congela" numa cópia do projeto dublado (40 s a partir de 0:15): agulha 39,97 s em 40 s; som × imagem mediana 50 ms, 90 % até 190 ms, pior 350 ms; 1 parada de imagem de 1,1 s na passagem da intro para o vídeo (já existia antes); 4 recolocações.
 - Autoteste: fase nova "MOTOR DE SOM" (relógio nunca volta, anda no ritmo) e música pelo motor (soa no trecho todo, calada fora, sem player próprio); a prova do pulo agora aceita até 0,25 s (vem logo após um defeito imitado). Completo PASSOU; `gradlew test` OK.
 
 ## 16/12/2026 (37): cópia "intra" para todo vídeo, clicar no texto da prévia e diário da prévia
@@ -205,11 +225,11 @@ Provado numa cópia do projeto (16:47, 174 trechos, 1080p60, 24 textos, 14 efeit
 - Diário da prévia: imagem parada ≥ 0,5 s tocando vai para `previa-travadas.log` (hora, instante, trecho, mídia), sem o usuário precisar gravar.
 - Clicar num texto da prévia escolhe ele e abre o painel Texto (`TextRenderer.bounds`, `TextLayer.textAt`); vídeo e imagem já eram escolhidos pelo clique.
 - Mão "bugada" (print): comparada no original e na cópia: o borrado já está na gravação; a cópia fica só um pouco mais macia. O MP4 sai do original.
-- Autoteste completo: 1ª rodada falhou só em "tocar de novo no fim volta do começo" (oscila); 2ª com a cópia nova PASSOU. Fase "congela" numa cópia do virei-muie, 40 s a partir de 0:15: uma parada de 895 ms na passagem da intro para o vídeo (0:15,8); depois disso 0 paradas acima de 0,5 s.
+- Autoteste completo: 1ª rodada falhou só em "tocar de novo no fim volta do começo" (oscila); 2ª com a cópia nova PASSOU. Fase "congela" numa cópia do projeto dublado, 40 s a partir de 0:15: uma parada de 895 ms na passagem da intro para o vídeo (0:15,8); depois disso 0 paradas acima de 0,5 s.
 
 ## 16/12/2026 (36): cópia leve antiga refeita e painéis valendo para vários itens
 
-- Gravação do usuário (27 s, "virei-muie"): tocou liso de 0:34,8 a 0:43,9 (o usuário pausou); ao clicar em 0:17 a prévia mostrou por ~0,25 s a imagem antiga e depois a certa; tocou até 0:28,8 com 2 paradas de imagem de ~0,5 s (0:26 e 0:28) no meio do trecho c5. Causa: o projeto usava uma cópia leve feita antes da correção (1280×720, **60 quadros**); a cópia existente é reaproveitada.
+- Gravação do usuário (27 s, projeto dublado): tocou liso de 0:34,8 a 0:43,9 (o usuário pausou); ao clicar em 0:17 a prévia mostrou por ~0,25 s a imagem antiga e depois a certa; tocou até 0:28,8 com 2 paradas de imagem de ~0,5 s (0:26 e 0:28) no meio do trecho c5. Causa: o projeto usava uma cópia leve feita antes da correção (1280×720, **60 quadros**); a cópia existente é reaproveitada.
 - A cópia de vídeo agora tem nome novo (`…-p2.mp4`, `PreviewCopies.COPY_TAG`): a antiga é refeita no jeito novo (30 quadros, chave a cada 0,5 s) e apagada.
 - Fade, Cores/filtros e Velocidade valem para todos os itens escolhidos (como o volume); os painéis mostram "N itens escolhidos".
 - Autoteste: 4 itens novos (fade, cores, velocidade dos 3 escolhidos e os Ctrl+Z); completo PASSOU; `gradlew test` OK.
@@ -220,7 +240,7 @@ Provado numa cópia do projeto (16:47, 174 trechos, 1080p60, 24 textos, 14 efeit
 - Formato v12: `"unlinked": true` no trecho de um áudio separado ("… (áudio N).m4a") faz ele andar sozinho. No editor: botão direito no item > Desvincular / Vincular áudio e vídeo (atalho Ctrl+L). Os itens vinculados ganham uma correntinha na timeline.
 - Dois jeitos de apagar (botão direito no item): Apagar (Delete: o item e o que está vinculado a ele) e Apagar tudo neste pedaço (Shift+Delete: tudo no tempo do item, em todas as faixas destravadas; o que vem depois, como textos, música, efeitos e marcadores, anda para trás junto).
 - Defeito antigo: dividir no cursor em cima de um texto deixava a 2ª metade sem o texto. Agora as duas metades ficam com o texto (a animação de saída vai com o fim).
-- `gradlew test` OK (teste novo `FormatV12Test`); autoteste completo PASSOU (Shift+Delete com o texto de depois andando junto, e Ctrl+Z); o projeto "virei-muie" valida OK.
+- `gradlew test` OK (teste novo `FormatV12Test`); autoteste completo PASSOU (Shift+Delete com o texto de depois andando junto, e Ctrl+Z); o projeto dublado valida OK.
 
 ## 15/12/2026 (34): a dublagem não vai junto, Shift+clique, volume de vários e barra das faixas
 
@@ -228,12 +248,12 @@ Provado numa cópia do projeto (16:47, 174 trechos, 1080p60, 24 textos, 14 efeit
 - Shift+clique num item escolhe do último item clicado até ele (na mesma faixa, ou nas faixas entre os dois).
 - Volume no painel Áudio com vários itens escolhidos: vale para todos (um passo do desfazer); o painel mostra "N itens escolhidos".
 - A barrinha de 4 px à direita das faixas virou uma barra de verdade (14 px) que dá para arrastar.
-- Desempenho numa cópia do "virei-muie" (192 itens): 73 quadros/s tocando, timeline em 2,5 ms.
+- Desempenho numa cópia do projeto dublado (192 itens): 73 quadros/s tocando, timeline em 2,5 ms.
 - Autoteste: fase nova "SHIFT+CLIQUE, VOLUME DE VÁRIOS E BARRA DAS FAIXAS"; completo PASSOU (uma rodada antes falhou em 2 itens de tempo da prévia com outras janelas do editor abertas); `gradlew test` OK.
 
 ## 15/12/2026 (33): prévia travando com vídeo 1080p 60 quadros
 
-- Gravação do usuário (projeto "virei-muie"): a agulha andava e a imagem ficava parada de 1 a 2,5 s (ex.: 0:41,4 a 0:43,9 e 1:00,4 a 1:02,6) e depois pulava. O vídeo principal é 1080p 60 quadros, 18 Mbps, com quadro-chave a cada ~4 s, cortado em ~60 trechos: a cada corte o player lia desde o último quadro-chave.
+- Gravação do usuário (projeto dublado): a agulha andava e a imagem ficava parada de 1 a 2,5 s (ex.: 0:41,4 a 0:43,9 e 1:00,4 a 1:02,6) e depois pulava. O vídeo principal é 1080p 60 quadros, 18 Mbps, com quadro-chave a cada ~4 s, cortado em ~60 trechos: a cada corte o player lia desde o último quadro-chave.
 - Agora vídeo maior que 1280×720 (principal ou por cima) toca na prévia por uma cópia leve em `.newz-cache/previa/` (até 720p, 30 quadros, quadro-chave a cada 0,5 s; pela placa NVIDIA quando existe, ~35 s para 5 min de vídeo). O MP4 continua saindo do original. `PreviewCopies.heavy`.
 - Fase "congela" na cópia do projeto (a partir de 0:38, 40 s): maior parada da imagem 399 ms, nenhuma acima de 0,5 s, PASSOU. A fase agora espera a cópia leve ficar pronta (`waitCopies`).
 - `gradlew test` OK; autoteste completo PASSOU.

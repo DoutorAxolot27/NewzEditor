@@ -15,7 +15,7 @@ public enum PerfProfile {
     MAXIMO;
 
     public static final String PREF = "desempenho";
-    private static final Preferences PREFS = Preferences.userRoot().node("com/emgn/newzeditor/ui");
+    private static final Preferences PREFS = AppFolder.prefs();
     private static volatile PerfProfile forced;
 
     /** "auto", "leve", "normal" ou "maximo". */

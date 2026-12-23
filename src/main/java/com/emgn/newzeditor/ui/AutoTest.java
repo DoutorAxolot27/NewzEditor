@@ -1680,10 +1680,16 @@ final class AutoTest {
             return app.project.trackOf(o).id.equals(tr) && o.timelineStartMs != null && o.timelineStartMs >= 1000 && o.timelineStartMs < 5000;
         });
         check(range, "clique no 1º e Shift+clique no 3º escolhe do 1º ao 3º (" + tv.selection() + ")");
-        app.previewClipVolume(ids[1], 30); // arrastando a régua do painel Áudio
-        app.setClipVolume(ids[1], 40);      // soltou
+        app.previewClipVolume(ids[1], 0.3); // arrastando a régua do painel Áudio
+        app.setClipVolume(ids[1], 0.4);      // soltou
         boolean all = java.util.Arrays.stream(ids).allMatch(id -> Double.valueOf(0.4).equals(app.project.clip(id).volume));
-        check(all, "o volume vale para os 3 escolhidos (40 %)");
+        check(all, "o volume vale para os 3 escolhidos (-8 dB)");
+        String beforeVoice = ProjectFile.toJson(app.project);
+        app.selectClip(ids[1]);
+        app.audioPanel.effects.get("robot").fire();
+        check(java.util.Arrays.stream(ids).allMatch(id -> new Project.VoiceFx("robot", null).equals(app.project.clip(id).voice)), "o efeito na voz vale para os 3 escolhidos");
+        app.undo();
+        check(ProjectFile.toJson(app.project).equals(beforeVoice), "e um Ctrl+Z tira dos 3");
         // fade, cores e velocidade também valem para os 3 (cada um é um passo do desfazer)
         String afterVol = ProjectFile.toJson(app.project);
         app.setClipFades(ids[1], 300, 200);
@@ -1803,6 +1809,26 @@ final class AutoTest {
             check(tv.selection().isEmpty(), "clicar no vazio da faixa tira a escolha (" + tv.selection() + ")");
             tv.boxForTest(tv.xOf(200), top, tv.xOf(xs2 + 3000), bottom);
             check(tv.selection().equals(java.util.Set.of(xid, oid)), "arrastar no vazio (sem tecla) faz a caixa que escolhe os dois (" + tv.selection() + ")");
+            // botão Selecionar: a caixa começa até em cima de um trecho, o clique põe e tira, e nada sai do lugar
+            tv.clickForTest(tv.xOf(200), top, false, false, 1);
+            String beforeSelect = ProjectFile.toJson(app.project);
+            app.selectButton.fire();
+            check(tv.selectMode() && app.selectButton.isSelected(), "botão Selecionar liga o modo de escolher área");
+            tv.boxForTest(tv.xOf(xs2 + 2000), tv.yOf(tx), tv.xOf(os2 + 200), tv.yOf(vo));
+            check(tv.selection().containsAll(java.util.Set.of(xid, oid)) && ProjectFile.toJson(app.project).equals(beforeSelect),
+                    "arrastar começando em cima do texto escolhe os dois e não move nada (" + tv.selection() + ")");
+            shot("prova-selecionar.png");
+            tv.clickForTest(tv.xOf(xs2 + 1000), tv.yOf(tx), false, false, 1);
+            boolean out = !tv.selection().contains(xid) && tv.selection().contains(oid);
+            tv.clickForTest(tv.xOf(xs2 + 1000), tv.yOf(tx), false, false, 1);
+            check(out && tv.selection().containsAll(java.util.Set.of(xid, oid)), "clicar no texto tira ele da escolha, e de novo põe (" + tv.selection() + ")");
+            tv.dragForTest(tv.xOf(xs2 + 1000), tv.yOf(tx), tv.xOf(xs2 + 1500), tv.yOf(tx), true);
+            long dx = app.project.clip(xid).timelineStartMs - xs2, dov = app.project.clip(oid).timelineStartMs - os2;
+            check(dx > 300 && dx == dov, "arrastar um dos escolhidos leva os dois juntos (" + dx + " e " + dov + " ms)");
+            app.undo();
+            app.stage.getScene().getRoot().fireEvent(new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_PRESSED, "", "", KeyCode.ESCAPE, false, false, false, false));
+            check(!tv.selectMode() && !app.selectButton.isSelected(), "Esc desliga o Selecionar");
+            tv.boxForTest(tv.xOf(200), top, tv.xOf(xs2 + 3000), bottom);
             app.deleteSelected();
             check(app.project.clip(xid) == null && app.project.clip(oid) == null, "Delete apaga os itens escolhidos");
             check(app.project.track(tx) == null && app.project.track(vo) == null, "e as faixas que ficaram vazias somem");
@@ -3134,26 +3160,44 @@ final class AutoTest {
             app.tabs.getSelectionModel().select(EditorApp.AUDIO_TAB);
             app.selectClip(cid);
             check(app.audioRailB != null && !app.audioRailB.isDisabled(), "com um trecho escolhido, o ícone Áudio fica aceso");
-            app.audioPanel.volume.setValue(50);
-            check(Double.valueOf(0.5).equals(app.project.clip(cid).volume), "régua de volume em 50 % grava 0.5 no trecho " + cid);
+            app.audioPanel.volume.setValue(-6);
+            final Double half = com.emgn.newzeditor.model.Decibels.toVolume(-6);
+            check(half.equals(app.project.clip(cid).volume), "régua de volume em -6 dB grava " + half + " no trecho " + cid);
             app.audioPanel.mute.fire();
             boolean muted = Double.valueOf(0.0).equals(app.project.clip(cid).volume);
             app.audioPanel.mute.fire();
-            check(muted && Double.valueOf(0.5).equals(app.project.clip(cid).volume), "mudo zera e o 2º clique volta para 50 %");
-            shot("prova-painel-audio.png");
+            check(muted && half.equals(app.project.clip(cid).volume), "mudo zera e o 2º clique volta para -6 dB");
             press(KeyCode.Z, "ctrl"); press(KeyCode.Z, "ctrl"); press(KeyCode.Z, "ctrl");
             check(java.util.Objects.equals(volStart, app.project.clip(cid).volume), "Ctrl+Z 3× volta o volume de antes");
             // arrastando a régua: o som muda na hora (a prévia já usa o valor novo); ao soltar vira um passo só do desfazer
             app.audioPanel.volume.setValueChanging(true);
+            app.audioPanel.volume.setValue(-20);
+            boolean live = Math.abs(app.mainVolume(app.project.clip(cid)) - 0.1) < 0.001;
             app.audioPanel.volume.setValue(30);
-            boolean live = Math.abs(app.mainVolume(app.project.clip(cid)) - 0.3) < 0.001;
-            app.audioPanel.volume.setValue(40);
-            boolean live2 = Math.abs(app.mainVolume(app.project.clip(cid)) - 0.4) < 0.001;
+            boolean live2 = Math.abs(app.mainVolume(app.project.clip(cid)) - 31.62278) < 0.001;
             app.audioPanel.volume.setValueChanging(false);
-            check(live && live2 && Double.valueOf(0.4).equals(app.project.clip(cid).volume),
-                    "arrastando a régua, a prévia ouve o volume na hora (30 % → 40 %) e ao soltar grava 40 %");
+            check(live && live2 && Double.valueOf(31.62278).equals(app.project.clip(cid).volume),
+                    "arrastando a régua, a prévia ouve o volume na hora (-20 dB → +30 dB) e ao soltar grava +30 dB");
             press(KeyCode.Z, "ctrl");
             check(java.util.Objects.equals(volStart, app.project.clip(cid).volume), "um Ctrl+Z desfaz o arrasto inteiro");
+            // escrever o número e os efeitos na voz
+            String beforeAudio = ProjectFile.toJson(app.project);
+            app.audioPanel.number.setText("-7,5");
+            app.audioPanel.number.fireEvent(new javafx.event.ActionEvent());
+            boolean typed = com.emgn.newzeditor.model.Decibels.of(app.project.clip(cid).volume) == -7.5;
+            app.audioPanel.number.setText("abc");
+            app.audioPanel.number.fireEvent(new javafx.event.ActionEvent());
+            check(typed && com.emgn.newzeditor.model.Decibels.of(app.project.clip(cid).volume) == -7.5 && app.audioPanel.number.getText().contains("7"),
+                    "escrever -7,5 no campo vale; \"abc\" não muda nada (" + app.audioPanel.number.getText() + ")");
+            app.audioPanel.effects.get("cave").fire();
+            app.audioPanel.amount.setValue(80);
+            check(new Project.VoiceFx("cave", 80.0).equals(app.project.clip(cid).voice) && app.audioPanel.effects.get("cave").isSelected()
+                    && !app.audioPanel.effects.get("").isSelected(), "efeito Caverna com força 80 % no trecho " + cid);
+            shot("prova-painel-audio.png");
+            app.audioPanel.effects.get("").fire();
+            check(app.project.clip(cid).voice == null, "\"Sem efeito\" tira o efeito");
+            for (int i = 0; i < 6 && !ProjectFile.toJson(app.project).equals(beforeAudio); i++) app.undo();
+            check(ProjectFile.toJson(app.project).equals(beforeAudio), "Ctrl+Z volta o áudio de antes");
 
             // tocar no meio da linha da timeline, com voltar/avançar 5 s dos lados
             javafx.scene.layout.Region transport = (javafx.scene.layout.Region) app.playButton.getParent();

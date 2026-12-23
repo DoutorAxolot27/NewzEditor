@@ -83,7 +83,7 @@ public final class ProjectValidator {
             checkId(t.id, tw, trackIds, out);
             if (t.main && t.kind != Project.TrackKind.VIDEO)
                 out.add(Problem.error(Kind.STRUCTURE, tw, "a faixa principal precisa ser de vídeo (kind \"video\")"));
-            checkVolume(t.volume, tw, out);
+            checkVolume(t.volume, 2, tw, out);
             if (!t.main && !t.clips.isEmpty()) {
                 long mainEnd = new com.emgn.newzeditor.model.Timeline(p).mainTotalMs();
                 for (Project.Clip c : t.clips)
@@ -128,7 +128,15 @@ public final class ProjectValidator {
                     out.add(Problem.error(Kind.RANGE, w, "sourceOutMs (" + c.sourceOutMs
                             + ") passa da duração da mídia " + c.mediaId + " (" + dur + ")"));
                 checkColor(c.color, w, out);
-                checkVolume(c.volume, w, out);
+                checkVolume(c.volume, com.emgn.newzeditor.model.Decibels.MAX_VOLUME, w, out);
+                if (c.voice != null) {
+                    if (!Project.VoiceFx.EFFECTS.contains(c.voice.effect))
+                        out.add(Problem.error(Kind.RANGE, w + ".voice", "effect \"" + c.voice.effect + "\" não existe (use " + String.join(", ", Project.VoiceFx.EFFECTS) + ")"));
+                    if (!(c.voice.amount() >= 0 && c.voice.amount() <= 100))
+                        out.add(Problem.error(Kind.RANGE, w + ".voice", "amount precisa ficar entre 0 e 100 (veio " + c.voice.amount + ")"));
+                    if (m != null && MediaPaths.anyLength(m.path))
+                        out.add(Problem.error(Kind.STRUCTURE, w, "imagem não tem som: tire \"voice\""));
+                }
                 if (c.speed != null) {
                     if (!(c.speed >= Project.Clip.MIN_SPEED && c.speed <= Project.Clip.MAX_SPEED))
                         out.add(Problem.error(Kind.RANGE, w, "speed precisa ficar entre 0.25 e 4 (veio " + c.speed + ")"));
@@ -324,9 +332,9 @@ public final class ProjectValidator {
         if (!(c.hue >= -180 && c.hue <= 180)) out.add(Problem.error(Kind.RANGE, w + ".color", "hue precisa ficar entre -180 e 180 (veio " + c.hue + ")"));
     }
 
-    private static void checkVolume(Double v, String where, List<Problem> out) {
-        if (v != null && !(v >= 0 && v <= 2))
-            out.add(Problem.error(Kind.RANGE, where, "volume precisa ficar entre 0 (mudo) e 2 (dobro); 1 é o original (veio " + v + ")"));
+    private static void checkVolume(Double v, double max, String where, List<Problem> out) {
+        if (v != null && !(v >= 0 && v <= max))
+            out.add(Problem.error(Kind.RANGE, where, "volume precisa ficar entre 0 (mudo) e " + (max == 2 ? "2 (dobro)" : "100 (+40 dB)") + "; 1 é o original (veio " + v + ")"));
     }
 
     /** Numa faixa extra, dois trechos não podem ocupar o mesmo tempo. */

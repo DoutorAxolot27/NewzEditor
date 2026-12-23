@@ -1,0 +1,21 @@
+O que vem junto do NewzEditor e a licença de cada parte
+=======================================================
+
+FFmpeg (pasta ffmpeg: ffmpeg.exe e ffprobe.exe)
+  Licença: GNU GPL versão 3. Texto em ffmpeg\LICENSE.
+  São os programas da "full build" de www.gyan.dev, sem nenhuma mudança. O NewzEditor só os chama, como programas à parte.
+  Código-fonte: o endereço do código do FFmpeg e a versão de cada biblioteca estão em ffmpeg\README.txt.
+  Página da build: https://www.gyan.dev/ffmpeg/builds/   Projeto: https://ffmpeg.org
+
+Java (pasta runtime): Eclipse Temurin 21, OpenJDK
+  Licença: GNU GPL versão 2 com a exceção Classpath. Textos em runtime\legal.
+  Código-fonte: https://github.com/adoptium/jdk21u
+
+JavaFX 17 (app\javafx-*.jar)
+  Licença: GNU GPL versão 2 com a exceção Classpath (os mesmos textos de runtime\legal\java.base).
+  Traz partes do GStreamer e da GLib, com licença GNU LGPL 2.1 (licencas\LGPL-2.1.txt).
+  Código-fonte: https://github.com/openjdk/jfx17u
+
+Gson (app\gson-*.jar) e Error Prone annotations (app\error_prone_annotations-*.jar), do Google
+  Licença: Apache 2.0 (licencas\Apache-2.0.txt).
+  Código-fonte: https://github.com/google/gson e https://github.com/google/error-prone

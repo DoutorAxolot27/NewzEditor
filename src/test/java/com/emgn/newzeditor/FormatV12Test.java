@@ -21,8 +21,8 @@ class FormatV12Test {
     static String v12(String unlinked) {
         return """
             {"format":"newzeditor-project","formatVersion":12,"timeUnit":"ms",
-             "media":[{"id":"m1","path":"midia/Virei mulher.mp4","durationMs":20000},
-                      {"id":"m5","path":"midia/Virei mulher (áudio 2).m4a","durationMs":19990},
+             "media":[{"id":"m1","path":"midia/dublado.mp4","durationMs":20000},
+                      {"id":"m5","path":"midia/dublado (áudio 2).m4a","durationMs":19990},
                       {"id":"m2","path":"midia/voz.m4a","durationMs":19990},
                       {"id":"m9","path":"midia/musica.mp3","durationMs":60000}],
              "tracks":[
@@ -52,7 +52,7 @@ class FormatV12Test {
         assertTrue(pr.stream().noneMatch(Problem::isError), pr.toString());
         assertEquals(Boolean.TRUE, p.clip("jg1").unlinked);
         String out = ProjectFile.toJson(p);
-        assertTrue(out.contains("\"unlinked\": true") && out.contains("\"formatVersion\": 13"), out);
+        assertTrue(out.contains("\"unlinked\": true") && out.contains("\"formatVersion\": 14"), out);
         assertEquals(out, ProjectFile.toJson(ProjectFile.parse(out, new ArrayList<>())));
         // só na v12
         String inV11 = FormatV2Test.problems(json.replace("\"formatVersion\":12", "\"formatVersion\":11")).toString();

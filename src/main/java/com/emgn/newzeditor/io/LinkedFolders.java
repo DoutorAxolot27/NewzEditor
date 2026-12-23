@@ -44,7 +44,7 @@ public final class LinkedFolders {
 
     /** O arquivo ao lado do editor (pasta onde ele roda). */
     public static Path defaultFile() {
-        return Path.of(FILE).toAbsolutePath().normalize();
+        return AppFolder.resolve(FILE);
     }
 
     public Path file() { return file; }

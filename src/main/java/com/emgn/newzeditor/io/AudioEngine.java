@@ -48,8 +48,11 @@ public final class AudioEngine implements AutoCloseable {
     private static final int BLOCK = 1024; // ~21 ms por bloco
     private static final AudioFormat FORMAT = new AudioFormat(RATE, 16, 2, true, false);
 
-    /** Um trecho que soa: onde fica na timeline e de onde vem o som. */
-    private record Voice(Project.Track track, Project.Clip clip, long startFrame, long frames, String pcm, long srcFrame) {}
+    /**
+     * Um trecho que soa: onde fica na timeline e de onde vem o som. {@code plain} é o mesmo trecho sem o efeito de voz
+     * (toca enquanto o som com efeito não fica pronto, em vez de silêncio).
+     */
+    private record Voice(Project.Track track, Project.Clip clip, long startFrame, long frames, String pcm, long srcFrame, String plain, long plainFrame) {}
 
     /** Som cru de um arquivo (ou de um pedaço com velocidade), pronto para ler. */
     private record Pcm(ShortBuffer samples, long frames) {}
@@ -125,6 +128,7 @@ public final class AudioEngine implements AutoCloseable {
         long here = positionMs() * RATE / 1000;
         out.sort(Comparator.comparingLong(v -> Math.abs(v.startFrame - here)));
         for (Voice v : out) request(v, p, dir);
+        dropOldEffects();
     }
 
     private void add(List<Voice> out, Project p, Path dir, Project.Track t, Project.Clip c, long tlStartMs) {
@@ -135,10 +139,50 @@ public final class AudioEngine implements AutoCloseable {
         String base = keys.computeIfAbsent(f, AudioEngine::keyOf); // o mesmo arquivo aparece em muitos trechos
         if (base.isEmpty()) return;
         boolean speed = c.speed != null && c.speed != 1;
-        String pcm = speed ? base + "-" + c.sourceInMs + "-" + c.sourceOutMs + "-x" + c.speed() : base;
+        String part = base + "-" + c.sourceInMs + "-" + c.sourceOutMs + (speed ? "-x" + c.speed() : "");
+        String plain = speed ? part : base;
         long src = speed ? 0 : c.sourceInMs * RATE / 1000;
-        out.add(new Voice(t, c, tlStartMs * RATE / 1000, Math.max(0, c.durationMs()) * RATE / 1000, pcm, src));
-        pending.put(pcm, new Source(f, speed ? c : null));
+        long start = tlStartMs * RATE / 1000, frames = Math.max(0, c.durationMs()) * RATE / 1000;
+        if (c.voice == null) out.add(new Voice(t, c, start, frames, plain, src, plain, src));
+        else { // o trecho com efeito tem o seu som já pronto, como o que tem velocidade
+            String pcm = part + FX + VoiceFilters.RECIPE + "-" + c.voice.effect + "-" + Math.round(c.voice.amount());
+            out.add(new Voice(t, c, start, frames, pcm, 0, plain, src));
+            pending.put(pcm, new Source(f, partOf(c)));
+            return;
+        }
+        pending.put(plain, new Source(f, speed ? partOf(c) : null));
+    }
+
+    /** Marca, no nome do arquivo de som, o que já vem com efeito de voz. */
+    private static final String FX = "-fx";
+
+    /** O que do trecho entra no som pronto, copiado: o trecho pode mudar enquanto o som é feito. */
+    private static Project.Clip partOf(Project.Clip c) {
+        Project.Clip k = new Project.Clip();
+        k.sourceInMs = c.sourceInMs;
+        k.sourceOutMs = c.sourceOutMs;
+        k.speed = c.speed;
+        k.voice = c.voice == null ? null : c.voice.copy();
+        return k;
+    }
+
+    private Path cleaned;
+
+    /** Uma vez por projeto aberto: apaga os sons com efeito que nenhum trecho usa mais (cada força testada deixou um). */
+    private void dropOldEffects() {
+        Path dir = cacheDir;
+        if (dir == null || dir.equals(cleaned)) return;
+        cleaned = dir;
+        Set<String> used = new java.util.HashSet<>();
+        for (Voice v : voices) used.add(v.pcm + ".pcm");
+        decoder.execute(() -> {
+            try (java.util.stream.Stream<Path> s = Files.list(dir)) {
+                for (Path f : (Iterable<Path>) s::iterator) {
+                    String n = f.getFileName().toString();
+                    if (n.contains(FX) && n.endsWith(".pcm") && !used.contains(n)) Files.deleteIfExists(f);
+                }
+            } catch (IOException ignored) { /* fica para a próxima */ }
+        });
     }
 
     private final Map<Path, String> keys = new java.util.HashMap<>();
@@ -151,7 +195,7 @@ public final class AudioEngine implements AutoCloseable {
         }
     }
 
-    private record Source(Path file, Project.Clip speedClip) {}
+    private record Source(Path file, Project.Clip part) {}
 
     private final Map<String, Source> pending = new ConcurrentHashMap<>();
 
@@ -165,7 +209,7 @@ public final class AudioEngine implements AutoCloseable {
         Path out = cacheDir.resolve(key + ".pcm");
         decoder.execute(() -> {
             try {
-                if (closed) return;
+                if (closed || !wanted(key)) return; // mexeu de novo antes de chegar a vez deste
                 if (!Files.isRegularFile(out) || Files.size(out) == 0) decode(s, out);
                 if (Files.isRegularFile(out) && Files.size(out) > 0) {
                     ready.put(key, map(out));
@@ -182,15 +226,22 @@ public final class AudioEngine implements AutoCloseable {
         });
     }
 
+    private boolean wanted(String key) {
+        for (Voice v : voices) if (v.pcm.equals(key)) return true;
+        return false;
+    }
+
     /** ffmpeg → som cru. Arquivo sem som falha e fica mudo. */
     private static void decode(Source s, Path out) throws IOException, InterruptedException {
         Files.createDirectories(out.getParent());
         Path part = out.resolveSibling(out.getFileName() + ".part");
         List<String> cmd = new ArrayList<>(List.of(Exporter.ffmpeg(), "-hide_banner", "-loglevel", "error", "-nostdin", "-y"));
-        Project.Clip c = s.speedClip();
+        Project.Clip c = s.part();
         if (c != null) cmd.addAll(List.of("-ss", sec(c.sourceInMs), "-t", sec(c.sourceSpanMs())));
         cmd.addAll(List.of("-i", s.file().toString(), "-map", "0:a:0", "-vn"));
-        if (c != null) cmd.addAll(List.of("-af", Exporter.speedAudio(c).substring(1)));
+        // os mesmos filtros do MP4, na mesma ordem
+        if (c != null) cmd.addAll(List.of("-af", "aresample=" + RATE + ",aformat=sample_fmts=fltp:channel_layouts=stereo"
+                + Exporter.speedAudio(c) + VoiceFilters.of(c, s.file(), out.getParent().getParent())));
         cmd.addAll(List.of("-ac", "2", "-ar", String.valueOf(RATE), "-f", "s16le", part.toString()));
         Process pr = new ProcessBuilder(cmd).redirectErrorStream(true).start();
         try (InputStream in = pr.getInputStream()) { in.transferTo(java.io.OutputStream.nullOutputStream()); }
@@ -267,6 +318,10 @@ public final class AudioEngine implements AutoCloseable {
         byte[] out = new byte[BLOCK * FRAME_BYTES];
         long mixFrame = 0;
         int mine = -1;
+        // o som é somado Limiter.DELAY à frente e o limitador devolve na hora certa: a soma alta não estoura nem atrasa
+        final int ahead = Limiter.DELAY;
+        Limiter master = new Limiter(32700);
+        float[] first = new float[ahead * 2];
         while (!closed) {
             try {
                 if (!playing) {
@@ -284,17 +339,21 @@ public final class AudioEngine implements AutoCloseable {
                     baseLineFrame = line.getLongFramePosition();
                     writtenFrames = 0;
                     mixedEpoch = e;
-                    mix(acc, mixFrame);
-                    write(acc, out);
+                    boosts.clear();
+                    master.reset();
+                    mix(first, mixFrame);
+                    for (int i = 0; i < ahead; i++) master.push(first[i * 2], first[i * 2 + 1]);
+                    mix(acc, mixFrame + ahead);
+                    write(acc, out, master);
                     line.start();
                     if (SILENT) java.util.Arrays.fill(out, (byte) 0);
-                line.write(out, 0, out.length);
+                    line.write(out, 0, out.length);
                     writtenFrames += BLOCK;
                     mixFrame += BLOCK;
                     continue;
                 }
-                mix(acc, mixFrame);
-                write(acc, out);
+                mix(acc, mixFrame + ahead);
+                write(acc, out, master);
                 if (SILENT) java.util.Arrays.fill(out, (byte) 0);
                 line.write(out, 0, out.length); // espera a placa ter espaço
                 writtenFrames += BLOCK;
@@ -307,9 +366,19 @@ public final class AudioEngine implements AutoCloseable {
         }
     }
 
+    /** Limitador de um trecho com volume acima do original (só a thread da mistura mexe). */
+    private static final class Boost {
+        final Limiter limiter = new Limiter((float) (VoiceFilters.CEILING * 32768));
+        /** O próximo quadro que ele espera; outro = pulou, recomeça. */
+        long next = Long.MIN_VALUE;
+    }
+
+    private final Map<String, Boost> boosts = new java.util.HashMap<>();
+
+    /** Soma os trechos em {@code acc} (que diz quantos quadros são) a partir do quadro {@code from} da timeline. */
     private void mix(float[] acc, long from) {
         java.util.Arrays.fill(acc, 0);
-        long to = from + BLOCK;
+        long to = from + acc.length / 2;
         Set<String> sol = solo;
         for (Voice v : voices) {
             long vs = v.startFrame, ve = vs + v.frames;
@@ -317,17 +386,21 @@ public final class AudioEngine implements AutoCloseable {
             Project.Track t = v.track;
             if (t.muted || (!sol.isEmpty() && !sol.contains(t.id))) continue;
             Pcm pcm = ready.get(v.pcm);
+            long srcFrame = v.srcFrame;
+            if (pcm == null) { pcm = ready.get(v.plain); srcFrame = v.plainFrame; }
             if (pcm == null) continue;
             double vol = (t.volume == null ? 1 : t.volume) * (v.clip.volume == null ? 1 : v.clip.volume);
             if (vol <= 0) continue;
             long a = Math.max(from, vs), b = Math.min(to, ve);
             // fade (v7) contado na timeline: ganho no começo e no fim do pedaço, em linha reta entre os dois
-            double g0 = vol * v.clip.fadeGain((a - vs) * 1000 / RATE);
-            double g1 = vol * v.clip.fadeGain((b - vs) * 1000 / RATE);
+            double g0 = v.clip.fadeGain((a - vs) * 1000 / RATE), g1 = v.clip.fadeGain((b - vs) * 1000 / RATE);
             long n = b - a;
             ShortBuffer s = pcm.samples;
+            if (vol > 1) { boosted(acc, from, v, pcm, srcFrame, vol, a, b, g0, g1); continue; }
+            g0 *= vol;
+            g1 *= vol;
             for (long f = a; f < b; f++) {
-                long src = v.srcFrame + (f - vs);
+                long src = srcFrame + (f - vs);
                 if (src < 0 || src >= pcm.frames) continue;
                 double g = n <= 1 ? g0 : g0 + (g1 - g0) * (f - a) / (double) n;
                 int i = (int) (f - from) * 2;
@@ -338,16 +411,62 @@ public final class AudioEngine implements AutoCloseable {
         }
     }
 
-    private static void write(float[] acc, byte[] out) {
-        for (int i = 0; i < acc.length; i++) {
-            int v = Math.round(acc[i]);
-            if (v > 32767) v = 32767; else if (v < -32768) v = -32768;
-            out[i * 2] = (byte) v;
-            out[i * 2 + 1] = (byte) (v >> 8);
+    /** Trecho acima do volume original: passa pelo limitador dele (os picos param em −1 dB, como no MP4) e depois pelo fade. */
+    private void boosted(float[] acc, long from, Voice v, Pcm pcm, long srcFrame, double vol, long a, long b, double g0, double g1) {
+        Boost k = boosts.computeIfAbsent(v.clip.id, x -> new Boost());
+        long ahead = Limiter.DELAY, f = a;
+        if (k.next != a) { k.limiter.reset(); f = a - ahead; }
+        ShortBuffer s = pcm.samples;
+        for (; f < b; f++) {
+            long at = f + ahead - v.startFrame, src = srcFrame + at;
+            boolean in = at >= 0 && at < v.frames && src >= 0 && src < pcm.frames;
+            int j = (int) (src * 2);
+            k.limiter.push(in ? (float) (s.get(j) * vol) : 0, in ? (float) (s.get(j + 1) * vol) : 0);
+            if (f < a) continue;
+            double g = b - a <= 1 ? g0 : g0 + (g1 - g0) * (f - a) / (double) (b - a);
+            int i = (int) (f - from) * 2;
+            acc[i] += (float) (k.limiter.left * g);
+            acc[i + 1] += (float) (k.limiter.right * g);
+        }
+        k.next = b;
+    }
+
+    private static void write(float[] acc, byte[] out, Limiter master) {
+        for (int i = 0; i < acc.length; i += 2) {
+            master.push(acc[i], acc[i + 1]);
+            put(out, i * 2, master.left);
+            put(out, i * 2 + 2, master.right);
         }
     }
 
+    private static void put(byte[] out, int at, float x) {
+        int v = Math.max(-32768, Math.min(32767, Math.round(x)));
+        out[at] = (byte) v;
+        out[at + 1] = (byte) (v >> 8);
+    }
+
     // ---------------------------------------------------------------- testes
+
+    /** O som que sairia na placa entre dois instantes (estéreo, 16 bits), sem tocar: para comparar com o MP4 nos testes. */
+    public short[] render(long fromMs, long toMs) {
+        long from = fromMs * RATE / 1000;
+        int frames = (int) ((toMs - fromMs) * RATE / 1000);
+        Limiter master = new Limiter(32700);
+        boosts.clear();
+        float[] acc = new float[BLOCK * 2];
+        byte[] out = new byte[BLOCK * FRAME_BYTES];
+        short[] all = new short[frames * 2];
+        float[] first = new float[Limiter.DELAY * 2];
+        mix(first, from);
+        for (int i = 0; i < Limiter.DELAY; i++) master.push(first[i * 2], first[i * 2 + 1]);
+        for (int f = 0; f < frames; f += BLOCK) {
+            mix(acc, from + f + Limiter.DELAY);
+            write(acc, out, master);
+            for (int i = 0; i < BLOCK * 2 && f * 2 + i < all.length; i++)
+                all[f * 2 + i] = (short) ((out[i * 2] & 0xff) | out[i * 2 + 1] << 8);
+        }
+        return all;
+    }
 
     /** Ganho do trecho no instante ms da timeline (volume × fade; 0 se mudo, fora ou ainda sem som pronto). */
     public double gainAt(String clipId, long ms) {

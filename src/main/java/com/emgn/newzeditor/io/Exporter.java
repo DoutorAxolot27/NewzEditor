@@ -154,7 +154,7 @@ public final class Exporter {
 
     /** A pasta escolhida nas Configurações (null = a de cada projeto). Vale para a janela e para o terminal. */
     public static Path exportFolderPref() {
-        String s = java.util.prefs.Preferences.userRoot().node("com/emgn/newzeditor/ui").get(PREF_FOLDER, "").trim();
+        String s = AppFolder.prefs().get(PREF_FOLDER, "").trim();
         return s.isEmpty() ? null : Path.of(s);
     }
 
@@ -523,7 +523,7 @@ public final class Exporter {
                 long d = Math.min(c.durationMs(), total - c.timelineStartMs);
                 cmd.addAll(List.of("-vn", "-ss", secs(c.sourceInMs), "-t", secs(c.toSource(d)), "-i", MediaPaths.resolve(projectDir, m.path).toAbsolutePath().toString()));
                 String label = "[xa" + extra.size() + "]";
-                graph.append(';').append(extraSound("[" + input++ + ":a:0]", c, vol, d, label));
+                graph.append(';').append(extraSound("[" + input++ + ":a:0]", c, MediaPaths.resolve(projectDir, m.path), vol, d, label));
                 extra.add(label);
             }
         }
@@ -535,14 +535,16 @@ public final class Exporter {
     }
 
     /** O som de um item das faixas extras no grafo: velocidade, tamanho, volume, fade e o instante em que entra. */
-    private static String extraSound(String in, Project.Clip c, double vol, long d, String label) {
-        StringBuilder g = new StringBuilder(in).append("aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo").append(speedAudio(c))
-                .append(",atrim=duration=").append(secs(d)).append(",asetpts=PTS-STARTPTS");
-        if (Math.abs(vol - 1) > 0.0005) g.append(",volume=").append(fmt(vol));
+    private String extraSound(String in, Project.Clip c, Path file, double vol, long d, String label) {
+        StringBuilder g = new StringBuilder(in).append("aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo").append(speedAudio(c)).append(voiceFilters(c, file))
+                .append(",atrim=duration=").append(secs(d)).append(",asetpts=PTS-STARTPTS").append(VoiceFilters.volume(vol));
         g.append(soundFades(c));
         if (c.timelineStartMs > 0) g.append(",adelay=delays=").append(c.timelineStartMs).append(":all=1");
         return g.append(label).toString();
     }
+
+    /** Efeito no som do trecho (v14), a mesma linha de filtros da prévia; vazio sem efeito. */
+    private String voiceFilters(Project.Clip c, Path file) { return VoiceFilters.of(c, file, projectDir.resolve(ProjectStore.CACHE_DIR)); }
 
     /** Mistura sem baixar o volume de ninguém (como a prévia: cada um no seu volume): [aout] + os outros = [amix]. */
     private static String mixAll(List<String> extra) {
@@ -644,7 +646,7 @@ public final class Exporter {
         runRetrying(ex, () -> fitCommand(ex, infos2, w, h, fps, work, partial), work, total, p -> progress.accept(0.75 + 0.25 * p));
     }
 
-    /** Volume do trecho no MP4: faixa principal muda = 0; senão volume da faixa × do trecho (até 200 % cada). */
+    /** Volume do trecho no MP4: faixa principal muda = 0; senão volume da faixa × do trecho (o trecho vai até +40 dB). */
     double volumeOf(Project.Clip c) {
         Project.Track t = project.main;
         if (t == null) return c.volume == null ? 1 : c.volume;
@@ -865,10 +867,8 @@ public final class Exporter {
                  .append(":(ow-iw)/2:(oh-ih)/2:black,setsar=1").append(colorFilters(c.color, false, h)).append(",fps=").append(fpsStr)
                  .append(",format=yuv420p").append(vEnd).append(",setpts=PTS-STARTPTS")
                  .append(imageFades(c, false)).append("[v").append(i).append("];");
-            graph.append(a).append("aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo").append(speedAudio(c)).append(",apad,atrim=duration=")
-                 .append(audioLen(grid, i, fps)).append(",asetpts=PTS-STARTPTS");
-            double vol = volumeOf(c);
-            if (Math.abs(vol - 1) > 0.0005) graph.append(",volume=").append(fmt(vol));
+            graph.append(a).append("aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo").append(speedAudio(c)).append(info.hasAudio() && !image ? voiceFilters(c, Path.of(file)) : "").append(",apad,atrim=duration=")
+                 .append(audioLen(grid, i, fps)).append(",asetpts=PTS-STARTPTS").append(VoiceFilters.volume(volumeOf(c)));
             // corte suave: fade de 10 ms no som de cada lado de um corte (evita o "estalo"); juntas contínuas ficam sem fade
             // (na exportação em blocos, a emenda entre um bloco e o próximo também conta como corte: fadeInFirst / fadeOutLast)
             if (c.fadeIn() <= FADE_MS && (i > 0 ? isCut(project.clips.get(i - 1), c) : fadeInFirst)) graph.append(",afade=t=in:st=0:d=").append(secs(FADE_MS));
@@ -937,7 +937,7 @@ public final class Exporter {
                 }
                 if (audio) {
                     String al = "[xa" + extraAudio.size() + "]";
-                    graph.append(';').append(extraSound(aIn, c, vol, d, al));
+                    graph.append(';').append(extraSound(aIn, c, MediaPaths.resolve(projectDir, m.path), vol, d, al));
                     extraAudio.add(al);
                 }
             }
@@ -1194,8 +1194,9 @@ public final class Exporter {
     /** Duração do fade de áudio em cada lado de um corte. */
     static final long FADE_MS = 10;
 
-    /** Há corte entre a e b se b não continua exatamente de onde a parou. */
+    /** Há corte entre a e b se b não continua exatamente de onde a parou (com efeito no som, cada trecho recomeça o efeito). */
     static boolean isCut(Project.Clip a, Project.Clip b) {
+        if (a.voice != null || b.voice != null) return true;
         return !(a.mediaId.equals(b.mediaId) && a.sourceOutMs == b.sourceInMs && java.util.Objects.equals(a.speed, b.speed));
     }
 
@@ -1220,10 +1221,7 @@ public final class Exporter {
     /** O executável do ffmpeg (para quem está fora deste pacote, como o autoteste). */
     public static String ffmpegCommand() { return ffmpeg(); }
 
-    static String ffmpeg() {
-        String env = System.getenv("NEWZ_FFMPEG");
-        return env != null && !env.isBlank() ? env : "ffmpeg";
-    }
+    static String ffmpeg() { return AppFolder.ffmpeg(); }
 
     /** Fonte das legendas por sistema. null = deixa o ffmpeg escolher pelo fontconfig. */
     static String fontFile() {

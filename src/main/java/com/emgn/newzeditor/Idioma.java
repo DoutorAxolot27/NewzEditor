@@ -32,7 +32,7 @@ public final class Idioma {
             new Lang("es", "Español"));
 
     /** O mesmo nó de preferências do editor (ui.EditorApp). */
-    static final Preferences PREFS = Preferences.userRoot().node("com/emgn/newzeditor/ui");
+    static final Preferences PREFS = com.emgn.newzeditor.io.AppFolder.prefs();
 
     private static String code;
     private static Map<String, String> dict = Map.of();

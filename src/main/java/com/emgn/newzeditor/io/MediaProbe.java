@@ -21,7 +21,7 @@ public interface MediaProbe {
 
     default Read read(Path file) { return new Read(durationMs(file), null); }
 
-    /** Usa o ffprobe do PATH, ou o caminho da variável NEWZ_FFPROBE. Guarda o resultado em cache. */
+    /** Usa o ffprobe ({@link AppFolder#ffprobe}). Guarda o resultado em cache. */
     static MediaProbe ffprobe() { return new Ffprobe(); }
 
     /** Não lê nada: usa só o durationMs escrito no projeto. */

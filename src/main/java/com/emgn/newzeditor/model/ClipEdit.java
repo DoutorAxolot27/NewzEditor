@@ -98,6 +98,7 @@ public final class ClipEdit {
                 b.speed = c.speed;
                 b.sourceOutMs = c.sourceOutMs;
                 b.volume = c.volume;
+                b.voice = c.voice == null ? null : c.voice.copy(); // e o mesmo efeito no som
                 b.label = c.label;
                 b.groupId = c.groupId; // as duas metades continuam no bloco
                 b.color = c.color == null ? null : c.color.copy(); // a 2ª metade continua com as cores ajustadas

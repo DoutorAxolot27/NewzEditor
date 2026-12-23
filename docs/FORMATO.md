@@ -1,4 +1,4 @@
-# Formato de projeto NewzEditor, versão 13
+# Formato de projeto NewzEditor, versão 14
 
 Um projeto é **um arquivo `.newz.json`** dentro de uma pasta, com as mídias ao lado (normalmente em `midia/`).
 
@@ -9,7 +9,7 @@ meu-video/
     └── clipe.mp4
 ```
 
-Esquema: `formato/newzeditor-projeto.v13.schema.json`. A v13 é a v12 com o **recorte** da imagem (`transform.crop`: mostrar só uma parte do vídeo ou imagem; veja [Recorte](#recorte-v13)). A v12 é a v11 com o **áudio desvinculado** (`unlinked`: o áudio separado de um vídeo não anda mais junto com ele; veja [Áudio vinculado](#áudio-vinculado-e-desvinculado-v12)). A v11 é a v10 com o **texto colorido** (`text.colorCycle`: o texto troca de cor sozinho; veja [Texto colorido](#texto-colorido-v11)). A v10 é a v9 com os **filtros** em `color` (`blur` desfoque, `sepia` amarelar, `hue` girar a cor) e os **marcadores pessoais** (`personal`: anotação só para o usuário; veja [Filtros e marcadores pessoais](#filtros-e-marcadores-pessoais-v10)). A v9 é a v8 com a **perspectiva e os 4 cantos** da imagem (`transform.corners`: "deixar de lado" e distorcer livre; veja [Perspectiva e 4 cantos](#perspectiva-e-4-cantos-v9)). A v8 trouxe a **posição e o tamanho** da imagem (`transform`: mover, redimensionar, girar e espelhar; veja [Posição e tamanho](#posição-e-tamanho-v8)). A v7 trouxe o **fade** do trecho (`fadeInMs`, `fadeOutMs`: som e imagem, em vídeo, imagem, som e texto; veja [Fade](#fade-v7)). A v6 trouxe a **velocidade do trecho** (`speed`; veja [Velocidade](#velocidade-v6)). A v5 trouxe os **marcadores** (pedidos deixados na timeline para a IA; veja [Marcadores](#marcadores-v5)). A v4 trouxe as **faixas livres** (qualquer item em qualquer faixa extra) e **Ajustar cores** nos trechos (veja [Faixas livres e cores](#faixas-livres-e-cores-v4)). As versões 1 a 12 (`newzeditor-projeto.v1.schema.json` … `v12`) continuam abrindo; ao salvar, o editor grava na v13 e guarda o original como `.v12.bak` (ou `.v1.bak` … `.v11.bak`).
+Esquema: `formato/newzeditor-projeto.v14.schema.json`. A v14 é a v13 com os **efeitos na voz** (`voice`) e o **volume do trecho até +40 dB** (veja [Volume e efeitos na voz](#volume-e-efeitos-na-voz-v14)). A v13 é a v12 com o **recorte** da imagem (`transform.crop`: mostrar só uma parte do vídeo ou imagem; veja [Recorte](#recorte-v13)). A v12 é a v11 com o **áudio desvinculado** (`unlinked`: o áudio separado de um vídeo não anda mais junto com ele; veja [Áudio vinculado](#áudio-vinculado-e-desvinculado-v12)). A v11 é a v10 com o **texto colorido** (`text.colorCycle`: o texto troca de cor sozinho; veja [Texto colorido](#texto-colorido-v11)). A v10 é a v9 com os **filtros** em `color` (`blur` desfoque, `sepia` amarelar, `hue` girar a cor) e os **marcadores pessoais** (`personal`: anotação só para o usuário; veja [Filtros e marcadores pessoais](#filtros-e-marcadores-pessoais-v10)). A v9 é a v8 com a **perspectiva e os 4 cantos** da imagem (`transform.corners`: "deixar de lado" e distorcer livre; veja [Perspectiva e 4 cantos](#perspectiva-e-4-cantos-v9)). A v8 trouxe a **posição e o tamanho** da imagem (`transform`: mover, redimensionar, girar e espelhar; veja [Posição e tamanho](#posição-e-tamanho-v8)). A v7 trouxe o **fade** do trecho (`fadeInMs`, `fadeOutMs`: som e imagem, em vídeo, imagem, som e texto; veja [Fade](#fade-v7)). A v6 trouxe a **velocidade do trecho** (`speed`; veja [Velocidade](#velocidade-v6)). A v5 trouxe os **marcadores** (pedidos deixados na timeline para a IA; veja [Marcadores](#marcadores-v5)). A v4 trouxe as **faixas livres** (qualquer item em qualquer faixa extra) e **Ajustar cores** nos trechos (veja [Faixas livres e cores](#faixas-livres-e-cores-v4)). As versões 1 a 12 (`newzeditor-projeto.v1.schema.json` … `v12`) continuam abrindo; ao salvar, o editor grava na v13 e guarda o original como `.v12.bak` (ou `.v1.bak` … `.v11.bak`).
 
 ## Regras principais
 
@@ -93,6 +93,29 @@ Dentro do `transform`, `"corners"` diz onde fica cada canto da imagem, em **fra�
 - **Livre**: cada canto em qualquer lugar (ex.: encaixar numa tela ou placa do vídeo), sem os cantos se cruzarem e sem perspectiva forte demais (o validador avisa).
 - A distorção vem depois do tamanho e antes do espelho e do giro; o meio da imagem continua sendo o ponto `x`, `y`. O que fica fora da imagem é transparente (na principal, preto). Prévia e MP4 fazem a mesma conta.
 - No editor: painel **Posição**, "Cantos da imagem na prévia": Tamanho, **Perspectiva** ou **Livre** (ou segure Ctrl ao puxar um canto); "Tirar distorção" volta ao normal.
+
+## Volume e efeitos na voz (v14)
+
+`volume` é o número que multiplica o som: 1 = original (sem o campo), 0 = mudo. O editor mostra em **decibéis**, com o 0 no som original: `volume = 10^(dB/20)`. A cada +10 dB o som parece dobrar; a cada −10 dB, cair pela metade.
+
+| dB | −40 | −30 | −20 | −15 | −10 | −6 | 0 | +6 | +10 | +15 | +20 | +30 | +40 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `volume` | 0.01 | 0.0316 | 0.1 | 0.178 | 0.316 | 0.501 | 1 | 2 | 3.16 | 5.62 | 10 | 31.6 | 100 |
+
+- Trecho: de 0 a **100** (+40 dB; até a v13 o máximo era 2). Faixa: de 0 a 2.
+- Acima do original, os picos são segurados em −1 dB: fica alto sem estourar (na prévia e no MP4).
+- O som do MP4 sai **nivelado** no fim: aumentar todos os trechos juntos não deixa o vídeo mais alto. O volume serve para um trecho ficar mais alto que os outros.
+
+`"voice"` põe um efeito no som de um trecho de vídeo ou de som (não em imagem nem texto):
+
+```json
+"voice": { "effect": "robot", "amount": 70 }
+```
+
+- `effect`: `clean` (voz limpa: tira chiado e ronco), `deep` (grossa), `high` (fina), `monster` (monstro), `robot` (robô), `radio` (rádio), `megaphone` (megafone), `echo` (eco), `cave` (caverna), `underwater` (debaixo d'água) ou `blown` (estourada).
+- `amount`: força, de 0 a 100 (sem o campo = 50).
+- O tempo do trecho não muda, e a altura do som fica parecida: o `volume` continua valendo por cima. Eco e caverna acabam no fim do trecho.
+- No editor: painel **Áudio**. Prévia e MP4 usam os mesmos filtros.
 
 ## Recorte (v13)
 
@@ -181,7 +204,7 @@ Marcadores são **pedidos que o usuário deixa em pontos do vídeo** para a IA f
 
 ## Modelos (blocos prontos)
 
-Um modelo fica em `modelos/<nome>/modelo.newz.json`, na pasta do editor (vale para todos os projetos), com as cópias das mídias em `modelos/<nome>/midia/`. O arquivo é um **projeto comum (v13)** com a faixa principal vazia (`"clips": []`) e `title` com o nome do modelo. Os itens ficam nas faixas extras, com `timelineStartMs` contado do **começo do modelo** (o 1º item começa em 0); com 2 ou mais itens, todos ficam num bloco (`groups` com um item, `label` = nome do modelo).
+Um modelo fica em `modelos/<nome>/modelo.newz.json`, na pasta do editor (vale para todos os projetos), com as cópias das mídias em `modelos/<nome>/midia/`. O arquivo é um **projeto comum (v14)** com a faixa principal vazia (`"clips": []`) e `title` com o nome do modelo. Os itens ficam nas faixas extras, com `timelineStartMs` contado do **começo do modelo** (o 1º item começa em 0); com 2 ou mais itens, todos ficam num bloco (`groups` com um item, `label` = nome do modelo).
 
 Para pôr um modelo num projeto a partir do instante `T` (ms):
 
@@ -240,7 +263,8 @@ O trecho de 4000 a 7000 do arquivo foi removido. Uma legenda com `clipId: "c2"` 
 | `tracks[].label`, `muted`, `hidden`, `locked`, `volume` | não | Nome, mudo, escondida, travada, volume da faixa |
 | `clips[].id`, `mediaId`, `sourceInMs`, `sourceOutMs` | sim | Trecho do arquivo original |
 | `clips[].timelineStartMs` | fora da principal | Onde o trecho começa na timeline. Proibido na faixa principal |
-| `clips[].volume`, `label` | não | Volume (0 = mudo, 1 = original, 2 = dobro) e nome do trecho |
+| `clips[].volume`, `label` | não | Volume (0 = mudo, 1 = original, até 100 = +40 dB na v14) e nome do trecho |
+| `clips[].voice` | não (v14) | Efeito na voz: `effect` e `amount` (0 a 100). Só vídeo e som |
 | `clips[].groupId` | não (v3) | Bloco a que o trecho pertence (fora da principal) |
 | `clips[].color` | não (v4) | Ajustar cores: `exposure`, `contrast`, `saturation`, `temperature` (−100 a 100) e `transparency` (0 a 100); filtros (v10): `blur`, `sepia` (0 a 100) e `hue` (−180 a 180) |
 | `clips[].speed` | não (v6) | Velocidade do trecho de vídeo ou som, de 0.25 a 4 (1 = normal). Na timeline o trecho dura `(sourceOutMs - sourceInMs) / speed` |
@@ -253,14 +277,14 @@ O trecho de 4000 a 7000 do arquivo foi removido. Uma legenda com `clipId: "c2"` 
 
 ## O que o editor confere ao abrir e ao salvar
 
-- Estrutura igual ao esquema v13 (ou v1 a v12, para arquivos antigos). Ao abrir um arquivo v1 a v3, as faixas de áudio vão para antes da principal e as de vídeo e texto para depois, todas viram `"any"` e os nomes automáticos ("Música", "Texto"…) saem.
+- Estrutura igual ao esquema v14 (ou v1 a v13, para arquivos antigos). Ao abrir um arquivo v1 a v3, as faixas de áudio vão para antes da principal e as de vídeo e texto para depois, todas viram `"any"` e os nomes automáticos ("Música", "Texto"…) saem.
 - Texto: conteúdo, tamanho, posição, cores e tipos de animação válidos; `groupId` que existe em `groups` (bloco vazio gera aviso).
 - IDs repetidos; `mediaId` e `clipId` que não existem.
 - Uma, e só uma, faixa principal de vídeo.
 - `timelineStartMs` só fora da faixa principal, e obrigatório lá; trechos da mesma faixa sem sobreposição.
 - `sourceOutMs` maior que `sourceInMs`, e não passando da duração da mídia (imagens não têm duração).
 - `endMs` maior que `startMs`, e a legenda terminando dentro da montagem.
-- Volume de 0 a 2; `output` com tamanho par e fps de 1 a 120.
+- Volume do trecho de 0 a 100 (até a v13, 2) e da faixa de 0 a 2; efeito na voz conhecido, com força de 0 a 100, só em vídeo e som; `output` com tamanho par e fps de 1 a 120.
 - Velocidade de 0.25 a 4, e só em vídeo ou som (imagem com `speed` é erro).
 - Fade não negativo e, somado, no máximo a duração do trecho.
 - Posição: tamanho de 0,05 a 10, `x`/`y` de −0,5 a 1,5, giro de −360 a 360, só em vídeo e imagem; cantos de −1 a 2, sem se cruzar e sem perspectiva forte demais.

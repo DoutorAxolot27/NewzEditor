@@ -83,7 +83,7 @@ import java.util.regex.Pattern;
 
 /** Janela do NewzEditor. */
 public final class EditorApp extends Application {
-    static final Preferences PREFS = Preferences.userNodeForPackage(EditorApp.class);
+    static final Preferences PREFS = com.emgn.newzeditor.io.AppFolder.prefs();
     private static final Pattern ID_IN_WHERE = Pattern.compile("\\(([^)]+)\\)");
     private static final DateTimeFormatter HOUR = DateTimeFormatter.ofPattern("HH:mm:ss");
 
@@ -228,7 +228,7 @@ public final class EditorApp extends Application {
     public void start(Stage stage) {
         this.stage = stage;
         // caixa-preta: travada de mais de 1 s vai para travadas.log (o que a tela estava fazendo)
-        if (!AutoTest.running) new FreezeWatch(java.nio.file.Path.of("travadas.log").toAbsolutePath()).start();
+        if (!AutoTest.running) new FreezeWatch(com.emgn.newzeditor.io.AppFolder.resolve("travadas.log")).start();
         chrome = new WindowChrome(stage);
         // voltar para a janela relê as pastas vinculadas (o Claude pode ter mudado o arquivo)
         stage.focusedProperty().addListener((o, a, b) -> { if (b) { folders.refresh(); modelBrowser.refresh(); } });
@@ -247,7 +247,7 @@ public final class EditorApp extends Application {
 
         boolean autotest = !getParameters().getRaw().isEmpty() && getParameters().getRaw().get(0).equals("--autoteste");
         // no autoteste ele não mexe no som do computador de ninguém: sem ajudante, só anota a ordem
-        pcVolume = new com.emgn.newzeditor.io.PcVolume(autotest ? null : com.emgn.newzeditor.io.PcVolume.helper(), Path.of(System.getProperty("user.dir"), ".newz-cache", "som-do-pc.txt"));
+        pcVolume = new com.emgn.newzeditor.io.PcVolume(autotest ? null : com.emgn.newzeditor.io.PcVolume.helper(), com.emgn.newzeditor.io.AppFolder.resolve(".newz-cache").resolve("som-do-pc.txt"));
         keys = new Shortcuts(autotest ? null : PREFS.node("atalhos"));
         if (autotest) theme = new Theme(new AutoTest.MemoryPrefs()); // começa sempre igual e nunca grava nas suas cores
         registerShortcuts();
@@ -346,6 +346,25 @@ public final class EditorApp extends Application {
         }
         if (!raw.isEmpty() && Files.isRegularFile(Path.of(raw.get(0)))) open(Path.of(raw.get(0)));
         else showHome();
+        checkTools();
+    }
+
+    /** Sem o ffmpeg nada importa, toca ou exporta: avisa já na abertura e diz como resolver, em vez de falhar lá na frente. */
+    private void checkTools() {
+        Thread th = new Thread(() -> {
+            if (com.emgn.newzeditor.io.AppFolder.toolsWork()) return;
+            javafx.application.Platform.runLater(() -> alert(Alert.AlertType.WARNING, t("Falta o ffmpeg"), toolsHelp()));
+        }, "newz-ffmpeg-existe");
+        th.setDaemon(true);
+        th.start();
+    }
+
+    static String toolsHelp() {
+        String install = t("Abra o PowerShell, rode este comando e abra o editor de novo:") + "\n\nwinget install Gyan.FFmpeg";
+        return t("O NewzEditor usa o ffmpeg para ler, tocar e exportar os vídeos, e não conseguiu abrir ele neste computador.") + "\n\n"
+                + (com.emgn.newzeditor.io.AppFolder.DOWNLOADED
+                ? t("Ele vem na pasta ffmpeg, ao lado do NewzEditor.exe. Baixe o arquivo de novo e extraia tudo antes de abrir. Se ainda faltar, o antivírus pode ter tirado a pasta.") + "\n\n" + t("Outro jeito:") + " " : "")
+                + install;
     }
 
     // ---------------------------------------------------------------- menu inicial
@@ -378,10 +397,10 @@ public final class EditorApp extends Application {
         if (!shell.getChildren().contains(editorRoot)) shell.getChildren().setAll(editorRoot);
     }
 
-    /** Onde ficam os projetos novos: pasta "projetos" ao lado do editor (dá para trocar depois). */
+    /** Onde ficam os projetos novos: pasta "projetos" na pasta do editor (dá para trocar depois). */
     Path projectsFolder() {
         if (projectsFolderOverride != null) return projectsFolderOverride;
-        return Path.of(PREFS.get("pastaProjetos", Path.of("projetos").toAbsolutePath().normalize().toString()));
+        return Path.of(PREFS.get("pastaProjetos", com.emgn.newzeditor.io.AppFolder.resolve("projetos").toString()));
     }
 
     List<Path> recentProjects() {
@@ -841,6 +860,15 @@ public final class EditorApp extends Application {
         return true;
     }
 
+    javafx.scene.control.ToggleButton selectButton;
+
+    /** Botão Selecionar: ligado, arrastar na timeline (até em cima de um trecho) escolhe uma área. Esc desliga. */
+    void selectMode(boolean on) {
+        timelineView.setSelectMode(on);
+        selectButton.setSelected(on);
+        setStatus(on ? t("Selecionar ligado: arraste para escolher uma área, clique para pôr ou tirar um item. Esc sai.") : t("Selecionar desligado"));
+    }
+
     private Node buildTimelinePane() {
         // esquerda: ferramentas · meio: tocar e tempo · direita: faixa e zoom (como nos editores de vídeo do Windows)
         Button zoomOut = iconText("−", t("Afastar"), "Afastar (zoom −)"), zoomIn = iconText("+", t("Aproximar (Ctrl+roda do mouse também)"), "Aproximar (zoom +)");
@@ -857,7 +885,14 @@ public final class EditorApp extends Application {
         addTrackB.getItems().addAll(addVideo, addAudio);
         addTrackB.setOnShown(e -> { if (addTrackB.getContextMenu() != null) theme.apply(addTrackB.getContextMenu().getScene().getRoot()); });
 
-        HBox tools = new HBox(2,
+        selectButton = new javafx.scene.control.ToggleButton(t("Selecionar"), Icons.icon(Icons.SELECT));
+        selectButton.setId("selecionar");
+        selectButton.getStyleClass().add("liga-area");
+        selectButton.setFocusTraversable(false);
+        selectButton.setMinWidth(Region.USE_PREF_SIZE);
+        selectButton.setTooltip(keys.tip(t("Selecionar: arraste na timeline para escolher uma área; clique para pôr ou tirar um item"), "Selecionar uma área"));
+        selectButton.setOnAction(e -> selectMode(selectButton.isSelected()));
+        HBox tools = new HBox(2, selectButton,
                 keyButton(Icons.CUT, t("Dividir no cursor"), this::splitAtCursor, "Dividir no cursor"),
                 keyButton(Icons.DELETE, t("Apagar o selecionado"), this::deleteSelected, "Apagar o selecionado"));
         tools.setAlignment(Pos.CENTER_LEFT);
@@ -1028,7 +1063,7 @@ public final class EditorApp extends Application {
         Button settingsB = railButton(Icons.SETTINGS, t("Config."), t("Configurações: idioma, aparência e mais"), () -> railTab(SETTINGS_TAB));
         rightRail.add(settingsB);
         // ajustes do trecho escolhido (como no Clipchamp): ficam num grupo separado, acesos só com um trecho escolhido
-        audioRailB = railButton(Icons.VOLUME, t("Áudio"), t("Áudio do trecho escolhido: volume e mudo"), () -> railTab(AUDIO_TAB));
+        audioRailB = railButton(Icons.VOLUME, t("Áudio"), t("Áudio do trecho escolhido: volume, mudo e efeitos na voz"), () -> railTab(AUDIO_TAB));
         audioRailB.setDisable(true);
         rightRail.add(audioRailB); // índice 6 = aba 6
         textRailB = railButton(Icons.TEXT, t("Texto"), t("Texto escolhido: conteúdo, estilo e animação"), () -> railTab(TEXT_TAB));
@@ -1260,7 +1295,15 @@ public final class EditorApp extends Application {
         timelineView.setOnEdit(this::dragEdit);
         timelineView.setOnDragInfo(this::setStatus);
         setupTimelineDrop();
-        timelineView.setOnSelection(s -> { if (!s.isEmpty()) lastSelection = "clip"; if (selectedClip() != null) fillClipForm(); });
+        timelineView.setOnSelection(s -> {
+            if (!s.isEmpty()) {
+                lastSelection = "clip";
+                // os painéis mexem em todos os escolhidos a partir do que está neles: tem de ser um dos escolhidos
+                Project.Clip now = selectedClip();
+                if (now == null || !s.contains(now.id)) selectClip(s.iterator().next());
+            }
+            if (selectedClip() != null) fillClipForm();
+        });
 
         // a prévia fica solta no fundo, como nos editores de vídeo do Windows; os controles ficam na barra da timeline
         StackPane center = new StackPane(video);
@@ -1305,7 +1348,7 @@ public final class EditorApp extends Application {
         form.addRow(1, new Label(t("Saída")), clipOut, unit(t("ms no original")));
         form.addRow(2, new Label(t("Nome")), clipLabel);
         form.addRow(3, new Label(t("Na timeline")), clipStart, unit(t("ms (música, vídeo por cima)")));
-        form.addRow(4, new Label(t("Volume")), clipVol, unit(t("% (100 = original)")));
+        form.addRow(4, new Label(t("Volume")), clipVol, unit(t("dB (0 = original)")));
         clipStart.setTooltip(new Tooltip(t("Onde o trecho começa na timeline. Na faixa principal a posição é a ordem da lista.")));
         autoApply(this::applyClipForm, clipIn, clipOut, clipLabel, clipStart, clipVol);
         HBox tools = new HBox(2,
@@ -1502,7 +1545,7 @@ public final class EditorApp extends Application {
      * dentro do editor (as dos projetos) não vale como última: quem procura mídia quer a pasta dos vídeos, não a do projeto.
      */
     static File startFolder(String pref, boolean outsideOnly) {
-        return com.emgn.newzeditor.io.StartFolder.pick(PREFS.get(pref, ""), outsideOnly ? Path.of("") : null,
+        return com.emgn.newzeditor.io.StartFolder.pick(PREFS.get(pref, ""), outsideOnly ? com.emgn.newzeditor.io.AppFolder.dir() : null,
                 com.emgn.newzeditor.io.StartFolder.videos()).toFile();
     }
 
@@ -1916,7 +1959,7 @@ public final class EditorApp extends Application {
         clipStart.setText(extra ? String.valueOf(c.timelineStartMs) : "");
         clipStart.setDisable(!extra);
         clipStart.setPromptText(c != null && !extra ? t("ordem da lista") : "");
-        clipVol.setText(c == null ? "" : String.valueOf(Math.round((c.volume == null ? 1 : c.volume) * 100)));
+        clipVol.setText(c == null ? "" : c.volume != null && c.volume == 0 ? t("mudo") : com.emgn.newzeditor.model.Decibels.text(com.emgn.newzeditor.model.Decibels.of(c.volume)));
         if (c != null && project.trackOf(c) != null) timelineView.selectTrack(project.trackOf(c).id);
         audioPanel.show(c);
         textPanel.show(c);
@@ -1933,7 +1976,6 @@ public final class EditorApp extends Application {
         if (audioRailB != null) audioRailB.setDisable(c == null);
     }
 
-    /** Volume do trecho em % (0 a 200), pelo painel Áudio. 100 % volta a ser o padrão (sem campo no arquivo). */
     // enquanto arrasta a régua de volume, o som muda na hora (sem passo do desfazer); ao soltar, vira um passo só
     /** Volume sendo arrastado: o de antes de cada item (para o passo do desfazer guardar a mudança inteira). */
     private final java.util.Map<String, Double> liveVolumeBefore = new java.util.LinkedHashMap<>();
@@ -1964,11 +2006,11 @@ public final class EditorApp extends Application {
     private Double liveTrackBefore;
 
     /** Régua de volume do trecho sendo arrastada: aplica já na prévia, sem gravar. */
-    void previewClipVolume(String clipId, double pct) {
+    void previewClipVolume(String clipId, double volume) {
         for (Project.Clip c : volumeTargets(clipId)) {
             if (locked(c)) continue;
             if (!liveVolumeBefore.containsKey(c.id)) liveVolumeBefore.put(c.id, c.volume);
-            c.volume = Math.max(0, Math.min(200, pct)) / 100.0;
+            c.volume = Math.max(0, Math.min(com.emgn.newzeditor.model.Decibels.MAX_VOLUME, volume));
         }
         layers.update(player.positionMs(), player.isPlaying());
     }
@@ -2105,24 +2147,39 @@ public final class EditorApp extends Application {
         setStatus(t("Fade do {0}: entrada {1} s, saída {2} s", c.id, in, out) + undoHint());
     }
 
-    void setClipVolume(String clipId, long pct) {
+    /** Volume do trecho pelo painel Áudio, no número do arquivo (1 = original, sem campo; 0 = mudo). */
+    void setClipVolume(String clipId, double volume) {
         Project.Clip c = project == null ? null : project.clip(clipId);
         if (c == null) return;
         // volta ao de antes: o passo do desfazer guarda a mudança inteira
         for (var e : liveVolumeBefore.entrySet()) { Project.Clip o = project.clip(e.getKey()); if (o != null) o.volume = e.getValue(); }
         liveVolumeBefore.clear();
-        Double vol = pct == 100 ? null : Math.max(0, Math.min(200, pct)) / 100.0;
+        Double vol = volume == 1 ? null : (Double) Math.max(0, Math.min(com.emgn.newzeditor.model.Decibels.MAX_VOLUME, volume));
+        String db = com.emgn.newzeditor.model.Decibels.label(vol);
         List<Project.Clip> all = new ArrayList<>(volumeTargets(clipId));
         all.removeIf(o -> locked(o) || Objects.equals(vol, o.volume));
         if (all.isEmpty()) { if (locked(c)) fillClipForm(); return; }
         if (all.size() == 1) {
             Project.Clip one = all.get(0);
-            edit(pct == 0 ? t("deixou o trecho {0} mudo", one.id) : t("volume do trecho {0}: {1}%", one.id, pct), () -> one.volume = vol);
-            setStatus(t("Volume do {0}: {1}%", one.id, pct) + undoHint());
+            edit(volume == 0 ? t("deixou o trecho {0} mudo", one.id) : t("volume do trecho {0}: {1}", one.id, db), () -> one.volume = vol);
+            setStatus(t("Volume do {0}: {1}", one.id, db) + undoHint());
             return;
         }
-        edit(t("volume de {0} itens: {1}%", all.size(), pct), () -> { for (Project.Clip o : all) o.volume = vol; });
-        setStatus(t("Volume de {0} itens: {1}%", all.size(), pct) + undoHint());
+        edit(t("volume de {0} itens: {1}", all.size(), db), () -> { for (Project.Clip o : all) o.volume = vol; });
+        setStatus(t("Volume de {0} itens: {1}", all.size(), db) + undoHint());
+    }
+
+    /** Efeito na voz (v14) do trecho e dos outros escolhidos que têm som; null tira. */
+    void setClipVoice(String clipId, Project.VoiceFx fx) {
+        Project.Clip c = project == null ? null : project.clip(clipId);
+        if (c == null) return;
+        List<Project.Clip> all = new ArrayList<>(volumeTargets(clipId));
+        all.removeIf(o -> locked(o) || Objects.equals(fx, o.voice) || project.media(o.mediaId) == null || MediaPaths.anyLength(project.media(o.mediaId).path));
+        if (all.isEmpty()) return;
+        String name = fx == null ? AudioPanel.effectName(null) : AudioPanel.effectName(fx.effect) + " " + Math.round(fx.amount()) + "%";
+        String what = all.size() == 1 ? t("efeito na voz do trecho {0}: {1}", all.get(0).id, name) : t("efeito na voz de {0} itens: {1}", all.size(), name);
+        edit(what, () -> { for (Project.Clip o : all) o.voice = fx == null ? null : fx.copy(); });
+        setStatus(what + undoHint());
     }
 
     // Ajustar cores: enquanto arrasta, muda só a prévia; ao soltar, um passo do desfazer com a mudança inteira
@@ -2226,15 +2283,10 @@ public final class EditorApp extends Application {
         String label = clipLabel.getText().isBlank() ? null : clipLabel.getText().trim();
         Long start = c.timelineStartMs;
         if (c.timelineStartMs != null) { start = parseMs(clipStart, t("Na timeline")); if (start == null) return; }
-        Double vol;
-        try {
-            double pct = Double.parseDouble(clipVol.getText().trim().replace(',', '.').replace("%", ""));
-            if (pct < 0 || pct > 200) { setStatus(t("Volume: de 0 a 200 %")); return; }
-            vol = Math.abs(pct - 100) < 0.01 ? null : pct / 100.0;
-        } catch (NumberFormatException e) {
-            if (!clipVol.getText().isBlank()) { setStatus(t("Volume: use um número de 0 a 200 (%)")); return; }
-            vol = null;
-        }
+        Double vol = clipVol.getText().isBlank() ? Double.valueOf(1) : com.emgn.newzeditor.model.Decibels.parse(clipVol.getText());
+        if (vol == null) { setStatus(t("Volume: use um número de −100 a +40 (dB)")); return; }
+        if (com.emgn.newzeditor.model.Decibels.of(vol) == com.emgn.newzeditor.model.Decibels.of(c.volume)) vol = c.volume; // não mexeu: não arredonda o que está no arquivo
+        else if (vol == 1) vol = null;
         Long fStart = start;
         Double fVol = vol;
         if (in == c.sourceInMs && out == c.sourceOutMs && Objects.equals(label, c.label)
@@ -3416,6 +3468,7 @@ public final class EditorApp extends Application {
         if (fullScreen != null && fullScreen.handleKey(e)) return; // em tela cheia, Espaço, setas e Esc são dela
         if (keys.capturing()) { keys.handle(e, null); return; }
         if (helpOverlay != null && (e.getCode() == KeyCode.ESCAPE)) { toggleHelp(); e.consume(); return; }
+        if (e.getCode() == KeyCode.ESCAPE && inEditor() && timelineView.selectMode()) { selectMode(false); e.consume(); return; }
         keys.handle(e, stage.getScene().getFocusOwner());
     }
 
@@ -3462,6 +3515,7 @@ public final class EditorApp extends Application {
         keys.add(edit, k("Refazer"), true, ed, this::redo, "Shortcut+Shift+Z", "Shortcut+Y");
         keys.add(edit, k("Importar mídia"), true, ed, this::addMedia, "Shortcut+I");
 
+        keys.add(tl, k("Selecionar uma área"), false, ed, () -> selectMode(!timelineView.selectMode()), "A");
         keys.add(tl, k("Aproximar (zoom +)"), false, ed, () -> timelineView.zoom(1.5), "Equals", "Add");
         keys.add(tl, k("Afastar (zoom −)"), false, ed, () -> timelineView.zoom(1 / 1.5), "Minus", "Subtract");
         keys.add(tl, k("Ajustar à tela"), false, ed, () -> timelineView.fit(), "Shift+Z");
@@ -3506,13 +3560,13 @@ public final class EditorApp extends Application {
         if (got) mediaList.refresh();
     }
 
-    /** Volume de um trecho da faixa principal na prévia (mudo e solo zeram; a prévia não passa de 100 %). */
+    /** Volume de um trecho da faixa principal na prévia (mudo e solo zeram). */
     double mainVolume(Project.Clip c) {
         if (project == null) return 1;
         Project.Track t = project.main;
         if (t.muted || (!soloTracks.isEmpty() && !soloTracks.contains(t.id))) return 0;
         double v = (t.volume == null ? 1 : t.volume) * (c.volume == null ? 1 : c.volume);
-        return Math.max(0, Math.min(1, v));
+        return Math.max(0, v);
     }
 
     /** M / Shift+S: na faixa escolhida na timeline. */
@@ -3550,9 +3604,9 @@ public final class EditorApp extends Application {
         Project.Track t = project == null ? null : project.track(trackId);
         if (t == null) return;
         javafx.scene.control.ContextMenu menu = new javafx.scene.control.ContextMenu();
-        // o volume fica no painel Áudio de cada item; a faixa só tem o "voltar a 100 %" se um projeto antigo usava
+        // o volume fica no painel Áudio de cada item; a faixa só tem o "voltar a 0 dB" se um projeto antigo usava
         if (t.volume != null && Math.abs(t.volume - 1) > 0.001) {
-            menu.getItems().add(Shortcuts.menuItem(t("Volume 100 %"), "", () -> setTrackVolume(t, 100)));
+            menu.getItems().add(Shortcuts.menuItem(t("Volume 0 dB"), "", () -> setTrackVolume(t, 100)));
             menu.getItems().add(new javafx.scene.control.SeparatorMenuItem());
         }
         menu.getItems().add(Shortcuts.menuItem(t("Renomear faixa…"), "", () -> renameTrack(t)));
@@ -3567,7 +3621,7 @@ public final class EditorApp extends Application {
         if (t == liveTrack) { t.volume = liveTrackBefore; liveTrack = null; }
         Double v = Math.abs(pct - 100) < 0.5 ? null : Math.round(pct) / 100.0;
         if (Objects.equals(v, t.volume)) return;
-        edit(t("volume da faixa {0} em {1} %", t.id.toUpperCase(java.util.Locale.ROOT), Math.round(pct)), () -> t.volume = v);
+        edit(t("volume da faixa {0} em {1}", t.id.toUpperCase(java.util.Locale.ROOT), com.emgn.newzeditor.model.Decibels.label(v)), () -> t.volume = v);
     }
 
     private void renameTrack(Project.Track t) {

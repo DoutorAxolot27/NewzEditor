@@ -72,8 +72,7 @@ public record VideoTraits(boolean alpha, String decoder, boolean steady, int rat
     }
 
     private static VideoTraits probe(Path f) {
-        String ffprobe = System.getenv("NEWZ_FFPROBE");
-        if (ffprobe == null || ffprobe.isBlank()) ffprobe = "ffprobe";
+        String ffprobe = AppFolder.ffprobe();
         try {
             Process p = new ProcessBuilder(ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
                     "stream=codec_name,pix_fmt,r_frame_rate,avg_frame_rate,start_time:stream_tags=alpha_mode:format=start_time", "-of", "default=nw=1", f.toAbsolutePath().toString())

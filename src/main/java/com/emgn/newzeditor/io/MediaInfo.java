@@ -73,8 +73,7 @@ public record MediaInfo(boolean hasVideo, boolean hasAudio, int width, int heigh
         // imagem: abre o quadro também (uma cortada no meio diz o tamanho certo, mas não abre)
         boolean still = MediaPaths.isImage(file.toString());
         if (still) entries += ":frame=width";
-        String ffprobe = System.getenv("NEWZ_FFPROBE");
-        if (ffprobe == null || ffprobe.isBlank()) ffprobe = "ffprobe";
+        String ffprobe = AppFolder.ffprobe();
         Answer a;
         try {
             a = ask(java.util.List.of(ffprobe, "-v", "error", "-show_entries", entries, "-of", "json", file.toAbsolutePath().toString()));

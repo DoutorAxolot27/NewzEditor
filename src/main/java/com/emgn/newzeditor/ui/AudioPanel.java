@@ -2,6 +2,8 @@ package com.emgn.newzeditor.ui;
 
 import static com.emgn.newzeditor.Idioma.t;
 
+import com.emgn.newzeditor.io.MediaPaths;
+import com.emgn.newzeditor.model.Decibels;
 import com.emgn.newzeditor.model.Project;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -9,82 +11,154 @@ import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.Slider;
+import javafx.scene.control.TextField;
+import javafx.scene.control.ToggleButton;
+import javafx.scene.control.Tooltip;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 /**
- * Painel "Áudio" do trecho escolhido (ícone na barra da direita, como no Clipchamp):
- * volume de 0 a 200 % numa régua e um botão de mudo (o fade fica na aba Fade). Cada mudança vira um passo do desfazer.
+ * Painel "Áudio" do trecho escolhido (ícone na barra da direita): volume em decibéis, com o 0 (som original) no meio da
+ * régua, botão de mudo e os efeitos de voz com a força deles (o fade fica na aba Fade). Cada mudança vira um passo do desfazer.
  */
 final class AudioPanel {
     private final EditorApp app;
     private final VBox root = new VBox(14);
     private final Label clipChip = new Label();
     private final Label empty = new Label(t("Escolha um trecho na timeline para ajustar o áudio dele."));
-    private final VBox body = new VBox(10);
-    final Slider volume = new Slider(0, 200, 100);
-    private final Label volumeText = new Label("100%");
+    private final VBox volumeGroup = new VBox(10), voiceGroup = new VBox(10);
+    /** Volume em dB; a ponta da esquerda é o mudo. */
+    final Slider volume = new Slider(Decibels.MIN, Decibels.MAX, 0);
+    final TextField number = new TextField();
     final Button mute = new Button();
-    private final Label previewNote = new Label();
     /** Volume final (faixa × trecho), quando a faixa também tem volume. */
     private final Label totalNote = new Label();
+    /** Efeito → botão; "" = sem efeito. */
+    final Map<String, ToggleButton> effects = new LinkedHashMap<>();
+    final Slider amount = new Slider(0, 100, Project.VoiceFx.DEFAULT_AMOUNT);
+    private final Label amountText = new Label();
+    private final VBox amountBox;
     private String clipId;
     private boolean filling;
     /** Volume antes do mudo, para o botão desfazer o mudo. */
-    private double beforeMute = 100;
+    private double beforeMute = 1;
 
     AudioPanel(EditorApp app) {
         this.app = app;
         Label title = new Label(t("ÁUDIO"));
         title.getStyleClass().add("titulo-secao");
         clipChip.getStyleClass().add("chip-trecho");
-        Region space = new Region();
-        HBox.setHgrow(space, Priority.ALWAYS);
-        HBox head = new HBox(8, title, clipChip, space);
+        HBox head = new HBox(8, title, clipChip);
         head.setAlignment(Pos.CENTER_LEFT);
 
-        Label volLabel = new Label(t("Volume"));
-        volLabel.getStyleClass().add("titulo-grupo");
-        Region s2 = new Region();
-        HBox.setHgrow(s2, Priority.ALWAYS);
-        volumeText.getStyleClass().add("valor");
-        HBox volHead = new HBox(8, volLabel, s2, volumeText);
+        number.setPrefColumnCount(5);
+        number.setAlignment(Pos.CENTER);
+        number.setTooltip(new Tooltip(t("Escreva o volume em decibéis: 0 é o som original")));
+        number.setOnAction(e -> typed());
+        number.focusedProperty().addListener((o, a, b) -> { if (!b) typed(); });
+        Button less = small("−", t("1 dB mais baixo"), () -> step(-1)), more = small("+", t("1 dB mais alto"), () -> step(1));
+        Button zero = small("0 dB", t("Voltar ao volume original"), () -> set(1));
+        HBox volHead = new HBox(6, group(t("Volume")), grow(), less, number, more, zero);
         volHead.setAlignment(Pos.CENTER_LEFT);
 
         mute.setGraphic(Icons.icon(Icons.VOLUME));
         mute.getStyleClass().add("icone");
         mute.setFocusTraversable(false);
         mute.setOnAction(e -> toggleMute());
-        volume.setMajorTickUnit(100);
-        volume.setMinorTickCount(1);
+        volume.setMajorTickUnit(10);
+        volume.setMinorTickCount(0);
+        volume.setShowTickMarks(true);
+        volume.setBlockIncrement(1);
         volume.setFocusTraversable(false);
-        HBox.setHgrow(volume, Priority.ALWAYS);
         volume.setMaxWidth(Double.MAX_VALUE);
-        HBox volRow = new HBox(8, mute, volume);
-        volRow.setAlignment(Pos.CENTER_LEFT);
-        // enquanto arrasta só mostra o número; ao soltar (ou clicar na régua) grava um passo do desfazer
+        HBox labels = new HBox(new Label(t("mudo")), grow(), new Label("0 dB"), grow(), new Label("+40"));
+        labels.getStyleClass().add("dica");
+        VBox ruler = new VBox(2, volume, labels);
+        HBox.setHgrow(ruler, Priority.ALWAYS);
+        HBox volRow = new HBox(8, mute, ruler);
+        volRow.setAlignment(Pos.TOP_LEFT);
+        // enquanto arrasta, ouve na hora; ao soltar (ou clicar na régua) grava um passo do desfazer
         volume.valueProperty().addListener((o, a, b) -> {
-            volumeText.setText(Math.round(b.doubleValue()) + "%");
             if (filling) return;
-            if (volume.isValueChanging()) { if (clipId != null) app.previewClipVolume(clipId, b.doubleValue()); } // ouve na hora enquanto arrasta
-            else apply();
+            number.setText(shown(fromSlider()));
+            if (volume.isValueChanging()) { if (clipId != null) app.previewClipVolume(clipId, fromSlider()); }
+            else set(fromSlider());
         });
-        volume.valueChangingProperty().addListener((o, a, b) -> { if (!b && !filling) apply(); });
-
+        volume.valueChangingProperty().addListener((o, a, b) -> { if (!b && !filling) set(fromSlider()); });
+        volumeGroup.getChildren().addAll(volHead, volRow, totalNote,
+                note(t("A cada +10 dB o som parece dobrar; a cada −10 dB, cair pela metade. Alto não estoura: os picos são segurados.")));
+        volumeGroup.getStyleClass().add("grupo-config");
         totalNote.setWrapText(true);
         totalNote.getStyleClass().add("dica");
-        previewNote.setWrapText(true);
-        previewNote.getStyleClass().add("dica");
+
+        FlowPane buttons = new FlowPane(6, 6);
+        addEffect(buttons, "");
+        for (String e : Project.VoiceFx.EFFECTS) addEffect(buttons, e);
+        amount.setFocusTraversable(false);
+        amount.setMaxWidth(Double.MAX_VALUE);
+        amount.valueProperty().addListener((o, a, b) -> {
+            amountText.setText(Math.round(b.doubleValue()) + "%");
+            if (!filling && !amount.isValueChanging()) applyAmount();
+        });
+        amount.valueChangingProperty().addListener((o, a, b) -> { if (!b && !filling) applyAmount(); });
+        amountText.getStyleClass().add("valor");
+        HBox amountHead = new HBox(8, new Label(t("Força")), grow(), amountText);
+        amountHead.setAlignment(Pos.CENTER_LEFT);
+        amountBox = new VBox(6, amountHead, amount);
+        voiceGroup.getChildren().addAll(group(t("Efeito na voz")), buttons, amountBox);
+        voiceGroup.getStyleClass().add("grupo-config");
+
         empty.setWrapText(true);
         empty.getStyleClass().add("dica");
-        body.getChildren().addAll(volHead, volRow, totalNote, previewNote);
-        VBox group = new VBox(body);
-        group.getStyleClass().add("grupo-config");
-        root.getChildren().addAll(head, empty, group);
+        root.getChildren().addAll(head, empty, volumeGroup, voiceGroup);
         root.setPadding(new Insets(12));
     }
+
+    /** O nome do efeito na tela ("" ou null = sem efeito). */
+    static String effectName(String effect) {
+        return switch (effect == null ? "" : effect) {
+            case "" -> t("Sem efeito");
+            case "clean" -> t("Voz limpa");
+            case "deep" -> t("Grossa");
+            case "high" -> t("Fina");
+            case "monster" -> t("Monstro");
+            case "robot" -> t("Robô");
+            case "radio" -> t("Rádio");
+            case "megaphone" -> t("Megafone");
+            case "echo" -> t("Eco");
+            case "cave" -> t("Caverna");
+            case "underwater" -> t("Debaixo d'água");
+            case "blown" -> t("Estourada");
+            default -> effect;
+        };
+    }
+
+    private void addEffect(FlowPane into, String effect) {
+        ToggleButton b = new ToggleButton(effectName(effect));
+        b.setFocusTraversable(false);
+        if (effect.equals("clean")) b.setTooltip(new Tooltip(t("Tira o chiado e o ronco de fundo e deixa a fala mais clara e por igual")));
+        b.setOnAction(e -> {
+            Project.Clip c = clip();
+            if (c == null) return;
+            app.setClipVoice(clipId, effect.isEmpty() ? null : new Project.VoiceFx(effect, c.voice == null ? null : c.voice.amount));
+            show(clip()); // clicar no que já estava ligado não o apaga
+        });
+        effects.put(effect, b);
+        into.getChildren().add(b);
+    }
+
+    private void applyAmount() {
+        Project.Clip c = clip();
+        if (c != null && c.voice != null) app.setClipVoice(clipId, new Project.VoiceFx(c.voice.effect, (double) Math.round(amount.getValue())));
+    }
+
+    private Project.Clip clip() { return app.project == null || clipId == null ? null : app.project.clip(clipId); }
 
     Node node() { return root; }
 
@@ -92,39 +166,102 @@ final class AudioPanel {
     void show(Project.Clip c) {
         clipId = c == null ? null : c.id;
         boolean has = c != null;
-        empty.setVisible(!has); empty.setManaged(!has);
-        Node group = root.getChildren().get(2);
-        group.setVisible(has); group.setManaged(has);
+        see(empty, !has);
+        see(volumeGroup, has);
         clipChip.setVisible(has);
+        Project.Media m = !has || app.project == null ? null : app.project.media(c.mediaId);
+        see(voiceGroup, m != null && !MediaPaths.anyLength(m.path));
         if (!has) return;
         int many = app.volumeTargets(c.id).size();
         clipChip.setText(many > 1 ? com.emgn.newzeditor.Idioma.n(many, "1 item escolhido", "{0} itens escolhidos") : c.id);
         filling = true;
-        double pct = Math.round((c.volume == null ? 1 : c.volume) * 100);
-        volume.setValue(pct);
-        volumeText.setText(Math.round(pct) + "%");
-        if (pct > 0) beforeMute = pct;
+        double v = c.volume == null ? 1 : c.volume;
+        volume.setValue(Math.max(Decibels.MIN, Decibels.of(v)));
+        number.setText(shown(v));
+        if (v > 0) beforeMute = v;
         Project.Track tr = app.project == null ? null : app.project.trackOf(c);
-        previewNote.setText(t("A prévia toca até 100 %; o MP4 vale até 200 %."));
         double tv = tr == null || tr.volume == null ? 1 : tr.volume;
-        boolean showTotal = tr != null && (tr.muted || Math.abs(tv - 1) > 0.0005);
-        totalNote.setVisible(showTotal); totalNote.setManaged(showTotal);
-        if (showTotal) totalNote.setText(tr.muted ? t("A faixa {0} está muda: este trecho não toca.", tr.id.toUpperCase(java.util.Locale.ROOT))
-                : t("Com o volume da faixa {0} ({1}%), fica {2}% no total.", tr.id.toUpperCase(java.util.Locale.ROOT), Math.round(tv * 100), Math.round(tv * pct)));
-        mute.setGraphic(Icons.icon(pct == 0 ? Icons.MUTED : Icons.VOLUME));
-        mute.setTooltip(new javafx.scene.control.Tooltip(pct == 0 ? t("Tirar o mudo") : t("Deixar mudo")));
+        see(totalNote, tr != null && (tr.muted || Math.abs(tv - 1) > 0.0005));
+        if (totalNote.isVisible()) {
+            String name = tr.id.toUpperCase(java.util.Locale.ROOT);
+            totalNote.setText(tr.muted ? t("A faixa {0} está muda: este trecho não toca.", name)
+                    : t("Com o volume da faixa {0} ({1}), fica {2} no total.", name, Decibels.label(tv), Decibels.label(tv * v)));
+        }
+        mute.setGraphic(Icons.icon(v == 0 ? Icons.MUTED : Icons.VOLUME));
+        mute.setTooltip(new Tooltip(v == 0 ? t("Tirar o mudo") : t("Deixar mudo")));
+        String effect = c.voice == null ? "" : c.voice.effect;
+        effects.forEach((k, b) -> b.setSelected(k.equals(effect)));
+        see(amountBox, c.voice != null);
+        amount.setValue(c.voice == null ? Project.VoiceFx.DEFAULT_AMOUNT : c.voice.amount());
+        amountText.setText(Math.round(amount.getValue()) + "%");
         filling = false;
     }
 
-    private void toggleMute() {
-        if (clipId == null) return;
-        double now = volume.getValue();
-        if (now > 0) beforeMute = now;
-        volume.setValue(now > 0 ? 0 : (beforeMute > 0 ? beforeMute : 100));
+    /** O volume da régua: de 1 em 1 dB; encostada na esquerda = mudo. */
+    private double fromSlider() {
+        double db = Math.rint(volume.getValue());
+        return db <= Decibels.MIN ? 0 : Decibels.toVolume(db);
     }
 
-    private void apply() {
+    private static String shown(double v) { return v <= 0 ? t("mudo") : Decibels.text(Decibels.of(v)) + " dB"; }
+
+    private void set(double v) {
         if (clipId == null) return;
-        app.setClipVolume(clipId, Math.round(volume.getValue()));
+        app.setClipVolume(clipId, v);
+        show(clip());
     }
+
+    private void step(int by) {
+        Project.Clip c = clip();
+        if (c == null) return;
+        double db = Decibels.of(c.volume);
+        set(Double.isInfinite(db) ? by > 0 ? Decibels.toVolume(Decibels.MIN + 1) : 0 : Decibels.toVolume(db + by));
+    }
+
+    /** Escreveu no campo: aplica se der para entender; senão volta o que estava. */
+    private void typed() {
+        Project.Clip c = clip();
+        if (c == null || filling || number.getText().equals(shown(c.volume == null ? 1 : c.volume))) return;
+        Double v = Decibels.parse(number.getText());
+        if (v == null) { app.setStatus(t("Volume: use um número de −100 a +40 (dB)")); show(c); }
+        else set(v);
+    }
+
+    private void toggleMute() {
+        Project.Clip c = clip();
+        if (c == null) return;
+        double now = c.volume == null ? 1 : c.volume;
+        set(now > 0 ? 0 : beforeMute);
+    }
+
+    private static Button small(String text, String tip, Runnable r) {
+        Button b = new Button(text);
+        b.getStyleClass().add("botao-volume");
+        b.setMinWidth(Region.USE_PREF_SIZE);
+        b.setTooltip(new Tooltip(tip));
+        b.setFocusTraversable(false);
+        b.setOnAction(e -> r.run());
+        return b;
+    }
+
+    private static Label group(String text) {
+        Label l = new Label(text);
+        l.getStyleClass().add("titulo-grupo");
+        return l;
+    }
+
+    private static Label note(String text) {
+        Label l = new Label(text);
+        l.setWrapText(true);
+        l.getStyleClass().add("dica");
+        return l;
+    }
+
+    private static Region grow() {
+        Region r = new Region();
+        HBox.setHgrow(r, Priority.ALWAYS);
+        return r;
+    }
+
+    private static void see(Node n, boolean on) { n.setVisible(on); n.setManaged(on); }
 }

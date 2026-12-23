@@ -12,7 +12,7 @@ import java.util.List;
  */
 public final class Project {
     public static final String FORMAT = "newzeditor-project";
-    public static final int FORMAT_VERSION = 13;
+    public static final int FORMAT_VERSION = 14;
     public static final String TIME_UNIT = "ms";
 
     public String title;
@@ -198,6 +198,9 @@ public final class Project {
 
         public boolean isText() { return text != null; }
 
+        /** Efeito no som (v14): voz grossa, robô, eco…; null = sem efeito. Só vídeo e som. */
+        public VoiceFx voice;
+
         /** Fade do som (v7), em ms da timeline: o som sobe do zero no começo / desce até o zero no fim. null = sem fade. */
         public Long fadeInMs, fadeOutMs;
         /**
@@ -254,6 +257,25 @@ public final class Project {
         boolean changed = false;
         for (Track t : tracks) for (Clip c : t.clips) changed |= c.animFadeToFade();
         return changed;
+    }
+
+    /** Efeito no som de um trecho (v14); a força vai de 0 a 100. Os filtros de cada um estão em io/VoiceFilters. */
+    public static final class VoiceFx {
+        public static final double DEFAULT_AMOUNT = 50;
+        /** Na ordem do painel Áudio. */
+        public static final List<String> EFFECTS = List.of("clean", "deep", "high", "monster", "robot", "radio", "megaphone", "echo", "cave", "underwater", "blown");
+        public String effect;
+        /** Força, de 0 a 100; null = 50. */
+        public Double amount;
+
+        public VoiceFx() {}
+        public VoiceFx(String effect, Double amount) { this.effect = effect; this.amount = amount == null || amount == DEFAULT_AMOUNT ? null : amount; }
+
+        public double amount() { return amount == null ? DEFAULT_AMOUNT : amount; }
+        public VoiceFx copy() { return new VoiceFx(effect, amount); }
+        @Override public boolean equals(Object o) { return o instanceof VoiceFx v && java.util.Objects.equals(effect, v.effect) && amount() == v.amount(); }
+        @Override public int hashCode() { return java.util.Objects.hash(effect, amount()); }
+        @Override public String toString() { return effect + " " + Math.round(amount()) + "%"; }
     }
 
     /** Texto de um trecho da faixa de texto. Posição e tamanho são relativos ao quadro do vídeo. */

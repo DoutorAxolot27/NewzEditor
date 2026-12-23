@@ -65,6 +65,10 @@ public final class ProjectFile {
     /** v12: "unlinked" (áudio separado que não anda mais junto com o vídeo). */
     private static final Set<String> CLIP_KEYS_V12 = new java.util.HashSet<>(CLIP_KEYS_V8);
     static { CLIP_KEYS_V12.add("unlinked"); }
+    /** v14: "voice" (efeito no som) e volume do trecho até +40 dB. */
+    private static final Set<String> CLIP_KEYS_V14 = new java.util.HashSet<>(CLIP_KEYS_V12);
+    static { CLIP_KEYS_V14.add("voice"); }
+    private static final Set<String> VOICE_KEYS = Set.of("effect", "amount");
     private static final Set<String> COLOR_KEYS = Set.of("exposure", "contrast", "saturation", "temperature", "transparency");
     private static final Set<String> COLOR_KEYS_V10 = Set.of("exposure", "contrast", "saturation", "temperature", "transparency", "blur", "sepia", "hue");
     /** Nomes que o editor punha sozinho nas faixas (até a v3); na v4 as faixas não têm tipo nem nome automático. */
@@ -135,6 +139,7 @@ public final class ProjectFile {
         boolean v8 = version != null && version >= 8;
         boolean v9 = version != null && version >= 9;
         boolean v12 = version != null && version >= 12;
+        boolean v14 = version != null && version >= 14;
         V10.set(version != null && version >= 10);
         V11.set(version != null && version >= 11);
         V13.set(version != null && version >= 13);
@@ -221,7 +226,7 @@ public final class ProjectFile {
                 t.hidden = Boolean.TRUE.equals(f.bool(o, "hidden", w));
                 t.locked = Boolean.TRUE.equals(f.bool(o, "locked", w));
                 t.volume = f.number(o, "volume", w, false);
-                if (v4) readClips(f, f.array(o, "clips", w), w + ".clips", v12 ? CLIP_KEYS_V12 : v9 ? CLIP_KEYS_V9 : v8 ? CLIP_KEYS_V8 : v7 ? CLIP_KEYS_V7 : v6 ? CLIP_KEYS_V6 : CLIP_KEYS_V4, t.clips, main ? ClipMode.MEDIA : ClipMode.MIXED);
+                if (v4) readClips(f, f.array(o, "clips", w), w + ".clips", v14 ? CLIP_KEYS_V14 : v12 ? CLIP_KEYS_V12 : v9 ? CLIP_KEYS_V9 : v8 ? CLIP_KEYS_V8 : v7 ? CLIP_KEYS_V7 : v6 ? CLIP_KEYS_V6 : CLIP_KEYS_V4, t.clips, main ? ClipMode.MEDIA : ClipMode.MIXED);
                 else {
                     boolean textTrack = t.kind == Project.TrackKind.TEXT;
                     readClips(f, f.array(o, "clips", w), w + ".clips", textTrack ? TEXT_CLIP_KEYS : v3 ? CLIP_KEYS_V3 : CLIP_KEYS_V2, t.clips,
@@ -356,9 +361,12 @@ public final class ProjectFile {
             if (keys.contains("timelineStartMs")) {
                 c.timelineStartMs = f.integer(o, "timelineStartMs", w, false);
                 c.volume = f.number(o, "volume", w, false);
+                if (!keys.contains("voice") && c.volume != null && c.volume > 2)
+                    f.problems().add(Problem.error(Kind.RANGE, w, "volume precisa ficar entre 0 (mudo) e 2 (dobro) até a versão 13; para mais (até 100 = +40 dB), use \"formatVersion\": 14 (veio " + c.volume + ")"));
             }
+            if (keys.contains("voice")) c.voice = readVoice(f, o, w);
             if (keys.contains("color")) c.color = readColor(f, o, w);
-            if (keys.contains("transform")) c.transform = readTransform(f, o, w, keys == CLIP_KEYS_V9 || keys == CLIP_KEYS_V12);
+            if (keys.contains("transform")) c.transform = readTransform(f, o, w, keys == CLIP_KEYS_V9 || keys.contains("unlinked"));
             if (keys.contains("unlinked") && Boolean.TRUE.equals(f.bool(o, "unlinked", w))) c.unlinked = true;
             if (keys.contains("speed")) c.speed = f.number(o, "speed", w, false);
             if (keys.contains("fadeInMs")) { c.fadeInMs = f.integer(o, "fadeInMs", w, false); c.fadeOutMs = f.integer(o, "fadeOutMs", w, false); }
@@ -369,6 +377,16 @@ public final class ProjectFile {
                 into.add(c);
             }
         }
+    }
+
+    private static Project.VoiceFx readVoice(Fields f, JsonObject clip, String w) {
+        JsonElement e = clip.get("voice");
+        if (e == null || e.isJsonNull()) return null;
+        JsonObject o = f.object(e, w + ".voice");
+        if (o == null) return null;
+        f.unknown(o, VOICE_KEYS, w + ".voice");
+        String effect = f.str(o, "effect", w + ".voice", true);
+        return effect == null ? null : new Project.VoiceFx(effect, f.number(o, "amount", w + ".voice", false));
     }
 
     private static Project.ColorAdjust readColor(Fields f, JsonObject clip, String w) {
@@ -700,6 +718,12 @@ Project.Anim a) {
                 co.addProperty("sourceInMs", c.sourceInMs);
                 co.addProperty("sourceOutMs", c.sourceOutMs);
                 if (c.volume != null) co.addProperty("volume", c.volume);
+                if (c.voice != null) {
+                    JsonObject vo = new JsonObject();
+                    vo.addProperty("effect", c.voice.effect);
+                    if (c.voice.amount != null) vo.addProperty("amount", c.voice.amount);
+                    co.add("voice", vo);
+                }
                 if (c.label != null) co.addProperty("label", c.label);
                 if (c.color != null && !c.color.isNeutral()) co.add("color", writeColor(c.color));
                 if (c.transform != null && !c.transform.isIdentity()) co.add("transform", writeTransform(c.transform));

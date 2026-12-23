@@ -236,6 +236,10 @@
     -fx-opacity: 0.35;
 }
 .botao-mini:hover { -fx-opacity: 1; -fx-background-color: -superficie-2; }
+.button.botao-volume { -fx-background-color: -superficie-2; -fx-text-fill: -texto; -fx-padding: 5 9 5 9; -fx-font-size: 12px; }
+.button.botao-volume:hover { -fx-background-color: -borda; }
+.hyperlink.credito { -fx-text-fill: -texto-2; -fx-font-size: 11px; -fx-padding: 0; -fx-border-color: transparent; -fx-underline: true; }
+.hyperlink.credito:hover { -fx-text-fill: -texto; }
 .rolagem-atalhos, .rolagem-atalhos > .viewport { -fx-background-color: transparent; -fx-background: transparent; }
 
 /* ---------- abas ---------- */
@@ -429,6 +433,9 @@
 .visual-novo .toggle-button:hover { -fx-background-color: -borda; }
 .visual-novo .toggle-button:selected { -fx-background-color: -destaque; -fx-text-fill: -destaque-texto; }
 .visual-novo .toggle-button .icone { -fx-fill: -texto; }
+.visual-novo .toggle-button.liga-area { -fx-background-color: transparent; }
+.visual-novo .toggle-button.liga-area:hover { -fx-background-color: -superficie-2; }
+.visual-novo .toggle-button.liga-area:selected { -fx-background-color: -destaque; }
 .visual-novo .toggle-button:selected .icone { -fx-fill: -destaque-texto; }
 /* grupo de escolher um só: uma caixa com as opções dentro */
 .visual-novo .segmentos { -fx-background-color: -superficie-2; -fx-background-radius: 8; -fx-padding: 3; -fx-spacing: 2; }

@@ -62,7 +62,7 @@ class FormatV4Test {
         String out = ProjectFile.toJson(p);
         assertEquals(out, ProjectFile.toJson(ProjectFile.parse(out, new ArrayList<>())));
         assertTrue(out.contains("\"transparency\": 10"), out);
-        assertTrue(FormatV2Test.schema(FormatV13Test.SCHEMA).validate(new ObjectMapper().readTree(out)).isEmpty());
+        assertTrue(FormatV2Test.schema(FormatV14Test.SCHEMA).validate(new ObjectMapper().readTree(out)).isEmpty());
     }
 
     @Test

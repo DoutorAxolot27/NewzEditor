@@ -534,7 +534,7 @@ public final class PreviewPlayer {
                 stillMs, com.emgn.newzeditor.Main.fmt(atMs), c == null ? "?" : c.id, m == null ? "?" : m.path);
         LOG.execute(() -> {
             try {
-                java.nio.file.Files.writeString(java.nio.file.Path.of("previa-travadas.log").toAbsolutePath(), line,
+                java.nio.file.Files.writeString(com.emgn.newzeditor.io.AppFolder.resolve("previa-travadas.log"), line,
                         java.nio.charset.StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
             } catch (java.io.IOException ignored) {
             }

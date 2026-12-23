@@ -27,7 +27,7 @@ public final class ProjectDiff {
             if (b == null) { out.add(t("Faixa {0} ({1}) adicionada", a.id, a.kind.json)); continue; }
             field(out, t("Faixa {0}", a.id), t("mudo"), b.muted, a.muted);
             field(out, t("Faixa {0}", a.id), t("escondida"), b.hidden, a.hidden);
-            field(out, t("Faixa {0}", a.id), t("volume"), b.volume, a.volume);
+            field(out, t("Faixa {0}", a.id), t("volume"), Decibels.label(b.volume), Decibels.label(a.volume));
             field(out, t("Faixa {0}", a.id), t("nome"), b.label, a.label);
         }
         for (Project.Track b : before.tracks)
@@ -44,7 +44,8 @@ public final class ProjectDiff {
             field(out, t("Trecho {0}", a.id), t("entrada"), b.sourceInMs, a.sourceInMs);
             field(out, t("Trecho {0}", a.id), t("saída"), b.sourceOutMs, a.sourceOutMs);
             field(out, t("Trecho {0}", a.id), t("posição"), b.timelineStartMs, a.timelineStartMs);
-            field(out, t("Trecho {0}", a.id), t("volume"), b.volume, a.volume);
+            field(out, t("Trecho {0}", a.id), t("volume"), Decibels.label(b.volume), Decibels.label(a.volume));
+            field(out, t("Trecho {0}", a.id), t("efeito na voz"), b.voice, a.voice);
             field(out, t("Trecho {0}", a.id), t("velocidade"), b.speed, a.speed);
             field(out, t("Trecho {0}", a.id), t("fade de entrada"), b.fadeInMs, a.fadeInMs);
             field(out, t("Trecho {0}", a.id), t("posição e tamanho"), b.transform, a.transform);

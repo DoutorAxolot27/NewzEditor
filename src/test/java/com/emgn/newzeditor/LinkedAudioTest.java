@@ -122,9 +122,9 @@ class LinkedAudioTest {
     void audioComOutroNomeMasMesmoTamanhoTambemAndaJunto() {
         String json = """
             {"format":"newzeditor-project","formatVersion":3,"timeUnit":"ms",
-             "media":[{"id":"m1","path":"G:/Videos/Video carro1 1.mp4","durationMs":552700},
+             "media":[{"id":"m1","path":"G:/Videos/gravacao 1.mp4","durationMs":552700},
                       {"id":"m3","path":"midia/video modia 1 (1) (áudio 2).m4a","durationMs":552683},
-                      {"id":"m2","path":"G:/Videos/Video carro1 2.mp4","durationMs":221550},
+                      {"id":"m2","path":"G:/Videos/gravacao 2.mp4","durationMs":221550},
                       {"id":"m4","path":"midia/video modia 1 (2) (áudio 2).m4a","durationMs":221525}],
              "tracks":[
                {"id":"a1","kind":"any","clips":[
@@ -148,11 +148,11 @@ class LinkedAudioTest {
 
     @Test
     void dublagemDesvinculadaNaoAndaJunto() {
-        // projeto "virei-muie": a voz (dublagem) tem o mesmo tamanho do vídeo e vem vinculada; desvinculada, anda sozinha
+        // projeto dublado: a voz (dublagem) tem o mesmo tamanho do vídeo e vem vinculada; desvinculada, anda sozinha
         String json = """
             {"format":"newzeditor-project","formatVersion":12,"timeUnit":"ms",
-             "media":[{"id":"m1","path":"G:/Videos/Virei mulher.mp4","durationMs":293000},
-                      {"id":"m5","path":"midia/Virei mulher (áudio 2).m4a","durationMs":292990},
+             "media":[{"id":"m1","path":"G:/Videos/dublado.mp4","durationMs":293000},
+                      {"id":"m5","path":"midia/dublado (áudio 2).m4a","durationMs":292990},
                       {"id":"m2","path":"midia/voz.m4a","durationMs":292990}],
              "tracks":[
                {"id":"jg","kind":"any","clips":[
@@ -179,10 +179,10 @@ class LinkedAudioTest {
 
     @Test
     void somComOutroNomeSemAudioSeparadoAndaJunto() {
-        // projeto "resenhando": o som do vídeo foi separado como "som.m4a" (mesmo tamanho), sem "(áudio N)"
+        // gravação com o som à parte: o som do vídeo foi separado como "som.m4a" (mesmo tamanho), sem "(áudio N)"
         String json = """
             {"format":"newzeditor-project","formatVersion":12,"timeUnit":"ms",
-             "media":[{"id":"m1","path":"G:/Videos/resenhando hehe.mp4","durationMs":990300},
+             "media":[{"id":"m1","path":"G:/Videos/gravacao.mp4","durationMs":990300},
                       {"id":"m2","path":"midia/som.m4a","durationMs":990300}],
              "tracks":[
                {"id":"som","kind":"any","clips":[

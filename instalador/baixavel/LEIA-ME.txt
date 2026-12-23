@@ -1,0 +1,19 @@
+NewzEditor
+==========
+
+Editor de vídeo para revisar edições feitas por IA. Funciona no Windows 10 e 11 de 64 bits.
+Não precisa instalar nada: o Java e o ffmpeg já vêm nesta pasta.
+
+1. Extraia tudo do .zip para uma pasta sua. Não abra de dentro do .zip.
+2. Abra o NewzEditor.exe.
+3. O programa ainda não tem assinatura digital, então o Windows pode mostrar um aviso.
+   Se você baixou de https://github.com/DoutorAxolot27/NewzEditor/releases, clique em
+   "Mais informações" e em "Executar assim mesmo".
+
+Seus projetos ficam em Vídeos\NewzEditor. Apagar a pasta do programa não apaga os projetos.
+Para tirar o programa, apague a pasta dele.
+
+Manual e código: https://github.com/DoutorAxolot27/NewzEditor
+Licenças do que vem junto: LICENCAS.txt
+
+O NewzEditor faz parte do Newz Creator, do EMGN Studio: https://emgngroup.com/newz-creator/

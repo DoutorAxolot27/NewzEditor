@@ -219,7 +219,7 @@ No NewzEditor (Java):
 3. **Pedidos de 21/12/2026** (feitos, (43)): desfocar uma parte acompanha o mouse, tirar mídia da biblioteca, prévia de onde o
    item vai cair, tela cheia direta no lugar do botão Prévia, visor nítido, autoteste em partes, memória menor, nome e
    logo no Windows.
-4. **Lista de bugs do teste com o vídeo do Jorge e Sérgio** (feita em 21/12/2026, (44)): prévia acompanha o som, `.jfif`, texto
+4. **Lista de bugs do teste com um vídeo de 17 min** (feita em 21/12/2026, (44)): prévia acompanha o som, `.jfif`, texto
    comprido, fonte que falta, GIF repetindo, emoji colorido, avisos do `validar`, janela sem parar ao importar e exportação
    em pedaços prontos (16:51 → 5:31).
 5. **Vídeos por cima no leitor novo e pesquisa grande nos editores abertos** (feito em 22/12/2026, (45)): mesmo leitor da
@@ -241,6 +241,11 @@ No NewzEditor (Java):
 8. **Visor nítido e pedidos de quem está editando** (feito em 22/12/2026, (48)): cópia da prévia "-p5" (quadro-chave a cada 15,
    sem os borrões), projeto reabre onde a agulha estava, música do PC abaixa no play (`ajudantes/SomDoPC.cs`), janela maximizada
    não esconde mais a barra de tarefas nem as notificações, e cantos arredondados na Película.
+9. **Update de áudio e botão Selecionar** (feito em 22/12/2026, (50)): formato v14, volume em dB até +40 com os picos segurados, onze
+   efeitos na voz iguais na prévia e no MP4, e o modo de escolher uma área arrastando (tecla A).
+10. **Programa para baixar** (feito em 22/12/2026, (51)): `gradlew baixavel` gera o .zip com Java e ffmpeg dentro; no programa baixado
+    tudo fica em `Vídeos\NewzEditor` (`io/AppFolder.java`). Lançamentos em https://github.com/DoutorAxolot27/NewzEditor/releases.
+    Falta: assinatura digital, um instalador e atualização automática.
 
 ## Decisões tomadas
 
@@ -256,7 +261,7 @@ No NewzEditor (Java):
 - O JavaFX só toca bem MP4 com H.264 + AAC; o resto precisa de cópia de prévia (F2/Q2).
 - Várias faixas no JavaFX: medido na F3 com o clipe de teste, a música fica a ~30–70 ms do vídeo (o player aprende a própria demora e compensa). Falta medir em vídeos longos; se piorar, a prévia passa a usar uma mistura gerada pelo ffmpeg.
 - O JavaFX às vezes falha ao abrir um arquivo (ERROR_MEDIA_INVALID), mais quando o mesmo arquivo está aberto em vários players ao mesmo tempo. A prévia abre de novo sozinha (até 3 vezes).
-- Na prévia o volume não passa de 100 % (limite do JavaFX). No arquivo e no MP4 (F4) vale até 200 %.
+- O volume do trecho vai até +40 dB (v14), igual na prévia e no MP4. Como o MP4 sai nivelado, ele só muda um trecho em relação aos outros.
 - Imagem por cima já toca na prévia, mas importar imagens pela janela só chega na F2.
 - Miniaturas e formas de onda de vídeos longos levam tempo: gerar em segundo plano e guardar em cache (D2/D5).
 - O print interno do JavaFX fica desatualizado depois de uma janela modal. Os autotestes tiram os prints antes delas.

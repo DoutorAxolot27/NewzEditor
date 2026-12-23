@@ -45,6 +45,8 @@ public final class Main {
         if (args.length >= 2 && args[0].equals("autoteste")) {
             args = new String[] { "--autoteste", args[1], args.length > 2 ? args[2] : "testes" };
         }
+        // programa baixado: a pasta dele em Vídeos nasce na primeira vez que ele abre
+        if (com.emgn.newzeditor.io.AppFolder.DOWNLOADED) Files.createDirectories(com.emgn.newzeditor.io.AppFolder.dir());
         com.emgn.newzeditor.io.Fonts.warmUp(); // enquanto a janela abre
         Application.launch(EditorApp.class, args);
     }

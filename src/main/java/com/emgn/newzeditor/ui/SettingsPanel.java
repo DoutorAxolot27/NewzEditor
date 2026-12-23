@@ -224,9 +224,30 @@ final class SettingsPanel {
         folder.getStyleClass().add("dica");
         root.getChildren().add(group(t("Teclado e pastas"), keys, folder));
 
-        Label about = new Label("NewzEditor · EMGN Studio / Gota Studio");
-        about.getStyleClass().add("dica");
-        root.getChildren().add(about);
+        root.getChildren().add(credit());
+    }
+
+    static final String CREATOR = "https://emgngroup.com/newz-creator/", STUDIO_APP = "https://github.com/DoutorAxolot27/NewzStudio-App",
+            EMGN = "https://emgngroup.com/";
+
+    /** O crédito, discreto, no fim da aba: de onde o editor vem, com os endereços. */
+    private Node credit() {
+        Label name = new Label("NewzEditor · EMGN Studio / Gota Studio");
+        name.getStyleClass().add("dica");
+        Label text = new Label(t("Faz parte do Newz Creator, do EMGN Studio, junto com o NewzStudio. A EMGN também é a casa da APSO Studio."));
+        text.setWrapText(true);
+        text.getStyleClass().add("dica");
+        javafx.scene.layout.FlowPane links = new javafx.scene.layout.FlowPane(12, 0, link("Newz Creator", CREATOR), link("NewzStudio", STUDIO_APP), link("EMGN", EMGN));
+        return new VBox(4, name, text, links);
+    }
+
+    private javafx.scene.control.Hyperlink link(String text, String url) {
+        javafx.scene.control.Hyperlink h = new javafx.scene.control.Hyperlink(text);
+        h.getStyleClass().add("credito");
+        h.setFocusTraversable(false);
+        h.setTooltip(new javafx.scene.control.Tooltip(url));
+        h.setOnAction(e -> { h.setVisited(false); app.getHostServices().showDocument(url); });
+        return h;
     }
 
     private static Idioma.Lang find(String code) {
@@ -282,6 +303,13 @@ final class SettingsPanel {
     /** O mesmo java, com as mesmas opções (JavaFX incluído) e o mesmo classpath, rodando Main com estes argumentos. */
     static List<String> javaCommand(List<String> args) {
         List<String> cmd = new ArrayList<>();
+        // no NewzEditor.exe as opções do Java estão no .cfg: só os argumentos do editor vão no comando
+        String exe = System.getProperty("jpackage.app-path");
+        if (exe != null && !exe.isBlank()) {
+            cmd.add(exe);
+            cmd.addAll(args);
+            return cmd;
+        }
         cmd.add(ProcessHandle.current().info().command().orElse("java"));
         cmd.addAll(ManagementFactory.getRuntimeMXBean().getInputArguments());
         String cp = System.getProperty("java.class.path");

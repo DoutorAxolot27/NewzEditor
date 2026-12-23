@@ -88,6 +88,17 @@ tasks.register('abrir') {
 //   .\gradlew.bat instalador   →   build\instalador\NewzEditor\NewzEditor.exe
 // Depois, instalador\instalar.ps1 copia para o computador e cria os atalhos (Área de Trabalho e Menu Iniciar).
 // Os projetos, modelos e pastas vinculadas continuam nesta pasta (o programa abre aqui dentro).
+// O que vale para os dois programas (o deste computador e o de baixar)
+ext.packageArgs = { String jpackage, File lib, File dest, List<String> javaOptions, List<String> more ->
+    [jpackage, '--type', 'app-image', '--name', 'NewzEditor',
+     '--input', lib.absolutePath, '--main-jar', "${project.name}-${project.version}.jar",
+     '--main-class', 'com.emgn.newzeditor.Main',
+     '--icon', file('instalador/newzeditor.ico').absolutePath,
+     '--app-version', project.version.toString(), '--vendor', 'EMGN Studio',
+     '--description', 'NewzEditor: editor de vídeo',
+     '--java-options', (['-Dfile.encoding=UTF-8'] + editorJvm + javaOptions).join(' ')] + more + ['--dest', dest.absolutePath]
+}
+
 tasks.register('instalador', Exec) {
     group = 'distribution'
     description = 'Gera o NewzEditor.exe (jpackage) em build/instalador'
@@ -104,17 +115,57 @@ tasks.register('instalador', Exec) {
         if (ProcessHandle.allProcesses().anyMatch { it.info().command().orElse('').toLowerCase().startsWith(here) }) throw new GradleException('Feche o NewzEditor (ele está aberto) e rode de novo.')
         delete out
     }
-    commandLine 'jpackage', '--type', 'app-image', '--name', 'NewzEditor',
-            '--input', lib.absolutePath, '--main-jar', "${project.name}-${project.version}.jar",
-            '--main-class', 'com.emgn.newzeditor.Main',
-            '--icon', file('instalador/newzeditor.ico').absolutePath,
-            '--app-version', project.version, '--vendor', 'EMGN Studio',
-            '--description', 'NewzEditor: editor de vídeo',
-            '--java-options', (['-Dfile.encoding=UTF-8'] + editorJvm).join(' '),
-            '--dest', out.absolutePath
+    commandLine packageArgs('jpackage', lib, out, [], [])
     doLast {
         // a pasta do editor tem espaço (o jpackage partiria a opção): vai direto no .cfg, uma linha = uma opção
         def cfg = new File(out, 'NewzEditor/app/NewzEditor.cfg')
         cfg.setText(cfg.getText('UTF-8').replace('[JavaOptions]', "[JavaOptions]\njava-options=-Duser.dir=${rootDir.absolutePath.replace('\\', '/')}"), 'UTF-8')
     }
+}
+
+// Programa para qualquer pessoa baixar (GitHub): .\gradlew.bat baixavel   →   build\baixavel\NewzEditor-<versão>-windows.zip
+// Leva o Java e o ffmpeg junto e guarda os projetos em Vídeos\NewzEditor (io/AppFolder.java). Nenhum caminho deste computador
+// entra nele. O nome do arquivo termina em -windows.zip: é assim que o site emgngroup.com acha o arquivo.
+def inPath = { String exe -> System.getenv('PATH').split(File.pathSeparator).collect { new File(it, exe) }.find { it.isFile() } }
+
+tasks.register('programaBaixavel', Exec) {
+    description = 'Monta a pasta do programa de baixar em build/baixavel/NewzEditor'
+    dependsOn 'installDist'
+    def out = layout.buildDirectory.dir('baixavel').get().asFile
+    def app = new File(out, 'NewzEditor')
+    def lib = layout.buildDirectory.dir("install/${project.name}/lib").get().asFile
+    def jpackage = inPath('jpackage.exe'), ffmpeg = inPath('ffmpeg.exe')?.canonicalFile
+    inputs.dir(lib)
+    inputs.dir('instalador')
+    inputs.property('jvm', editorJvm.join(' '))
+    outputs.dir(app)
+    doFirst {
+        // o Java que vai junto precisa ser um que pode ser distribuído (o da Oracle tem regras próprias)
+        def release = jpackage == null ? null : new File(jpackage.parentFile.parentFile, 'release')
+        if (release == null || !release.text.contains('Eclipse Adoptium')) throw new GradleException('O jpackage do PATH precisa ser o do Eclipse Temurin (adoptium.net).')
+        if (ffmpeg == null || !new File(ffmpeg.parentFile, 'ffprobe.exe').isFile() || !new File(ffmpeg.parentFile.parentFile, 'LICENSE').isFile()
+                || !new File(ffmpeg.parentFile.parentFile, 'README.txt').isFile()) throw new GradleException('Faltam o ffmpeg e a licença dele: winget install Gyan.FFmpeg')
+        delete app
+    }
+    // só as partes do Java que o editor usa (jdeps), mais os idiomas e as letras de outros países
+    commandLine packageArgs(jpackage?.absolutePath ?: 'jpackage', lib, out, ['-Dnewz.baixado=true'],
+            ['--add-modules', 'java.base,java.desktop,java.logging,java.management,java.prefs,java.sql,jdk.charsets,jdk.jfr,jdk.localedata,jdk.management,jdk.unsupported'])
+    doLast {
+        copy { from ffmpeg.parentFile; include 'ffmpeg.exe', 'ffprobe.exe'; into new File(app, 'ffmpeg') }
+        copy { from ffmpeg.parentFile.parentFile; include 'LICENSE', 'README.txt'; into new File(app, 'ffmpeg') }
+        copy { from 'instalador/baixavel'; into app }
+        def cfg = new File(app, 'app/NewzEditor.cfg').getText('UTF-8')
+        if (cfg.contains(rootDir.absolutePath) || cfg.contains(rootDir.absolutePath.replace('\\', '/'))) throw new GradleException('O .cfg tem um caminho deste computador.')
+    }
+}
+
+tasks.register('baixavel', Zip) {
+    group = 'distribution'
+    description = 'Gera o .zip do programa para o GitHub em build/baixavel'
+    dependsOn 'programaBaixavel'
+    from(layout.buildDirectory.dir('baixavel/NewzEditor')) { into 'NewzEditor' }
+    destinationDirectory = layout.buildDirectory.dir('baixavel')
+    archiveFileName = "NewzEditor-${project.version}-windows.zip"
+    preserveFileTimestamps = false
+    doLast { println "Pronto: ${archiveFile.get().asFile} (${Math.round(archiveFile.get().asFile.length() / 1e6)} MB)" }
 }
