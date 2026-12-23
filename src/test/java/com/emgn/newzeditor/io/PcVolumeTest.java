@@ -77,6 +77,14 @@ class PcVolumeTest {
         assertEquals(want, volume(), 0.011, what);
     }
 
+    @Test void fecharDuasVezesNaoDaErro() {
+        pc.lower(20);
+        pc.close();
+        pc.close(); // o editor desliga tudo no X da janela e de novo quando o JavaFX termina
+        pc.lower(20);
+        pc.restore();
+    }
+
     @Test void abaixaNoPlayEVoltaNaPausa() throws Exception {
         double before = volume();
         pc.lower(20);

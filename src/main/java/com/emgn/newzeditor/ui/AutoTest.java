@@ -3430,6 +3430,12 @@ final class AutoTest {
     private void finish(String fatal) {
         if (fatal != null) fail(fatal);
         line("");
+        String closing = "";
+        try {
+            app.shutdown();
+            app.stop(); // no uso normal o JavaFX desliga de novo ao terminar
+        } catch (Exception e) { closing = " (" + e + ")"; }
+        check(closing.isEmpty(), "fechar o editor não dá erro" + closing);
         line(failures == 0 ? "RESULTADO: PASSOU" : "RESULTADO: FALHOU (" + failures + " item(ns))");
         try {
             Files.writeString(outDir.resolve(com.emgn.newzeditor.Idioma.code().equals("pt") ? "autoteste-resultado.txt" : "autoteste-resultado-" + com.emgn.newzeditor.Idioma.code() + ".txt"), String.join(System.lineSeparator(), report) + System.lineSeparator(), StandardCharsets.UTF_8);
@@ -3437,7 +3443,6 @@ final class AutoTest {
         java.io.PrintStream out = new java.io.PrintStream(System.out, true, StandardCharsets.UTF_8);
         report.forEach(out::println);
         running = false;
-        app.shutdown();
         int code = failures == 0 ? 0 : 1;
         Platform.exit();
         System.exit(code);

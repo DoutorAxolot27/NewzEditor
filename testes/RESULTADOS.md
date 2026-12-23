@@ -1,5 +1,13 @@
 # Resultados dos testes
 
+## 22/12/2026 (49): "Failed to launch JVM" ao fechar o editor
+
+O editor abria e funcionava, mas ao fechar aparecia "Failed to launch JVM". Defeito da entrega 48: o desligamento roda duas vezes (no X da janela e quando o JavaFX termina), e o `PcVolume` não aceitava ser fechado de novo. O erro solto fazia o programa terminar com código 1, e o lançador do Windows mostra essa mensagem para qualquer erro. Nada se perdia: a primeira passada já tinha desligado tudo.
+
+- `EditorApp.shutdown` só vale uma vez, e uma parte que falhe não impede as outras (a música do PC volta primeiro). `PcVolume.close` pode ser chamado de novo.
+- Por que passou nos testes: o autoteste terminava o programa à força (`System.exit`) antes da segunda passada. Agora ele desliga duas vezes e confere (`fechar o editor não dá erro`), e há um teste no `PcVolumeTest`.
+- Prova abrindo e fechando pelo X: antes, código 1 com o erro; depois, código 0.
+
 ## 22/12/2026 (48): visor nítido tocando, projeto reabre onde parou, música do PC abaixa no play e barra de tarefas livre
 
 Pedido: uma gravação da tela com o visor "pixelizando partes aleatórias"; botões quadrados demais na Película; o projeto voltava para o começo ao reabrir; abaixar a música do computador enquanto o vídeo toca; e, com o editor aberto, não apareciam notificações nem a barra de tarefas (que se esconde sozinha).

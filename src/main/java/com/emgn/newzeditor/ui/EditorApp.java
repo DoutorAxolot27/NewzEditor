@@ -4112,14 +4112,26 @@ public final class EditorApp extends Application {
         PREFS.putDouble("janelaA", b.getHeight());
     }
 
+    private boolean shut;
+
+    /**
+     * Desliga tudo ao fechar. É chamado duas vezes (no X da janela e no {@link #stop()} do JavaFX): só a primeira vale. Uma
+     * parte que falhe não impede as outras; um erro solto aqui faria o Windows mostrar "Failed to launch JVM" ao fechar.
+     */
     void shutdown() {
-        if (watcher != null) watcher.close();
-        player.dispose();
-        audio.close();
-        if (pcVolume != null) pcVolume.close();
-        if (layers != null) layers.dispose();
-        mediaCache.close();
-        copies.close();
+        if (shut) return;
+        shut = true;
+        List<Runnable> steps = List.of(
+                () -> { if (pcVolume != null) pcVolume.close(); }, // primeiro: a música do PC volta de qualquer jeito
+                () -> { if (watcher != null) watcher.close(); },
+                () -> player.dispose(),
+                () -> audio.close(),
+                () -> { if (layers != null) layers.dispose(); },
+                () -> mediaCache.close(),
+                () -> copies.close());
+        for (Runnable r : steps) {
+            try { r.run(); } catch (RuntimeException e) { e.printStackTrace(); }
+        }
     }
 
     /** Uma cópia da prévia ficou pronta: os players reabrem com ela, no mesmo ponto. */

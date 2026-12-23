@@ -113,6 +113,7 @@ public final class PcVolume implements AutoCloseable {
 
     /** Fecha a entrada do ajudante: ele devolve o volume de todos e termina. */
     @Override public void close() {
+        if (worker.isShutdown()) return; // fechar de novo não faz nada
         send("volta");
         worker.submit(() -> { try { if (out != null) out.close(); } catch (IOException ignored) { } });
         worker.shutdown();
