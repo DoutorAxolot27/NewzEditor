@@ -12,7 +12,6 @@ import com.emgn.newzeditor.model.Timeline;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
-import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ProgressBar;
@@ -76,6 +75,7 @@ final class ExportDialog {
             if (qu.key().equals(saved)) rb.setSelected(true);
             Label hint = new Label(qu.hint());
             hint.getStyleClass().add("dica");
+            hint.setWrapText(true);
             hint.setPadding(new Insets(0, 0, 0, 26));
             options.getChildren().add(new VBox(1, rb, hint));
         }
@@ -85,6 +85,7 @@ final class ExportDialog {
         gpuBox.setSelected(EditorApp.PREFS.getBoolean(PREF_GPU, true));
         Label gpuHint = new Label(t("Bem mais rápido. Sem placa NVIDIA, exporta do jeito normal."));
         gpuHint.getStyleClass().add("dica");
+        gpuHint.setWrapText(true);
         gpuHint.setPadding(new Insets(0, 0, 0, 26));
         javafx.scene.control.CheckBox levelBox = new javafx.scene.control.CheckBox(t("Nivelar o som"));
         levelBox.setId("exportar-nivelar");
@@ -114,12 +115,8 @@ final class ExportDialog {
         VBox root = new VBox(12, title, q, options, new VBox(1, gpuBox, gpuHint), new VBox(1, levelBox, levelHint), buttons);
         root.setPadding(new Insets(18));
         root.setPrefWidth(380);
-        Scene scene = new Scene(Fit.window(st, root));
-        scene.getStylesheets().add(EditorApp.class.getResource("/newzeditor.css").toExternalForm());
-        app.theme.apply(scene.getRoot());
-        st.setScene(scene);
         app.exportStage = st;
-        st.show();
+        Fit.show(app, st, root);
         go.requestFocus();
     }
 
@@ -145,11 +142,11 @@ final class ExportDialog {
         Path out = f.toPath();
         if (!out.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(ext)) out = out.resolveSibling(out.getFileName() + ext);
         Exporter.Settings settings = settingsFor(quality);
-        String low = Exporter.lowSpaceWarning(out, Exporter.estimatedBytes(app.project, settings), Exporter.workBytes(app.project, settings));
+        String low = Exporter.lowSpaceWarning(out, Exporter.estimatedBytes(app.project, settings));
         if (low != null) {
             javafx.scene.control.Alert a = new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.CONFIRMATION, low + "\n\n" + t("Exportar mesmo assim?"),
                     javafx.scene.control.ButtonType.YES, javafx.scene.control.ButtonType.NO);
-            a.initOwner(app.stage);
+            app.styleDialog(a);
             a.setTitle(t("Pouco espaço no disco"));
             a.setHeaderText(null);
             if (a.showAndWait().orElse(javafx.scene.control.ButtonType.NO) != javafx.scene.control.ButtonType.YES) return;
@@ -216,12 +213,8 @@ final class ExportDialog {
         VBox root = new VBox(10, title, where, bar, error, buttons);
         root.setPadding(new Insets(18));
         root.setPrefWidth(520);
-        Scene scene = new Scene(Fit.window(st, root));
-        scene.getStylesheets().add(EditorApp.class.getResource("/newzeditor.css").toExternalForm());
-        app.theme.apply(scene.getRoot());
-        st.setScene(scene);
         st.setOnCloseRequest(e -> exporter.cancel());
-        st.show();
+        Fit.show(app, st, root);
         app.exportStage = st;
 
         long t0 = System.nanoTime();

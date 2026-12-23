@@ -1,5 +1,42 @@
 # Resultados dos testes
 
+## 23/12/2026 (53): exportar num arquivo só, valores diferentes, voltar um ajuste e distorcer na foto
+
+Pedido: avisar quando os itens escolhidos têm valores diferentes; um botão para voltar só um ajuste; ver a timeline além do fim do vídeo; achatar a foto nela mesma, sem cortar; a janela de exportar ilegível (print); e exportar sem criar pedaços nem som na pasta.
+
+**Exportar num arquivo só.** Antes, um vídeo comprido deixava na pasta de saída, enquanto exportava, `.newz-trabalho-…` com `pedaco-000.mov` em diante e o `som.mkv`. Agora só nasce o próprio vídeo, do começo ao fim: os pedaços passam pela memória (`io/PieceBelt.java`, até 160 MB) para um ffmpeg só, e o volume é medido antes, então o som também é gravado uma vez só.
+
+| Vídeo (cópia, 1080p60, placa NVIDIA) | 0.2.0 | Agora |
+|---|---|---|
+| 4:20, 59 trechos, 134 itens nas outras faixas | 110 s | 86 s |
+| 6:15, 64 trechos, uma imagem atravessando tudo (blocos) | 203 s | 153 s |
+| 16:47, 174 trechos, 388 itens nas outras faixas | 461 s | 459 s |
+
+As duas versões do vídeo de 16:47 foram medidas uma logo depois da outra. O ganho aparece nos vídeos menores; no comprido, quem manda é a codificação dos pedaços, que não mudou.
+
+- Os ffmpeg ocupam mais memória juntos do que antes (2,2, 2,5 e 3,3 GB, na ordem da tabela; antes, 1,9, 1,3 e 3,0 GB), porque o final trabalha junto com os pedaços.
+- Ler as mídias e medir o volume do vídeo de 16:47 levava 124 s na primeira versão desta entrega e caiu para 51 s: as mídias são lidas várias ao mesmo tempo e o som da principal é adiantado em blocos. Os sons de cada faixa extra são emendados num só (`Exporter.Lane`) em vez de somados um a um: o som sai idêntico, amostra por amostra, ao da soma (`ExportLanesTest` prova o instante de cada som, também depois de um vídeo cujo som acaba antes da imagem).
+- Defeito evitado na revisão: a medida da voz (efeitos) podia ser lida pela metade quando dois processos pediam ao mesmo tempo; agora é feita uma vez só (`VoiceFilters.loudness`).
+
+- Comparado com o MP4 da 0.2.0 (vídeo de 4:20): mesma quantidade de quadros, 15.532 de 15.605 idênticos e os outros a 83 dB (invisível); som na mesma amostra e no mesmo volume. Nos outros dois vídeos da tabela, também a mesma quantidade de quadros e nenhum abaixo de 35 dB.
+- `ExportPiecesTest` olha a pasta de saída a cada 5 ms durante a exportação (vídeo em pedaços, em blocos e só o áudio): só aparece o vídeo. Também confere cada quadro, a música sem buraco nem estalo e o som em −16 LUFS. `PieceBeltTest` prova a ordem, o limite de memória, recomeçar um pedaço e soltar todo mundo quando algo falha. Cancelar não deixa nada para trás.
+- As pastas `.newz-trabalho-…` que sobraram de exportações antigas interrompidas são apagadas na próxima exportação para a mesma pasta.
+
+**Janela de exportar.** Com o tema escuro ela tinha fundo branco e letra clara: defeito da 0.2.0 (a área que rola virou a raiz da janela, sem cor de fundo). Consertada, junto com uma frase cortada, a barra de rolar à toa e o ícone. A parte `janelas` do autoteste mede o contraste de cada letra das janelas nos três temas, claro e escuro, e acusa o defeito quando ele é posto de volta.
+
+**Valores diferentes (≠) e ↺.** Cada régua (cores, volume, velocidade, fade e texto) mostra ≠ quando os itens escolhidos têm valores diferentes, com a faixa do menor ao maior pintada, e um ↺ que volta só aquele ajuste (`ui/Adjust.java`). Defeito achado no caminho: com vários itens escolhidos, mexer numa régua copiava **todas** as cores (ou os dois fades) de um para os outros; agora muda só o campo da régua.
+
+**Timeline além do fim.** Dá para rolar até o fim do vídeo ficar no meio da tela; a parte depois do fim é apagada, com uma linha, e aceita mídia solta ali.
+
+**Distorcer na foto.** As alças dos lados achatam ou esticam a imagem sem cortar, e uma barrinha embaixo dela escolhe o que os cantos fazem (Tamanho, Distorcer, Perspectiva) e tira a distorção. O MP4 sai igual (`FormatV9Test.mp4Achatado`).
+
+**Testes.** `gradlew test`: 220 passaram, 0 falhas (1 min 55 s, em três grupos ao mesmo tempo). Autoteste, todas as partes, em quatro rodadas: na primeira passagem falharam 2 itens, e as partes deles passaram ao repetir.
+
+- "a agulha anda no ritmo do relógio" (`som`): o defeito era do teste, que contava como atraso o tempo de abrir o vídeo (492 ms); depois da partida, 1510 ms de vídeo em 1521 ms de relógio. Agora são dois itens: o play começa em menos de 1,5 s, e o ritmo com folga de 0,1 s.
+- "renomear muda o nome e a pasta" (`projeto`): falhou uma vez (o nome mudou, a pasta não: o Windows não deixa mover uma pasta em uso) e passou na repetição, sem mudança no código. Causa não confirmada.
+
+Não provado: exportar em PC fraco ou sem placa NVIDIA com um vídeo comprido (só os testes curtos usam o x264).
+
 ## 23/12/2026 (52): instalador, computador fraco, tela pequena, nome do arquivo e prévia antes de pôr
 
 Pedido: depois de testar no computador de outra pessoa (mais fraco e com tela menor): o play não saía direito, a janela não cabia, o painel Posição não rolava até "Desfocar uma parte", e faltava um instalador. Na edição: mostrar o nome do arquivo em vez do código (c47), marcar na biblioteca a mídia do item escolhido e ver ou ouvir um arquivo antes de pôr.

@@ -156,7 +156,7 @@ public final class TimelineView extends Pane {
                 if (d != 0) growRows(d > 0 ? 1.15 : 1 / 1.15);
             } else if (e.isShiftDown() || Math.abs(e.getDeltaX()) > Math.abs(e.getDeltaY()) || contentHeight() <= rowsViewHeight()) {
                 double d = e.isShiftDown() && e.getDeltaX() == 0 ? e.getDeltaY() : (Math.abs(e.getDeltaX()) > 0 ? e.getDeltaX() : e.getDeltaY());
-                if (!fit) setScroll(scrollMs - d / pxPerMs);
+                scrollBy(-d / pxPerMs);
             } else {
                 scrollY = clamp(scrollY - e.getDeltaY(), 0, Math.max(0, contentHeight() - rowsViewHeight()));
                 draw();
@@ -413,8 +413,28 @@ public final class TimelineView extends Pane {
 
     public void setOnRowScale(java.util.function.DoubleConsumer c) { onRowScale = c; }
 
+    /** Quanto da tela pode ficar vazio depois do fim do vídeo: rolando até o fim da barra, o fim fica no meio. */
+    static final double TAIL = 0.5;
+
+    private double maxScroll() { return Math.max(0, viewTotal() - visibleMs() * (1 - TAIL)); }
+
+    /** Roda do mouse para os lados. Mostrando tudo, rolar para a direita também passa do fim; voltando ao começo, mostra tudo de novo. */
+    private void scrollBy(double ms) {
+        if (fit) {
+            if (ms <= 0) return;
+            fit = false;
+            relayout(); // a barra de rolagem aparece
+        }
+        setScroll(scrollMs + ms);
+        if (ms < 0 && scrollMs <= 0 && pxPerMs <= fitPx() * 1.0001) fit();
+    }
+
+    /** Onde o vídeo acaba na tela (fora da tela, um número maior que a largura). */
+    double endXForTest() { return msToX(timeline.totalMs()); }
+    void scrollByForTest(double ms) { scrollBy(ms); }
+
     private void setScroll(double ms) {
-        scrollMs = clamp(ms, 0, Math.max(0, viewTotal() - visibleMs()));
+        scrollMs = clamp(ms, 0, maxScroll());
         double old = hbar.getValue();
         hbar.setValue(scrollMs);
         if (fit || old == scrollMs) draw(); // senão a barra já desenhou
@@ -437,8 +457,9 @@ public final class TimelineView extends Pane {
         hbar.resizeRelocate(HEAD_W, h - barH, Math.max(0, w - HEAD_W - RIGHT), barH);
         if (showBar && timeline != null) {
             hbar.setMin(0);
-            hbar.setMax(Math.max(0, viewTotal() - visibleMs()));
-            hbar.setVisibleAmount(visibleMs());
+            hbar.setMax(maxScroll());
+            // o JavaFX divide por (máximo − mínimo): assim o pegador tem o tamanho certo e nunca enche a barra inteira
+            hbar.setVisibleAmount(maxScroll() * visibleMs() / (maxScroll() + visibleMs()));
             hbar.setUnitIncrement(visibleMs() / 20);
             hbar.setBlockIncrement(visibleMs() * 0.8);
             hbar.setValue(scrollMs);
@@ -1618,6 +1639,7 @@ public final class TimelineView extends Pane {
         drawAddAudio(g);
         drawAddText(g);
         drawRuler(g, w);
+        drawPastEnd(g, w, h);
         drawMarkers(g, w, h);
 
         // mais faixas do que cabem: barrinha à direita (role com a roda do mouse)
@@ -1647,6 +1669,20 @@ public final class TimelineView extends Pane {
         }
         drawDropHint(g, w, h);
         drawDragBadge(g, w, h);
+    }
+
+    /** Depois do fim do vídeo é só espaço para enxergar (e soltar mais coisa): fica apagado, com uma linha onde o vídeo acaba. */
+    private void drawPastEnd(GraphicsContext g, double w, double h) {
+        double x = msToX(timeline.totalMs());
+        if (fit || timeline.totalMs() <= 0 || x >= w) return;
+        double from = Math.max(HEAD_W, x);
+        Color back = theme.background();
+        g.setFill(Color.color(back.getRed(), back.getGreen(), back.getBlue(), 0.6));
+        g.fillRect(from, 0, w - from, h);
+        if (x < HEAD_W) return;
+        g.setStroke(theme.ruler());
+        g.setLineWidth(1);
+        g.strokeLine(Math.round(x) + 0.5, RULER_H - 8, Math.round(x) + 0.5, h);
     }
 
     /** Só a agulha, na camada de cima: apaga a faixinha onde ela estava e desenha no lugar novo. */

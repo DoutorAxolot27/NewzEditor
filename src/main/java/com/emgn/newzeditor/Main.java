@@ -81,7 +81,7 @@ public final class Main {
         com.emgn.newzeditor.io.Exporter.Settings settings = com.emgn.newzeditor.io.Exporter.Settings.auto().withEncoder(cpu ? "cpu" : "auto");
         if (draft) settings = settings.draft();
         String low = com.emgn.newzeditor.io.Exporter.lowSpaceWarning(target,
-                com.emgn.newzeditor.io.Exporter.estimatedBytes(loaded.project(), settings), com.emgn.newzeditor.io.Exporter.workBytes(loaded.project(), settings));
+                com.emgn.newzeditor.io.Exporter.estimatedBytes(loaded.project(), settings));
         if (low != null) con.println("AVISO  " + low);
         con.println("Codificador: " + (!cpu && com.emgn.newzeditor.io.Exporter.gpuAvailable() ? "placa de vídeo (h264_nvenc)" : "processador (x264)")
                 + (draft ? " · teste rápido 720p30" : "") + (level ? " · som nivelado (-16 LUFS)" : ""));

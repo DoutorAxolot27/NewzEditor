@@ -17,6 +17,8 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
+import java.util.List;
+
 /**
  * Painel "Velocidade" do trecho de vídeo ou som escolhido (v6, como no Clipchamp): de 0,25× (4 vezes mais lento)
  * a 4× (4 vezes mais rápido). A régua anda em passos iguais para lento e rápido (escala de potência de 2);
@@ -34,6 +36,7 @@ final class SpeedPanel {
     final Slider slider = new Slider(-2, 2, 0);
     private final Label value = new Label("1×");
     private final Label length = new Label();
+    private final Label different = Adjust.notice();
     private final FlowPane presets = new FlowPane(6, 6);
     private String clipId;
     private boolean filling;
@@ -46,13 +49,9 @@ final class SpeedPanel {
         HBox head = new HBox(8, title, clipChip);
         head.setAlignment(Pos.CENTER_LEFT);
 
-        Label name = new Label(t("Velocidade"));
-        name.getStyleClass().add("titulo-grupo");
-        value.getStyleClass().add("valor");
-        Region sp = new Region();
-        HBox.setHgrow(sp, Priority.ALWAYS);
-        HBox top = new HBox(8, name, sp, value);
-        top.setAlignment(Pos.CENTER_LEFT);
+        Runnable normal = () -> { if (clipId != null) app.setClipSpeed(clipId, 1); };
+        HBox top = Adjust.head(t("Velocidade"), value, Adjust.reset(slider, 0, "1×", normal));
+        boolean[] moved = {false};
         slider.setFocusTraversable(false);
         slider.setMaxWidth(Double.MAX_VALUE);
         slider.setMajorTickUnit(1);
@@ -61,13 +60,16 @@ final class SpeedPanel {
             double s = fromSlider(b.doubleValue());
             value.setText(TimelineView.speedLabel(s));
             showLength(s);
-            if (!filling && clipId != null && !slider.isValueChanging()) app.setClipSpeed(clipId, s);
+            if (filling || clipId == null) return;
+            Adjust.same(value, slider);
+            if (slider.isValueChanging()) moved[0] = true; else app.setClipSpeed(clipId, s);
         });
         slider.valueChangingProperty().addListener((o, a, b) -> {
-            if (!b && !filling && clipId != null) app.setClipSpeed(clipId, fromSlider(slider.getValue()));
+            if (b) { moved[0] = false; return; }
+            if (moved[0] && !filling && clipId != null) app.setClipSpeed(clipId, fromSlider(slider.getValue()));
         });
         // clique duplo no número volta ao normal
-        value.setOnMouseClicked(e -> { if (e.getClickCount() == 2 && clipId != null) app.setClipSpeed(clipId, 1); });
+        value.setOnMouseClicked(e -> { if (e.getClickCount() == 2) normal.run(); });
         HBox labels = new HBox(new Label(t("lento")), grow(), new Label("1×"), grow(), new Label(t("rápido")));
         labels.getStyleClass().add("dica");
 
@@ -83,7 +85,7 @@ final class SpeedPanel {
         Label note = new Label(t("O som acompanha sem mudar o tom. Vale para a prévia e para o MP4. O áudio separado do vídeo muda junto."));
         note.setWrapText(true);
         note.getStyleClass().add("dica");
-        group.getChildren().addAll(new VBox(4, top, slider, labels), presets, length, note);
+        group.getChildren().addAll(different, new VBox(4, top, slider, labels), presets, length, note);
         group.getStyleClass().add("grupo-config");
         empty.setWrapText(true);
         empty.getStyleClass().add("dica");
@@ -104,11 +106,16 @@ final class SpeedPanel {
         return Math.max(Project.Clip.MIN_SPEED, Math.min(Project.Clip.MAX_SPEED, Math.round(s * 20) / 20.0));
     }
 
+    /** Da régua para a velocidade, sem arredondar para os passos dela (o arquivo pode ter 1,33×). */
+    private static double exact(double v) { return Math.round(Math.pow(2, v) * 1000) / 1000.0; }
+
     static double toSlider(double s) { return Math.log(s) / Math.log(2); }
 
     private void showLength(double s) {
         Project.Clip c = clipId == null || app.project == null ? null : app.project.clip(clipId);
-        if (c == null) { length.setText(""); return; }
+        boolean one = c != null && app.speedTargets(clipId).size() < 2; // com vários, cada um dura uma coisa
+        Adjust.see(length, one);
+        if (!one) return;
         length.setText(t("Na timeline: {0} (no original: {1})", Main.fmt(Math.round(c.sourceSpanMs() / s)), Main.fmt(c.sourceSpanMs())));
     }
 
@@ -128,11 +135,14 @@ final class SpeedPanel {
         group.setVisible(has); group.setManaged(has);
         clipChip.setVisible(has);
         if (!has) return;
-        int many = app.targets(c.id, o -> true).size();
-        app.nameChip(clipChip, c, many);
+        List<Project.Clip> on = app.speedTargets(c.id);
+        c = Adjust.shown(c, on);
+        clipId = c.id;
+        app.nameChip(clipChip, c, on.size());
         filling = true;
         slider.setValue(toSlider(c.speed()));
-        value.setText(TimelineView.speedLabel(c.speed()));
+        boolean differ = Adjust.show(value, slider, on.stream().mapToDouble(o -> toSlider(o.speed())).toArray(), v -> TimelineView.speedLabel(exact(v)));
+        Adjust.notice(different, differ, on.size());
         showLength(c.speed());
         filling = false;
     }

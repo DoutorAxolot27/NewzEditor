@@ -65,7 +65,7 @@ final class PositionPanel {
 
         javafx.scene.control.ToggleGroup cg = new javafx.scene.control.ToggleGroup();
         Object[][] modes = {{cornerSize, t("Tamanho"), TransformHandles.CornerMode.SIZE}, {cornerPerspective, t("Perspectiva"), TransformHandles.CornerMode.PERSPECTIVE},
-                {cornerFree, t("Livre"), TransformHandles.CornerMode.FREE}};
+                {cornerFree, t("Distorcer"), TransformHandles.CornerMode.FREE}};
         for (Object[] m : modes) {
             javafx.scene.control.ToggleButton b = (javafx.scene.control.ToggleButton) m[0];
             b.setText((String) m[1]);
@@ -82,11 +82,11 @@ final class PositionPanel {
         setup(straighten, Icons.REPLAY, t("Tirar distorção"), tf -> { tf.corners = null; return tf; });
         Label cornersTitle = new Label(t("Cantos da imagem na prévia"));
         cornersTitle.getStyleClass().add("titulo-grupo");
-        HBox cornerModes = new HBox(4, cornerSize, cornerPerspective, cornerFree);
+        HBox cornerModes = new HBox(4, cornerSize, cornerFree, cornerPerspective);
         cornerModes.getStyleClass().add("segmentos");
         cornerModes.setMaxWidth(Region.USE_PREF_SIZE);
         VBox cornersBox = new VBox(6, cornersTitle, cornerModes, straighten,
-                hint(t("Perspectiva: puxe um canto para cima ou para baixo e a imagem fica de lado; para os lados, fica deitada. Livre: cada canto vai para onde você soltar (ou segure Ctrl).")));
+                hint(t("Distorcer: cada canto vai para onde você soltar (ou segure Ctrl). Perspectiva: puxe um canto para cima ou para baixo e a imagem fica de lado; para os lados, fica deitada. Puxar o meio de um lado achata ou estica a imagem, sem cortar.")));
 
         Label cropTitle = new Label(t("Recortar"));
         cropTitle.getStyleClass().add("titulo-grupo");
@@ -96,30 +96,35 @@ final class PositionPanel {
         blurPart.setFocusTraversable(false);
         blurPart.setOnAction(e -> { if (clipId != null) app.blurPart(clipId); });
         VBox cropBox = new VBox(6, cropTitle,
-                row(t("Esquerda"), cropL, v -> Math.round(v) + "%", (tf, v) -> crop(tf, 0, v)),
-                row(t("Em cima"), cropT, v -> Math.round(v) + "%", (tf, v) -> crop(tf, 1, v)),
-                row(t("Direita"), cropR, v -> Math.round(v) + "%", (tf, v) -> crop(tf, 2, v)),
-                row(t("Embaixo"), cropB, v -> Math.round(v) + "%", (tf, v) -> crop(tf, 3, v)),
+                row(t("Esquerda"), cropL, 0, v -> Math.round(v) + "%", (tf, v) -> crop(tf, 0, v)),
+                row(t("Em cima"), cropT, 0, v -> Math.round(v) + "%", (tf, v) -> crop(tf, 1, v)),
+                row(t("Direita"), cropR, 0, v -> Math.round(v) + "%", (tf, v) -> crop(tf, 2, v)),
+                row(t("Embaixo"), cropB, 0, v -> Math.round(v) + "%", (tf, v) -> crop(tf, 3, v)),
                 blurPart,
                 hint(t("O que é cortado fica transparente (na faixa principal, preto) e a parte que fica não sai do lugar. Desfocar uma parte: põe uma caixa que borra o que está embaixo; arraste na prévia para cima do que quer esconder.")));
         group.getChildren().addAll(
-                row(t("Tamanho"), size, v -> Math.round(v) + "%", (tf, v) -> tf.scale = v / 100),
-                row(t("Horizontal"), posX, v -> Math.round(v) + "%", (tf, v) -> tf.x = v / 100),
-                row(t("Vertical"), posY, v -> Math.round(v) + "%", (tf, v) -> tf.y = v / 100),
-                row(t("Giro"), rotation, v -> Math.round(v) + "°", (tf, v) -> tf.rotation = v),
-                buttons, cornersBox, cropBox, hint(t("Horizontal e vertical: 50% = no meio do quadro. Na prévia: arraste a imagem para mover, um canto para o tamanho e a bolinha de cima para girar (Shift: de 15 em 15°).")));
+                row(t("Tamanho"), size, 100, v -> Math.round(v) + "%", (tf, v) -> tf.scale = v / 100),
+                row(t("Horizontal"), posX, 50, v -> Math.round(v) + "%", (tf, v) -> tf.x = v / 100),
+                row(t("Vertical"), posY, 50, v -> Math.round(v) + "%", (tf, v) -> tf.y = v / 100),
+                row(t("Giro"), rotation, 0, v -> Math.round(v) + "°", (tf, v) -> tf.rotation = v),
+                buttons, cornersBox, cropBox, hint(t("Horizontal e vertical: 50% = no meio do quadro. Na prévia: arraste a imagem para mover, um canto para o tamanho, o meio de um lado para achatar ou esticar e a bolinha de cima para girar (Shift: de 15 em 15°).")));
         group.getStyleClass().add("grupo-config");
         Label regionTitle = new Label(t("Parte desfocada"));
         regionTitle.getStyleClass().add("titulo-grupo");
         regionBox.getChildren().addAll(regionTitle,
                 hint(t("Na prévia, arraste a caixa para cima do que quer esconder e puxe os cantos para mudar o tamanho. Ela borra o que está embaixo e acompanha o vídeo original.")),
-                row(t("Horizontal"), winX, v -> Math.round(v) + "%", (tf, v) -> window(tf, 0, v)),
-                row(t("Vertical"), winY, v -> Math.round(v) + "%", (tf, v) -> window(tf, 1, v)),
-                row(t("Largura"), winW, v -> Math.round(v) + "%", (tf, v) -> window(tf, 2, v)),
-                row(t("Altura"), winH, v -> Math.round(v) + "%", (tf, v) -> window(tf, 3, v)),
+                row(t("Horizontal"), winX, 50, v -> Math.round(v) + "%", (tf, v) -> window(tf, 0, v)),
+                row(t("Vertical"), winY, 50, v -> Math.round(v) + "%", (tf, v) -> window(tf, 1, v)),
+                row(t("Largura"), winW, 40, v -> Math.round(v) + "%", (tf, v) -> window(tf, 2, v)),
+                row(t("Altura"), winH, 40, v -> Math.round(v) + "%", (tf, v) -> window(tf, 3, v)),
                 strengthRow());
         root.getChildren().addAll(head, empty, regionBox, group);
         root.setPadding(new Insets(12));
+    }
+
+    /** O modo dos cantos mudou na barrinha da prévia. */
+    void showCornerMode(TransformHandles.CornerMode m) {
+        (m == TransformHandles.CornerMode.SIZE ? cornerSize : m == TransformHandles.CornerMode.PERSPECTIVE ? cornerPerspective : cornerFree).setSelected(true);
     }
 
     /** Muda um lado do recorte, sem deixar sobrar menos de 2 % da imagem; tudo zero tira o recorte. */
@@ -139,21 +144,19 @@ final class PositionPanel {
     }
 
     private VBox strengthRow() {
-        Label l = new Label(t("Força do desfoque")), value = new Label();
-        l.getStyleClass().add("titulo-grupo");
-        value.getStyleClass().add("valor");
-        Region gap = new Region();
-        HBox.setHgrow(gap, Priority.ALWAYS);
-        HBox top = new HBox(8, l, gap, value);
-        top.setAlignment(Pos.CENTER_LEFT);
+        Label value = new Label();
+        HBox top = Adjust.head(t("Força do desfoque"), value, Adjust.reset(strength, 60, "60", () -> {
+            Project.Clip c = clip();
+            if (c != null) app.changeColorOf(c, a -> a.blur = 60);
+        }));
         strength.setFocusTraversable(false);
         strength.setMaxWidth(Double.MAX_VALUE);
         Runnable apply = () -> {
             Project.Clip c = clip();
             if (filling || c == null || c.color == null) return;
-            Project.ColorAdjust a = c.color.copy();
-            a.blur = Math.round(strength.getValue());
-            if (strength.isValueChanging()) app.previewClipColor(c.id, a); else app.setClipColor(c.id, a);
+            // só esta janelinha, mesmo com outros itens escolhidos
+            java.util.function.Consumer<Project.ColorAdjust> change = a -> a.blur = Math.round(strength.getValue());
+            if (strength.isValueChanging()) app.previewColor(java.util.List.of(c), change); else app.changeColorOf(c, change);
         };
         strength.valueProperty().addListener((o, a, b) -> { value.setText(String.valueOf(Math.round(b.doubleValue()))); apply.run(); });
         strength.valueChangingProperty().addListener((o, a, b) -> { if (!b) apply.run(); });
@@ -181,16 +184,16 @@ final class PositionPanel {
         });
     }
 
-    /** Nome, régua e valor; enquanto arrasta só muda a prévia, ao soltar grava um passo do desfazer. */
-    private VBox row(String name, Slider s, Function<Double, String> fmt, BiConsumer<Project.Transform, Double> set) {
-        Label l = new Label(name);
-        l.getStyleClass().add("titulo-grupo");
+    /** Nome, régua, valor e ↺ (volta para {@code normal}); enquanto arrasta só muda a prévia, ao soltar grava um passo do desfazer. */
+    private VBox row(String name, Slider s, double normal, Function<Double, String> fmt, BiConsumer<Project.Transform, Double> set) {
         Label value = new Label(fmt.apply(s.getValue()));
-        value.getStyleClass().add("valor");
-        Region gap = new Region();
-        HBox.setHgrow(gap, Priority.ALWAYS);
-        HBox top = new HBox(8, l, gap, value);
-        top.setAlignment(Pos.CENTER_LEFT);
+        HBox top = Adjust.head(name, value, Adjust.reset(s, normal, fmt.apply(normal), () -> {
+            Project.Clip c = clip();
+            if (c == null) return;
+            Project.Transform tf = app.regionStart(c);
+            set.accept(tf, normal);
+            app.setClipTransform(c.id, tf);
+        }));
         s.setFocusTraversable(false);
         s.setMaxWidth(Double.MAX_VALUE);
         s.valueProperty().addListener((o, a, b) -> {

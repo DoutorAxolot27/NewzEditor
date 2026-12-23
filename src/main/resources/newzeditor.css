@@ -263,6 +263,8 @@
 .split-pane { -fx-background-color: -fundo; -fx-padding: 0; }
 .split-pane > .split-pane-divider { -fx-background-color: -borda; -fx-padding: 0 1 0 0; }
 .scroll-pane, .scroll-pane > .viewport { -fx-background-color: transparent; }
+/* janela menor (exportar): a área que rola é a janela inteira, então é ela que pinta o fundo */
+.scroll-pane.janela-menor { -fx-background-color: -fundo; }
 .scroll-bar { -fx-background-color: transparent; }
 .scroll-bar .thumb { -fx-background-color: -borda; -fx-background-radius: 4; }
 .scroll-bar .increment-button, .scroll-bar .decrement-button { -fx-padding: 0; -fx-opacity: 0; }
@@ -668,3 +670,19 @@
 .button.ver-midia, .visual-novo .button.ver-midia, .visual-pelicula .button.ver-midia { -fx-background-color: rgba(0,0,0,0.6); -fx-background-radius: 14; -fx-border-color: transparent; -fx-padding: 0; -fx-min-width: 28; -fx-min-height: 28; -fx-max-width: 28; -fx-max-height: 28; }
 .button.ver-midia:hover, .visual-novo .button.ver-midia:hover, .visual-pelicula .button.ver-midia:hover { -fx-background-color: -destaque; }
 .miniatura-midia .button.ver-midia .icone { -fx-fill: white; }
+
+/* ---------- valores diferentes nos itens escolhidos (≠) e o botão de voltar um ajuste só (↺) ---------- */
+.valor:diferente { -fx-background-color: -aviso; -fx-background-radius: 4; -fx-padding: 0 6 0 6; -fx-text-fill: -superficie; -fx-font-weight: bold; }
+.aviso-diferente { -fx-text-fill: -aviso; -fx-font-size: 12px; }
+.text-input.text-field:diferente { -fx-text-fill: -aviso; -fx-font-weight: bold; }
+.visual-novo .slider:diferente .preenchido { -fx-background-color: -aviso; }
+.visual-novo .slider:diferente .thumb, .visual-novo .slider:diferente .thumb:hover { -fx-background-color: -aviso, -superficie; -fx-background-insets: 0, 3; }
+.visual-pelicula .slider:diferente .thumb, .visual-pelicula .slider:diferente .thumb:hover { -fx-background-color: -aviso; -fx-background-insets: 0; }
+.button.botao-zerar { -fx-background-color: transparent; -fx-padding: 0; -fx-min-width: 20; -fx-pref-width: 20; -fx-max-width: 20; -fx-min-height: 18; -fx-pref-height: 18; -fx-max-height: 18; -fx-background-radius: 4; }
+.button.botao-zerar .icone { -fx-fill: -texto-2; }
+.button.botao-zerar:hover { -fx-background-color: -superficie-2; }
+.button.botao-zerar:hover .icone { -fx-fill: -texto; }
+
+/* barrinha perto da foto na prévia: o que os cantos fazem */
+.barra-foto { -fx-background-color: -superficie; -fx-background-radius: 8; -fx-padding: 3; -fx-alignment: center; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.45), 10, 0, 0, 2); }
+.barra-foto .toggle-button, .barra-foto .button { -fx-padding: 4 10 4 10; -fx-font-size: 12px; }

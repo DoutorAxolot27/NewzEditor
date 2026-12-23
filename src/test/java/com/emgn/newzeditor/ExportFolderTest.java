@@ -27,8 +27,8 @@ class ExportFolderTest {
     @Test
     void avisoDeEspaco() throws Exception {
         Path out = tmp.resolve("nao-existe-ainda/video.mp4");
-        assertNull(Exporter.lowSpaceWarning(out, 1000, 0), "1 KB cabe em qualquer disco");
-        String w = Exporter.lowSpaceWarning(out, Long.MAX_VALUE / 4, 0);
+        assertNull(Exporter.lowSpaceWarning(out, 1000), "1 KB cabe em qualquer disco");
+        String w = Exporter.lowSpaceWarning(out, Long.MAX_VALUE / 4);
         assertNotNull(w);
         assertTrue(w.contains("GB"), w);
     }
@@ -52,12 +52,8 @@ class ExportFolderTest {
         assertTrue(full > small && small > audio && audio > 1_000_000, full + " " + small + " " + audio);
         // 1 min a 1080p30: uns 80 MB (medido em gravação de jogo: 2,6 GB em 16:47 a 60 quadros/s)
         assertTrue(full > 50_000_000 && full < 110_000_000, "" + full);
-        assertEquals(0, Exporter.workBytes(p, Exporter.Settings.auto()), "vídeo curto não usa arquivos temporários grandes");
-        // vídeo comprido: o tamanho dito é só o do vídeo; os temporários são contados à parte
-        c.sourceOutMs = 600_000;
-        long big = Exporter.estimatedBytes(p, Exporter.Settings.auto()), work = Exporter.workBytes(p, Exporter.Settings.auto());
-        assertEquals(10.0, big / (double) full, 0.05);
-        assertTrue(work > big * 0.8 && work < big * 2, big + " e " + work);
+        c.sourceOutMs = 600_000; // vídeo comprido também só ocupa o próprio tamanho: nada temporário vai para o disco
+        assertEquals(10.0, Exporter.estimatedBytes(p, Exporter.Settings.auto()) / (double) full, 0.05);
     }
 
     @Test

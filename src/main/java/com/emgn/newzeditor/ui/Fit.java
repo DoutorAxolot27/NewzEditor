@@ -133,7 +133,15 @@ final class Fit {
 
     /** Conteúdo de uma janela menor (exportar, por exemplo): se não couber na tela, rola. */
     static ScrollPane window(Stage st, Region root) {
-        ScrollPane s = scroll(root);
+        ScrollPane s = new ScrollPane(root) {
+            /** Com a largura de verdade: um texto que quebra em duas linhas conta as duas (senão a janela abria baixa e rolava à toa). */
+            @Override protected double computePrefHeight(double width) {
+                return Math.ceil(snappedTopInset() + root.prefHeight(root.getPrefWidth()) + snappedBottomInset());
+            }
+        };
+        s.setFitToWidth(true);
+        s.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        s.getStyleClass().addAll("rolagem-painel", "janela-menor");
         st.setOnShown(e -> {
             Rectangle2D a = area(st.getX() + st.getWidth() / 2, st.getY() + 10);
             if (st.getHeight() <= a.getHeight()) return;
@@ -141,5 +149,17 @@ final class Fit {
             st.setY(a.getMinY());
         });
         return s;
+    }
+
+    /** Uma janela menor do editor, com o tema (fundo e letras) e o ícone dele. */
+    static void show(EditorApp app, Stage st, Region root) {
+        ScrollPane s = window(st, root);
+        javafx.scene.Scene scene = new javafx.scene.Scene(s);
+        scene.setFill(app.theme.background()); // antes do primeiro desenho a janela já é da cor do tema
+        scene.getStylesheets().add(EditorApp.class.getResource("/newzeditor.css").toExternalForm());
+        app.theme.apply(s);
+        st.getIcons().setAll(app.stage.getIcons());
+        st.setScene(scene);
+        st.show();
     }
 }

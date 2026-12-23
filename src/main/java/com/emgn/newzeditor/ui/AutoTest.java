@@ -52,7 +52,7 @@ final class AutoTest {
 
     /** As partes, na ordem em que rodam. */
     static final List<String> PARTS = List.of("tocar", "ia", "marcadores", "som", "posicao", "desfoque", "visual", "telacheia", "velocidade",
-            "faixas", "camadas", "biblioteca", "blocos", "modelos", "texto", "audios", "projeto", "exportar", "telapequena");
+            "faixas", "camadas", "biblioteca", "blocos", "diferente", "modelos", "texto", "audios", "projeto", "exportar", "janelas", "telapequena");
     /** Pedidas em --partes= (vazio = todas). */
     static List<String> only = List.of();
     private final java.util.ArrayDeque<String> todo = new java.util.ArrayDeque<>();
@@ -91,11 +91,13 @@ final class AutoTest {
             case "camadas" -> () -> layersTest(this::nextPart);
             case "biblioteca" -> () -> { testMusic(); namesTest(); linkedFoldersTest(() -> libraryDropTest(() -> gifTest(() -> previewBeforeTest(this::nextPart)))); };
             case "blocos" -> () -> blocksTest(() -> shiftVolumeTest(this::nextPart));
+            case "diferente" -> this::differentTest;
             case "modelos" -> () -> modelsTest(this::nextPart);
             case "texto" -> () -> textTrackTest(() -> textPreviewTest(this::nextPart));
             case "audios" -> this::splitAudioTest;
             case "projeto" -> this::phaseH;
             case "exportar" -> this::phaseD;
+            case "janelas" -> () -> readableTest(0, app.theme.look(), app.theme.dark());
             case "telapequena" -> () -> smallScreenTest(this::nextPart);
             default -> throw new IllegalArgumentException(p);
         };
@@ -645,12 +647,14 @@ final class AutoTest {
         int[] back = { 0 };
         long w0 = System.nanoTime();
         long p0 = app.player.positionMs();
+        long[] began = { 0, 0 }; // quando a agulha saiu do lugar, e onde
         javafx.animation.AnimationTimer watch = new javafx.animation.AnimationTimer() {
             @Override public void handle(long now) {
                 long p = app.audio.positionMs();
                 if (lags.size() < 400) lags.add(app.player.lagForTest() + "@" + String.format(java.util.Locale.ROOT, "%.2f", app.player.rateForTest()));
                 if (last[0] >= 0 && p < last[0]) back[0]++;
                 last[0] = p;
+                if (began[0] == 0 && app.player.positionMs() > p0 + 5) { began[0] = System.nanoTime(); began[1] = app.player.positionMs(); }
             }
         };
         watch.start();
@@ -663,8 +667,13 @@ final class AutoTest {
             for (int k = 0; k < lags.size(); k += Math.max(1, lags.size() / 16)) lg.append(" ").append(lags.get(k));
             line("   atraso da imagem (ms) e ritmo do vídeo ao longo de 2 s:" + lg);
             line(String.format(java.util.Locale.ROOT, "   em %.0f ms de relógio a agulha andou %d ms; voltas para trás: %d; imagem recolocada: %d", wall, moved, back[0], app.player.videoResyncs()));
+            // a partida depende de quanto o PC demora para abrir o vídeo; o ritmo, não
+            double start = began[0] == 0 ? wall : (began[0] - w0) / 1e6, playing = wall - start;
+            long played = began[0] == 0 ? 0 : p0 + moved - began[1];
             check(back[0] == 0, "o relógio do som nunca volta para trás tocando");
-            check(Math.abs(moved - wall) < 250, "a agulha anda no ritmo do relógio (diferença menor que 0,25 s em 2 s)");
+            check(start < 1500, String.format(java.util.Locale.ROOT, "o play começa logo (%.0f ms)", start));
+            check(playing > 400 && Math.abs(played - playing) < 100,
+                    String.format(java.util.Locale.ROOT, "a agulha anda no ritmo do relógio (%d ms de vídeo em %.0f ms)", played, playing));
             after(300, this::phaseFade);
         });
     }
@@ -794,11 +803,142 @@ final class AutoTest {
                                 double off2 = app.handles.offsetForTest();
                                 check(off2 >= 0 && off2 < 3, String.format(java.util.Locale.ROOT, "a janela muda de tamanho e as alças acompanham a imagem (%.1f px fora)", off2));
                                 app.stage.setWidth(w0);
-                                after(400, this::nextPart);
+                                after(400, () -> squashTest(c1, start));
                             });
                         });
                     });
                 });
+                });
+            });
+        });
+    }
+
+    /** Distorcer na própria foto: puxar um lado achata ou estica (sem cortar), e a barrinha troca o que os cantos fazem. */
+    private void squashTest(String c1, String start) {
+        app.handles.barAlways = true;
+        app.selectClip(c1);
+        app.positionPanel.size.setValue(60);
+        after(400, () -> {
+            TransformHandles h = app.handles;
+            javafx.geometry.Point2D top = h.sideForTest(0), bottom = h.sideForTest(2), left = h.sideForTest(3), right = h.sideForTest(1);
+            Project.Transform low = h.dragForTest("SIDE0", top, top.add(bottom.subtract(top).multiply(0.3)));
+            check(low.hasCorners() && !low.hasCrop() && Math.abs(low.cy(0) - 0.3) < 0.01 && low.cy(0) == low.cy(1) && low.cy(2) == 1 && low.cx(0) == 0 && low.cx(1) == 1,
+                    "puxar o lado de cima para baixo achata a foto 30%, sem cortar (" + java.util.Arrays.toString(low.corners) + ")");
+            Project.Transform wide = h.dragForTest("SIDE1", right, right.add(right.subtract(left).multiply(0.5)));
+            check(wide.hasCorners() && Math.abs(wide.cx(1) - 1.5) < 0.01 && Math.abs(wide.cx(2) - 1.5) < 0.01 && wide.cx(0) == 0, "puxar o lado direito para fora estica 50% (" + wide.cx(1) + ")");
+            Project.Transform thin = h.dragForTest("SIDE0", top, top.add(bottom.subtract(top).multiply(1.8)));
+            check(thin.cy(3) - thin.cy(0) >= 0.049 && Project.Transform.cornersOk(thin.corners), "passar do outro lado não vira a foto do avesso (sobra " + Math.round((thin.cy(3) - thin.cy(0)) * 100) + "%)");
+            app.setClipTransform(c1, low);
+            after(300, () -> {
+                check(app.mediaView.getEffect() instanceof javafx.scene.effect.PerspectiveTransform, "a prévia mostra a foto achatada");
+                javafx.geometry.Bounds b = h.barForTest().getBoundsInParent();
+                check(h.barForTest().isVisible() && b.getMinX() >= 0 && b.getMinY() >= 0 && b.getMaxX() <= h.pane.getWidth() && b.getMaxY() <= h.pane.getHeight(),
+                        "a barrinha aparece inteira perto da foto (" + Math.round(b.getMinX()) + "," + Math.round(b.getMinY()) + ")");
+                h.barModeForTest(TransformHandles.CornerMode.FREE).fire();
+                check(h.cornerMode() == TransformHandles.CornerMode.FREE && app.positionPanel.cornerFree.isSelected(), "Distorcer na barrinha liga também no painel Posição");
+                shot("prova-distorcer.png");
+                after(400, () -> {
+                    h.undistortForTest().fire();
+                    check(!app.project.clip(c1).tf().hasCorners() && app.project.clip(c1).tf().scale == 0.6, "Tirar distorção volta a foto, e o tamanho fica");
+                    Adjust.resetOf(app.positionPanel.size).fire();
+                    check(app.project.clip(c1).transform == null, "o ↺ do Tamanho volta só ele para 100%");
+                    app.positionPanel.cornerSize.fire();
+                    check(h.cornerMode() == TransformHandles.CornerMode.SIZE && h.barModeForTest(TransformHandles.CornerMode.SIZE).isSelected(), "o painel também muda a barrinha");
+                    h.barAlways = false;
+                    for (int i = 0; i < 6 && !ProjectFile.toJson(app.project).equals(start); i++) app.undo();
+                    check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z volta tudo");
+                    after(200, this::nextPart);
+                });
+            });
+        });
+    }
+
+    /** Dois trechos escolhidos com valores diferentes: o ≠ aparece, cada régua muda só o ajuste dela, e o ↺ volta só um. */
+    private void differentTest() {
+        line("");
+        line("VALORES DIFERENTES (≠) E VOLTAR SÓ UM AJUSTE (↺)");
+        TimelineView tv = app.timelineView;
+        app.player.pause();
+        String a = app.project.clips.get(0).id, b = app.project.clips.get(1).id, x = nextFreeId("x");
+        app.edit("teste: ajustes diferentes", () -> {
+            Project.Clip ca = app.project.clip(a), cb = app.project.clip(b);
+            ca.color = new Project.ColorAdjust(); ca.color.saturation = 15; ca.color.exposure = 10;
+            cb.color = new Project.ColorAdjust(); cb.color.saturation = 20; cb.color.blur = 30;
+            ca.volume = com.emgn.newzeditor.model.Decibels.toVolume(-8);
+            ca.speed = 2.0; ca.fadeInMs = 200L; ca.fadeOutMs = 100L;
+            ca.voice = new Project.VoiceFx("robot", null);
+            com.emgn.newzeditor.model.ClipEdit.placeOnFreeTrack(app.project, TextRenderer.newTextClip(x, 0, 2000, "oi"), Project.TrackKind.TEXT);
+        });
+        String start = ProjectFile.toJson(app.project);
+        app.selectClip(x);
+        tv.select(java.util.List.of(x, a, b));
+        check(!app.colorRailB.isDisable() && app.colorPanel.current() != null, "escolha que começa num texto: o painel Cores mostra o vídeo que veio junto");
+        tv.select(java.util.List.of(a, b));
+        app.selectClip(a);
+        app.showDetails(EditorApp.COLOR_TAB);
+        after(500, () -> {
+            ColorPanel cp = app.colorPanel;
+            check(cp.valueForTest(cp.saturation).equals(com.emgn.newzeditor.Idioma.t("≠ {0} e {1}", "15", "20")) && Adjust.isDifferent(cp.saturation),
+                    "saturação 15 num trecho e 20 no outro: a régua mostra \"" + cp.valueForTest(cp.saturation) + "\"");
+            check(cp.valueForTest(cp.contrast).equals("0") && !Adjust.isDifferent(cp.contrast), "o que é igual nos dois continua normal (contraste " + cp.valueForTest(cp.contrast) + ")");
+            shot("prova-diferente-cores.png");
+            cp.saturation.setValueChanging(true);
+            cp.saturation.setValueChanging(false);
+            check(ProjectFile.toJson(app.project).equals(start), "só encostar na régua, sem arrastar, não muda nada");
+            after(500, () -> {
+                cp.saturation.setValueChanging(true);
+                cp.saturation.setValue(35);
+                cp.saturation.setValue(50);
+                Project.ColorAdjust la = app.project.clip(a).color, lb = app.project.clip(b).color;
+                check(la.saturation == 50 && lb.saturation == 50 && lb.blur == 30 && la.blur == 0, "arrastando, os dois mudam na hora");
+                cp.saturation.setValueChanging(false);
+                Project.ColorAdjust ga = app.project.clip(a).color, gb = app.project.clip(b).color;
+                check(ga.saturation == 50 && gb.saturation == 50, "mexer na saturação deixa os dois com 50");
+                check(ga.exposure == 10 && ga.blur == 0 && gb.exposure == 0 && gb.blur == 30, "e as outras cores de cada um ficam como estavam (antes uma copiava todas da outra)");
+                check(cp.valueForTest(cp.saturation).equals("50") && Adjust.isDifferent(cp.exposure), "o ≠ sai da saturação e continua na exposição (" + cp.valueForTest(cp.exposure) + ")");
+                app.undo();
+                check(ProjectFile.toJson(app.project).equals(start), "um Ctrl+Z volta 15 e 20");
+                // arrastar e voltar ao valor de um deles também iguala
+                cp.saturation.setValueChanging(true);
+                cp.saturation.setValue(40);
+                cp.saturation.setValue(15);
+                cp.saturation.setValueChanging(false);
+                check(app.project.clip(b).color.saturation == 15, "arrastar e parar no 15 deixa os dois com 15");
+                app.undo();
+                javafx.scene.control.Button one = Adjust.resetOf(cp.saturation);
+                check(one.isVisible() && !Adjust.resetOf(cp.contrast).isVisible(), "o ↺ só aparece no ajuste que saiu do normal");
+                one.fire();
+                check(app.project.clip(a).color.saturation == 0 && app.project.clip(a).color.exposure == 10 && app.project.clip(b).color.blur == 30, "o ↺ da saturação volta só ela");
+                app.undo();
+                // som
+                app.showDetails(EditorApp.AUDIO_TAB);
+                AudioPanel ap = app.audioPanel;
+                check(ap.number.getText().equals("≠") && Adjust.isDifferent(ap.volume), "volumes diferentes: o campo mostra ≠");
+                after(400, () -> {
+                    shot("prova-diferente-som.png");
+                    after(400, () -> {
+                        app.stepClipVolume(a, 1);
+                        check(com.emgn.newzeditor.model.Decibels.of(app.project.clip(a).volume) == -7 && com.emgn.newzeditor.model.Decibels.of(app.project.clip(b).volume) == 1,
+                                "o botão + sobe 1 dB em cada um (−7 e +1), sem igualar");
+                        app.undo();
+                        ap.reset.fire();
+                        check(app.project.clip(a).volume == null && app.project.clip(a).voice == null, "Redefinir som: volume original e sem efeito");
+                        app.undo();
+                        check(ProjectFile.toJson(app.project).equals(start), "e um Ctrl+Z traz o som de volta");
+                        // fade e velocidade
+                        app.fadePanel.fadeIn.setValue(0.3);
+                        Project.Clip ca = app.project.clip(a), cb = app.project.clip(b);
+                        check(ca.fadeIn() == 300 && cb.fadeIn() == 300 && ca.fadeOut() == 100 && cb.fadeOut() == 0, "mudar o fade de entrada não mexe no de saída de cada um");
+                        app.undo();
+                        check(Adjust.isDifferent(app.speedPanel.slider), "velocidades diferentes também mostram ≠");
+                        Adjust.resetOf(app.speedPanel.slider).fire();
+                        check(app.project.clip(a).speed == null && app.project.clip(b).speed == null, "o ↺ da velocidade volta os dois para 1×");
+                        app.undo();
+                        tv.select(java.util.List.of(a));
+                        check(!Adjust.isDifferent(cp.saturation) && cp.valueForTest(cp.saturation).equals("15"), "com um trecho só, não há ≠");
+                        app.undo();
+                        after(200, this::nextPart);
+                    });
                 });
             });
         });
@@ -841,7 +981,7 @@ final class AutoTest {
         String size = (int) s[0] + "x" + (int) s[1];
         after(700, () -> {
             javafx.scene.Parent root = app.stage.getScene().getRoot();
-            check(Math.abs(root.getScene().getWidth() - s[0]) < 2 && Math.abs(root.getScene().getHeight() - s[1]) < 2, size + ": a janela aceita este tamanho");
+            check(Math.abs(root.getScene().getWidth() - s[0]) < 2 && Math.abs(root.getScene().getHeight() - s[1]) < 2, size + ": a janela aceita este tamanho (ficou " + (int) root.getScene().getWidth() + "x" + (int) root.getScene().getHeight() + ")");
             List<String> out = cutButtons(root);
             check(out.isEmpty(), size + ": todos os botões das barras cabem" + (out.isEmpty() ? "" : " — " + out));
             check(app.previewForTest().getWidth() >= 250 && inWindow(app.previewForTest()), size + ": a prévia continua à vista (" + Math.round(app.previewForTest().getWidth()) + " px)");
@@ -1180,6 +1320,42 @@ final class AutoTest {
         });
     }
 
+    /** A timeline passa do fim do vídeo: o fim fica no meio da tela, dá para soltar mais coisa ali, e a agulha para no fim. */
+    private void pastEndTest(Runnable then) {
+        TimelineView tv = app.timelineView;
+        long total = new Timeline(app.project).totalMs();
+        double middle = (TimelineView.HEAD_W + tv.rightEdgeForTest()) / 2;
+        tv.scrollByForTest(1e9);
+        check(!tv.isFit() && Math.abs(tv.endXForTest() - middle) < 3, String.format(java.util.Locale.ROOT,
+                "rolar além do fim: o fim do vídeo fica no meio da timeline (x %.0f, meio %.0f)", tv.endXForTest(), middle));
+        double past = tv.endXForTest() + 80;
+        // um vídeo solto de verdade por cima, 1 s ou mais depois do fim: fica onde caiu e o vídeo passa a ir até ele
+        String was = ProjectFile.toJson(app.project);
+        Project.Media clip = app.project.media.get(0);
+        TimelineView.Drop free = tv.dropAt(past, tv.yOf(null), Project.TrackKind.VIDEO, false, 12000);
+        String put = app.dropMedia(new EditorApp.Dragged(clip, List.of(), false, Project.TrackKind.VIDEO, false, 12000, "t"), free);
+        Project.Clip there = put == null ? null : app.project.clip(put);
+        check(free != null && free.startMs() > total && there != null && there.timelineStartMs == free.startMs()
+                && new Timeline(app.project).totalMs() == there.timelineStartMs + there.durationMs(),
+                "soltar um vídeo por cima depois do fim: ele fica onde caiu (" + (there == null ? "não entrou" : there.timelineStartMs + " ms") + ") e a timeline cresce até ele");
+        app.undo();
+        check(ProjectFile.toJson(app.project).equals(was), "Ctrl+Z tira o vídeo solto depois do fim");
+        tv.scrollByForTest(1e9);
+        past = tv.endXForTest() + 80;
+        TimelineView.Drop main = tv.dropAt(past, tv.yOf(app.project.main.id), Project.TrackKind.VIDEO, false, 1000);
+        check(main != null && main.mainIndex() == app.project.clips.size(), "soltar depois do fim na principal: entra no fim dela (" + main + ")");
+        tv.clickForTest(past, 6, false, false, 1);
+        check(app.player.positionMs() <= total, "clicar no vazio depois do fim leva a agulha até o fim, e não além (" + app.player.positionMs() + " de " + total + ")");
+        after(300, () -> {
+            shot("prova-depois-do-fim.png");
+            after(400, () -> {
+                tv.scrollByForTest(-1e9);
+                check(tv.isFit(), "rolar de volta até o começo mostra tudo de novo");
+                then.run();
+            });
+        });
+    }
+
     /** Agulha arrastada até a beirada com zoom: a timeline rola sozinha para a frente e para trás. */
     private void edgeRollTest(Runnable then) {
         line("");
@@ -1206,8 +1382,10 @@ final class AutoTest {
                             check(s3 < s2 - 50, String.format(java.util.Locale.ROOT, "segurar na beirada esquerda: anda para trás (%.0f para %.0f ms)", s2, s3));
                             tv.dropCursorForTest(right - 200);
                             tv.fit();
-                            app.player.seek(0);
-                            after(300, then);
+                            pastEndTest(() -> {
+                                app.player.seek(0);
+                                after(300, then);
+                            });
                         });
                     });
                 });
@@ -1921,7 +2099,7 @@ final class AutoTest {
                 "o fade vale para os 3 escolhidos");
         Project.ColorAdjust warm = new Project.ColorAdjust();
         warm.temperature = 40;
-        app.previewClipColor(ids[1], warm); // arrastando a régua
+        app.previewClipColor(ids[1], x -> x.temperature = 40); // arrastando a régua
         app.setClipColor(ids[1], warm);     // soltou
         check(java.util.Arrays.stream(ids).allMatch(id -> app.project.clip(id).color != null && app.project.clip(id).color.temperature == 40),
                 "as cores valem para os 3 escolhidos");
@@ -2757,7 +2935,8 @@ final class AutoTest {
     private void colorPlayTest(Runnable then) {
         line("");
         line("X) TOCAR COM \"AJUSTAR CORES\": fica leve?");
-        long from = Long.parseLong(System.getenv().getOrDefault("NEWZ_AUTOTESTE_DE", "20000"));
+        // toca 6 s: num vídeo curto, começa cedo o bastante para não chegar no fim
+        long from = Math.max(0, Math.min(Long.parseLong(System.getenv().getOrDefault("NEWZ_AUTOTESTE_DE", "20000")), new Timeline(app.project).totalMs() / 3));
         Project.Clip c = app.project.clips.get(new Timeline(app.project).locate(from).clipIndex());
         Project.ColorAdjust heavy = new Project.ColorAdjust();
         heavy.exposure = 30; heavy.contrast = 100; heavy.saturation = 40; heavy.temperature = 50;
@@ -3672,6 +3851,84 @@ final class AutoTest {
                 after(500, () -> { app.exportStage.close(); exportQualityTest(); });
             });
         });
+    }
+
+    /** Nos três temas, claro e escuro: toda letra dá para ler sobre o fundo que está atrás dela (janelas, avisos e painéis). */
+    private void readableTest(int i, Theme.Look look, boolean dark) {
+        Theme.Look[] all = Theme.Look.values();
+        if (i == 0) { line(""); line("LETRA QUE DÁ PARA LER (janelas, avisos e painéis, em cada tema)"); }
+        if (i == all.length * 2) {
+            app.theme.setLook(look);
+            app.theme.setDark(dark);
+            app.applyTheme();
+            after(300, this::nextPart);
+            return;
+        }
+        app.theme.setLook(all[i / 2]);
+        app.theme.setDark(i % 2 == 0);
+        app.applyTheme();
+        String name = all[i / 2].name().toLowerCase(java.util.Locale.ROOT) + (i % 2 == 0 ? " escuro" : " claro");
+        ExportDialog.chooseAndExport(app);
+        after(450, () -> {
+            javafx.stage.Stage st = app.exportStage;
+            var root = (javafx.scene.control.ScrollPane) st.getScene().getRoot();
+            java.util.List<String> bad = unreadable(root, st.getScene().getFill());
+            check(bad.isEmpty(), name + ": a janela de exportar dá para ler" + (bad.isEmpty() ? "" : " " + bad));
+            check(root.getContent().getLayoutBounds().getHeight() <= root.getViewportBounds().getHeight() + 1, name + ": ela abre inteira, sem precisar rolar");
+            check(!st.getIcons().isEmpty(), name + ": tem o ícone do editor");
+            java.util.List<String> cut = new ArrayList<>();
+            for (javafx.scene.Node n : root.lookupAll(".text"))
+                if (n instanceof javafx.scene.text.Text x && n.getParent() instanceof javafx.scene.control.Labeled l && !x.getText().equals(l.getText()) && x.getText().endsWith("...")) cut.add(l.getText());
+            check(cut.isEmpty(), name + ": nenhuma frase cortada" + (cut.isEmpty() ? "" : " " + cut));
+            shotOf(st, "prova-exportar-" + name.replace(' ', '-') + ".png");
+            after(350, () -> {
+                st.close();
+                javafx.scene.control.Alert a = new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.CONFIRMATION, "Texto do aviso", javafx.scene.control.ButtonType.YES, javafx.scene.control.ButtonType.NO);
+                a.setHeaderText("Título do aviso");
+                app.styleDialog(a);
+                a.getDialogPane().applyCss();
+                java.util.List<String> w = unreadable(a.getDialogPane(), javafx.scene.paint.Color.WHITE);
+                check(w.isEmpty(), name + ": os avisos dão para ler" + (w.isEmpty() ? "" : " " + w));
+                java.util.List<String> p = new ArrayList<>();
+                for (int tab : new int[]{EditorApp.COLOR_TAB, EditorApp.AUDIO_TAB, EditorApp.POSITION_TAB, EditorApp.SETTINGS_TAB, EditorApp.MARKER_TAB}) {
+                    app.showDetails(tab);
+                    app.stage.getScene().getRoot().applyCss();
+                    app.stage.getScene().getRoot().layout();
+                    for (String s : unreadable(app.stage.getScene().getRoot(), app.stage.getScene().getFill())) if (!p.contains(s)) p.add(s);
+                }
+                check(p.isEmpty(), name + ": o editor e os painéis dão para ler" + (p.isEmpty() ? "" : " " + p));
+                after(100, () -> readableTest(i + 1, look, dark));
+            });
+        });
+    }
+
+    /** Letras com pouco contraste (menos de 3 para 1) com o primeiro fundo cheio que está atrás delas. O que está desligado não conta. */
+    private static java.util.List<String> unreadable(javafx.scene.Parent root, javafx.scene.paint.Paint behind) {
+        java.util.List<String> bad = new ArrayList<>();
+        for (javafx.scene.Node n : root.lookupAll(".text")) {
+            if (!(n instanceof javafx.scene.text.Text x) || x.getText().isBlank() || !(x.getFill() instanceof javafx.scene.paint.Color ink) || n.isDisabled()) continue;
+            boolean seen = true;
+            javafx.scene.paint.Color back = null;
+            for (javafx.scene.Node q = n; q != null; q = q.getParent()) {
+                if (!q.isVisible() || q.getOpacity() < 0.05) { seen = false; break; }
+                if (back != null || !(q instanceof javafx.scene.layout.Region r) || r.getBackground() == null) continue;
+                var fills = r.getBackground().getFills();
+                if (!r.getBackground().getImages().isEmpty()) { seen = false; break; }
+                for (int k = fills.size() - 1; k >= 0 && back == null; k--)
+                    if (fills.get(k).getFill() instanceof javafx.scene.paint.Color c && c.getOpacity() > 0.95) back = c;
+            }
+            if (!seen) continue;
+            if (back == null) back = behind instanceof javafx.scene.paint.Color c ? c : javafx.scene.paint.Color.WHITE;
+            double a = light(ink), b = light(back), ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+            if (ratio < 3) bad.add(String.format(java.util.Locale.ROOT, "\"%s\" (%.1f)", x.getText().length() > 24 ? x.getText().substring(0, 24) : x.getText(), ratio));
+        }
+        return bad;
+    }
+
+    private static double light(javafx.scene.paint.Color c) {
+        double[] v = {c.getRed(), c.getGreen(), c.getBlue()};
+        for (int k = 0; k < 3; k++) v[k] = v[k] <= 0.04045 ? v[k] / 12.92 : Math.pow((v[k] + 0.055) / 1.055, 2.4);
+        return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
     }
 
     /** Janela de qualidade (como no Clipchamp) e exportar só o áudio (.m4a). */

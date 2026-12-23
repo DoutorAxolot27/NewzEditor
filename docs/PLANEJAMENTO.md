@@ -249,6 +249,18 @@ No NewzEditor (Java):
 11. **Instalador, computador fraco e tela pequena** (feito em 23/12/2026, (52)): `gradlew instalavel` gera o `-setup.exe` (Inno Setup);
     o play espera o vídeo abrir e o trabalho de fundo tem prioridade baixa; a janela cabe a partir de 900x520; nome do arquivo nos
     trechos, contorno na biblioteca e cartão para ver ou ouvir antes de pôr.
+12. **Valores diferentes, voltar só um ajuste, timeline além do fim e distorcer na foto** (feito em 23/12/2026, (53)): ≠ nas réguas
+    quando os itens escolhidos têm valores diferentes, ↺ em cada régua, a timeline rola até o fim do vídeo ficar no meio, e a
+    foto achata ou estica puxando os lados dela na prévia.
+    Junto: a janela de exportar voltou a dar para ler no tema escuro, e a exportação grava **um arquivo só** na pasta de saída
+    (os pedaços passam pela memória). O usuário só quer pedaço ou som separado se pedir; o som sozinho é o "Só o áudio".
+13. **Anotado, para fazer quando o usuário pedir:**
+    - **Cores mais completas** (pedido em 23/12/2026): brilho, realces, sombras, brancos e pretos, vibração, matiz verde/magenta,
+      nitidez, vinheta e granulado; talvez roda de cores (sombras, meios, realces), curvas e LUT (.cube). Muda o formato do
+      projeto (versão nova) e precisa sair igual na prévia (`ui/ColorEffect.java`, `model/ColorMath.java`) e no MP4
+      (`Exporter.colorFilters`). Régua nova entra no `ui/ColorPanel.java` com `row(...)`: o ≠ e o ↺ já vêm juntos.
+    - **Tradução** (ideia do usuário em 23/12/2026): a tela já tem português, inglês e espanhol. Falta decidir se é traduzir a
+      legenda do vídeo; antes disso o editor precisaria escrever a legenda sozinho a partir da fala.
 
 ## Decisões tomadas
 

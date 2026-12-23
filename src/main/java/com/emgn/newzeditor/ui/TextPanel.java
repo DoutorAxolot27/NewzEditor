@@ -178,15 +178,15 @@ final class TextPanel {
         cyclePerLetter.setOnAction(e -> changeCycle());
         cyclePerLetter.setWrapText(true);
         slider(cycleSpeed, cycleSpeedText, v -> String.format(Locale.ROOT, "%.1f", v) + t(" voltas/s"), t("colorido"), (c, v) -> c.text.colorCycle = cycle());
-        cycleBox.getChildren().addAll(cycleMode, cycleColors, row(t("Velocidade"), cycleSpeedText), cycleSpeed, cyclePerLetter);
+        cycleBox.getChildren().addAll(cycleMode, cycleColors, row(t("Velocidade"), cycleSpeedText, cycleSpeed, Project.ColorCycle.DEFAULT_SPEED), cycleSpeed, cyclePerLetter);
 
         body.getChildren().addAll(
                 group(t("Texto"), content),
-                group(t("Fonte"), fontRow, row(t("Tamanho"), sizeText), size),
+                group(t("Fonte"), fontRow, row(t("Tamanho"), sizeText, size, TextRenderer.DEFAULT_SIZE), size),
                 group(t("Cores"), colorRow, outlineRow, bgRow),
                 group(t("Colorido"), cycleOn, cycleBox),
-                group(t("Posição"), alignRow, quickRow, row(t("Horizontal"), xText), x, row(t("Vertical"), yText), y),
-                group(t("Animação"), row(t("Entrada"), inText), animIn, inMs, row(t("Saída"), outText), animOut, outMs));
+                group(t("Posição"), alignRow, quickRow, row(t("Horizontal"), xText, x, 50), x, row(t("Vertical"), yText, y, 50), y),
+                group(t("Animação"), row(t("Entrada"), inText, inMs, 300), animIn, inMs, row(t("Saída"), outText, outMs, 300), animOut, outMs));
         empty.setWrapText(true);
         empty.getStyleClass().add("dica");
         root.getChildren().addAll(head, empty, body);
@@ -299,7 +299,16 @@ final class TextPanel {
             if (!s.isValueChanging()) commit(what);
         });
         s.valueChangingProperty().addListener((o, a, b) -> { if (!b && !filling) commit(what); });
+        toNormal.put(s, normal -> {
+            filling = true;
+            s.setValue(normal);
+            filling = false;
+            change(what, c -> f.accept(c, normal));
+        });
     }
+
+    /** O que o ↺ de cada régua faz. */
+    private final java.util.Map<Slider, java.util.function.DoubleConsumer> toNormal = new java.util.HashMap<>();
 
     private Button quick(String name, double yv) {
         Button b = new Button(name);
@@ -369,11 +378,18 @@ final class TextPanel {
         return a >= 255 ? s : s + String.format(Locale.ROOT, "%02x", a);
     }
 
-    private static HBox row(String name, Label value) {
+    /** Nome, valor e ↺ de uma régua (volta para {@code normal}). */
+    private HBox row(String name, Label value, Slider s, double normal) {
         Label l = new Label(name);
-        Region s = new Region();
-        HBox.setHgrow(s, Priority.ALWAYS);
-        HBox h = new HBox(8, l, s, value);
+        Region gap = new Region();
+        HBox.setHgrow(gap, Priority.ALWAYS);
+        double now = s.getValue();
+        s.setValue(normal);
+        String shown = value.getText(); // como a própria régua escreve o valor normal
+        s.setValue(now);
+        javafx.scene.control.Button back = Adjust.reset(s, normal, shown, () -> { if (clipId != null) toNormal.get(s).accept(normal); });
+        back.disableProperty().bind(s.disabledProperty());
+        HBox h = new HBox(4, l, gap, value, back);
         h.setAlignment(Pos.CENTER_LEFT);
         return h;
     }

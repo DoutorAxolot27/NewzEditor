@@ -29,7 +29,7 @@ Funciona no Windows 10 e 11 de 64 bits. Os projetos ficam em `Vídeos\NewzEditor
 
 ## O que ainda falta
 
-- É uma versão inicial (0.2.0): guarde uma cópia do que for importante.
+- É uma versão inicial (0.3.0): guarde uma cópia do que for importante.
 - Só existe para Windows.
 - Não tem assinatura digital nem atualização automática.
 - Ainda não tem transições entre trechos, animação por pontos (keyframes) nem importação de legendas SRT.

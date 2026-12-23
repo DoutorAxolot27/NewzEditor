@@ -17,9 +17,9 @@ import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Vídeo comprido exportado em pedaços prontos (dois ao mesmo tempo, imagem juntada sem recodificar, som misturado inteiro):
- * todo quadro no lugar certo, música sem emenda, textos e imagens no instante deles, e o jeito antigo (blocos) continua
- * funcionando para o projeto que não dá para dividir.
+ * Vídeo comprido: os pedaços (dois ao mesmo tempo) passam pela memória para um ffmpeg só, que grava o MP4. Todo quadro no
+ * lugar certo, música sem emenda, textos e imagens no instante deles, som nivelado e, na pasta de saída, nada além do
+ * próprio vídeo, do começo ao fim. O projeto que não dá para dividir (blocos) tem as mesmas garantias.
  */
 class ExportPiecesTest {
     static final double FPS = 30;
@@ -90,7 +90,7 @@ class ExportPiecesTest {
         List<ExportPieces.Piece> l = ExportPieces.plan(p, Exporter.PIECE_MIN_MS, Exporter.PIECE_MAX_MS, Exporter.PIECE_CLIPS);
         assertTrue(l.size() >= 3, "pedaços: " + l.size());
         assertEquals(20, l.get(0).last(), "a imagem por cima não é cortada na emenda");
-        check(p, l, tmp.resolve("pedacos.mp4"));
+        check(p, tmp.resolve("pedacos/v.mp4"));
     }
 
     @Test
@@ -104,7 +104,48 @@ class ExportPiecesTest {
         all.clips.add(c);
         p.tracks.add(all);
         assertEquals(1, ExportPieces.plan(p, Exporter.PIECE_MIN_MS, Exporter.PIECE_MAX_MS, Exporter.PIECE_CLIPS).size());
-        check(p, List.of(), tmp.resolve("blocos.mp4"));
+        check(p, tmp.resolve("blocos/v.mp4"));
+    }
+
+    @Test
+    void soOAudio() throws Exception {
+        Project p = project();
+        Path out = tmp.resolve("audio/v.m4a");
+        assertEquals(java.util.Set.of("v.m4a", "v.m4a.parcial.m4a"), exportWatching(p, Exporter.Settings.auto().quality(0, true), out));
+        long total = new Timeline(p).mainTotalMs();
+        assertEquals(total, MediaProbe.ffprobe().durationMs(out).orElseThrow(), 60);
+        assertEquals(Exporter.LEVEL_LUFS, Exporter.loudnessOf(out).inputI(), 0.7, "som nivelado");
+        assertFalse(MediaInfo.probe(out).hasVideo());
+    }
+
+    /** Exporta com o som nivelado, olhando a pasta de saída o tempo todo. Devolve todo nome que apareceu nela. */
+    private static java.util.Set<String> exportWatching(Project p, Exporter.Settings s, Path out) throws Exception {
+        Files.createDirectories(out.getParent());
+        java.util.Set<String> seen = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        java.util.concurrent.atomic.AtomicBoolean end = new java.util.concurrent.atomic.AtomicBoolean();
+        Thread eye = new Thread(() -> {
+            while (!end.get()) {
+                look(out.getParent(), seen);
+                try { Thread.sleep(5); } catch (InterruptedException e) { return; }
+            }
+        });
+        eye.start();
+        double[] last = {0};
+        try {
+            new Exporter(p, dir, s).withTextFrames(new TextFramesFx()).withLevelSound(true).export(out, MediaProbe.ffprobe(), f -> {
+                synchronized (last) { assertTrue(f >= 0 && f <= 1, "barra em " + f); last[0] = f; }
+            });
+        } finally { end.set(true); eye.join(); }
+        look(out.getParent(), seen);
+        assertEquals(1.0, last[0], "a barra chega ao fim");
+        try (Stream<Path> l = Files.list(dir.resolve(ProjectStore.CACHE_DIR))) {
+            assertEquals(List.of(), l.filter(f -> f.getFileName().toString().startsWith(Exporter.WORK_PREFIX)).toList(), "sobrou pasta de trabalho no cache");
+        }
+        return seen;
+    }
+
+    private static void look(Path folder, java.util.Set<String> seen) {
+        try (Stream<Path> l = Files.list(folder)) { l.forEach(f -> seen.add(f.getFileName().toString())); } catch (java.io.IOException | java.io.UncheckedIOException ignored) { }
     }
 
     @Test
@@ -124,9 +165,10 @@ class ExportPiecesTest {
     static final class IOException extends Exception { IOException(String m) { super(m); } }
 
     /** Exporta e confere: total de quadros, cada quadro, a imagem por cima e a música sem buraco nem estalo. */
-    private static void check(Project p, List<ExportPieces.Piece> pieces, Path out) throws Exception {
+    private static void check(Project p, Path out) throws Exception {
         long total = new Timeline(p).mainTotalMs();
-        new Exporter(p, dir, Exporter.Settings.auto()).withTextFrames(new TextFramesFx()).export(out, MediaProbe.ffprobe(), f -> { });
+        assertEquals(java.util.Set.of("v.mp4", "v.mp4.parcial.mp4"), exportWatching(p, Exporter.Settings.auto(), out), "nada além do vídeo na pasta de saída");
+        assertEquals(Exporter.LEVEL_LUFS, Exporter.loudnessOf(out).inputI(), 0.7, "som nivelado");
         int[] got = brightness(out);
         assertEquals(Math.round(total * FPS / 1000), got.length, 1, "total de quadros");
         Timeline tl = new Timeline(p);

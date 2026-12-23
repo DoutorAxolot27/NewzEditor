@@ -117,4 +117,33 @@ class FormatV9Test {
         for (int y = 0; y < 18; y++) diff += Math.abs(a[y * 32] - b[y * 32]);
         assertTrue(diff / 18 < 25, "a esquerda fica igual (diferença " + diff / 18 + ")");
     }
+
+    /** Puxar o lado de cima 40 % para baixo achata a foto inteira: em cima fica preto e nada é cortado (o alto da imagem desce para lá). */
+    @Test
+    void mp4Achatado() throws Exception {
+        Path dir = ProjectCoreTest.copyExample(tmp);
+        Path file = dir.resolve("projeto.newz.json");
+        Path plain = tmp.resolve("normal.mp4"), low = tmp.resolve("achatado.mp4");
+        Project p = ProjectFile.read(file, MediaProbe.ffprobe()).project();
+        while (p.clips.size() > 1) { String id = p.clips.get(1).id; p.clips.remove(1); p.captions.removeIf(c -> id.equals(c.clipId)); }
+        p.clips.get(0).sourceOutMs = p.clips.get(0).sourceInMs + 2000;
+        new Exporter(p, dir, Exporter.Settings.auto().withEncoder("cpu")).export(plain, MediaProbe.ffprobe(), x -> { });
+        Project.Transform t = new Project.Transform();
+        t.corners = new double[]{0, 0.4, 1, 0.4, 1, 1, 0, 1};
+        p.clips.get(0).transform = t;
+        new Exporter(p, dir, Exporter.Settings.auto().withEncoder("cpu")).export(low, MediaProbe.ffprobe(), x -> { });
+
+        int[] a = FormatV8Test.gray(plain, 1000), b = FormatV8Test.gray(low, 1000); // 32 x 18
+        assertTrue(FormatV8Test.mean(b, 0, 32, 0, 6) < 12, "acima da foto fica preto: " + FormatV8Test.mean(b, 0, 32, 0, 6));
+        double diff = 0;
+        int n = 0;
+        for (int y = 8; y < 17; y++) for (int x = 0; x < 32; x++) {
+            double from = ((y + 0.5) / 18 - 0.4) / 0.6 * 18 - 0.5; // a linha da foto normal que desceu para cá
+            int y0 = (int) Math.floor(from), y1 = Math.min(17, y0 + 1);
+            double want = a[Math.max(0, y0) * 32 + x] * (1 - (from - y0)) + a[y1 * 32 + x] * (from - y0);
+            diff += Math.abs(want - b[y * 32 + x]);
+            n++;
+        }
+        assertTrue(diff / n < 12, "a foto inteira está ali, só mais baixa (diferença média " + diff / n + ")");
+    }
 }

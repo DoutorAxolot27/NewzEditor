@@ -14,6 +14,9 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
+import java.util.List;
+import java.util.function.LongConsumer;
+
 /**
  * Painel "Fade" do item escolhido (como no Clipchamp): entrada e saída, em segundos, para qualquer item da
  * timeline. Vídeo: a imagem vem do preto (ou do que está embaixo) e o som sobe do zero; imagem e texto: aparecem
@@ -29,6 +32,7 @@ final class FadePanel {
     final Slider fadeIn = new Slider(0, 10, 0), fadeOut = new Slider(0, 10, 0);
     private final Label fadeInText = new Label("0 s"), fadeOutText = new Label("0 s");
     private final Label hint = new Label();
+    private final Label different = Adjust.notice();
     private String clipId;
     private boolean filling;
 
@@ -46,42 +50,37 @@ final class FadePanel {
         empty.getStyleClass().add("dica");
         hint.setWrapText(true);
         hint.getStyleClass().add("dica");
-        Label inTitle = new Label(t("Fade de entrada"));
-        inTitle.getStyleClass().add("titulo-grupo");
-        Label outTitle = new Label(t("Fade de saída"));
-        outTitle.getStyleClass().add("titulo-grupo");
-        group.getChildren().addAll(inTitle, row(fadeIn, fadeInText), outTitle, row(fadeOut, fadeOutText), hint);
+        group.getChildren().addAll(different, row(t("Fade de entrada"), fadeIn, fadeInText, ms -> app.changeClipFades(clipId, ms, null)),
+                row(t("Fade de saída"), fadeOut, fadeOutText, ms -> app.changeClipFades(clipId, null, ms)), hint);
         group.getStyleClass().add("grupo-config");
         root.getChildren().addAll(head, empty, group);
         root.setPadding(new Insets(12));
     }
 
-    /** Régua e valor; grava um passo do desfazer ao soltar. */
-    private HBox row(Slider s, Label value) {
-        value.getStyleClass().add("valor");
-        value.setMinWidth(44);
+    /** Nome, valor, ↺ e régua; grava um passo do desfazer ao soltar, e só o fade dela. */
+    private VBox row(String name, Slider s, Label value, LongConsumer apply) {
         s.setFocusTraversable(false);
         s.setBlockIncrement(0.1);
-        HBox.setHgrow(s, Priority.ALWAYS);
+        boolean[] moved = {false};
         s.setMaxWidth(Double.MAX_VALUE);
         s.valueProperty().addListener((o, a, b) -> {
             value.setText(secs(b.doubleValue()));
-            if (!filling && !s.isValueChanging()) apply();
+            if (filling || clipId == null) return;
+            Adjust.same(value, s);
+            if (s.isValueChanging()) moved[0] = true; else apply.accept(ms(s));
         });
-        s.valueChangingProperty().addListener((o, a, b) -> { if (!b && !filling) apply(); });
-        HBox row = new HBox(8, s, value);
-        row.setAlignment(Pos.CENTER_LEFT);
-        return row;
+        s.valueChangingProperty().addListener((o, a, b) -> {
+            if (b) { moved[0] = false; return; }
+            if (moved[0] && !filling && clipId != null) apply.accept(ms(s));
+        });
+        return new VBox(4, Adjust.head(name, value, Adjust.reset(s, 0, secs(0), () -> { if (clipId != null) apply.accept(0); })), s);
     }
 
     private static String secs(double v) {
         return String.format(java.util.Locale.getDefault(), "%.1f s", v);
     }
 
-    private void apply() {
-        if (clipId == null) return;
-        app.setClipFades(clipId, Math.round(fadeIn.getValue() * 1000), Math.round(fadeOut.getValue() * 1000));
-    }
+    private static long ms(Slider s) { return Math.round(s.getValue() * 1000); }
 
     Node node() { return root; }
 
@@ -106,13 +105,17 @@ final class FadePanel {
         group.setVisible(has); group.setManaged(has);
         clipChip.setVisible(has);
         if (!has) return;
-        int many = app.targets(c.id, o -> true).size();
-        app.nameChip(clipChip, c, many);
+        List<Project.Clip> on = app.targets(c.id, o -> true);
+        c = Adjust.shown(c, on);
+        clipId = c.id;
+        app.nameChip(clipChip, c, on.size());
         filling = true;
         double max = Math.max(0.1, Math.min(10, c.durationMs() / 1000.0));
         fadeIn.setMax(max); fadeOut.setMax(max);
         fadeIn.setValue(c.fadeIn() / 1000.0); fadeOut.setValue(c.fadeOut() / 1000.0);
-        fadeInText.setText(secs(fadeIn.getValue())); fadeOutText.setText(secs(fadeOut.getValue()));
+        boolean differ = Adjust.show(fadeInText, fadeIn, on.stream().mapToDouble(o -> o.fadeIn() / 1000.0).toArray(), FadePanel::secs)
+                | Adjust.show(fadeOutText, fadeOut, on.stream().mapToDouble(o -> o.fadeOut() / 1000.0).toArray(), FadePanel::secs);
+        Adjust.notice(different, differ, on.size());
         hint.setText(hintFor(c));
         filling = false;
     }

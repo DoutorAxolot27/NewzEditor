@@ -626,14 +626,12 @@ public final class EditorApp extends Application {
     /** Configurações numa janela (no início, onde não há o painel da direita). */
     void settingsDialog() {
         Dialog<Void> d = new Dialog<>();
-        d.initOwner(stage);
+        styleDialog(d);
         d.setTitle(t("Configurações"));
         Node n = new SettingsPanel(this).node();
         ((javafx.scene.layout.Region) n).setPrefSize(460, Math.min(560, Fit.area(stage.getX() + 40, stage.getY() + 40).getHeight() - 150));
         d.getDialogPane().setContent(n);
         d.getDialogPane().getButtonTypes().add(new ButtonType(t("Fechar"), ButtonBar.ButtonData.CANCEL_CLOSE));
-        d.getDialogPane().getStylesheets().setAll(stage.getScene().getStylesheets());
-        d.getDialogPane().setStyle(stage.getScene().getRoot().getStyle());
         d.showAndWait();
     }
 
@@ -1261,6 +1259,7 @@ public final class EditorApp extends Application {
         liveBox.setPadding(new Insets(10));
         liveBanner.setMinWidth(0);
         video.getChildren().add(liveBox);
+        handles.setArea(video);
         video.getChildren().add(handles.pane); // alças de posição/tamanho, por cima de tudo
         // clicar numa imagem da prévia escolhe o trecho dela (a de cima primeiro) e abre o painel Posição
         video.addEventHandler(javafx.scene.input.MouseEvent.MOUSE_PRESSED, e -> {
@@ -2061,17 +2060,19 @@ public final class EditorApp extends Application {
         clipVol.setText(c == null ? "" : c.volume != null && c.volume == 0 ? t("mudo") : com.emgn.newzeditor.model.Decibels.text(com.emgn.newzeditor.model.Decibels.of(c.volume)));
         if (c != null && project.trackOf(c) != null) timelineView.selectTrack(project.trackOf(c).id);
         markUsedMedia();
-        audioPanel.show(c);
+        // com vários escolhidos, cada painel mostra o primeiro em que ele mexe (o clicado pode ser um texto)
+        Project.Clip sound = forPanel(c, this::hasSound), image = forPanel(c, this::hasImage), moving = forPanel(c, o -> SpeedPanel.accepts(project, o));
+        audioPanel.show(sound);
         textPanel.show(c);
-        colorPanel.show(c);
-        speedPanel.show(c);
+        colorPanel.show(image);
+        speedPanel.show(moving);
         fadePanel.show(c);
         if (fadeRailB != null) fadeRailB.setDisable(c == null);
         positionPanel.show(c);
         if (positionRailB != null) positionRailB.setDisable(!PositionPanel.accepts(project, c));
         handles.setClip(PositionPanel.accepts(project, c) ? c.id : null);
-        if (speedRailB != null) speedRailB.setDisable(!SpeedPanel.accepts(project, c));
-        if (colorRailB != null) colorRailB.setDisable(c == null || project.kindOf(c) != Project.TrackKind.VIDEO);
+        if (speedRailB != null) speedRailB.setDisable(!SpeedPanel.accepts(project, moving));
+        if (colorRailB != null) colorRailB.setDisable(image == null || !hasImage(image));
         if (textRailB != null) textRailB.setDisable(c == null || !c.isText());
         if (audioRailB != null) audioRailB.setDisable(c == null);
     }
@@ -2081,7 +2082,18 @@ public final class EditorApp extends Application {
     private final java.util.Map<String, Double> liveVolumeBefore = new java.util.LinkedHashMap<>();
 
     /** O item e, se ele está entre os escolhidos na timeline, todos os escolhidos (sem os travados e sem texto). */
-    List<Project.Clip> volumeTargets(String clipId) { return targets(clipId, o -> o.text == null); }
+    List<Project.Clip> volumeTargets(String clipId) { return targets(clipId, this::hasSound); }
+
+    /** Os itens em que o painel Cores mexe (vídeos e imagens). */
+    List<Project.Clip> colorTargets(String clipId) { return targets(clipId, this::hasImage); }
+
+    /** Os itens em que o painel Velocidade mexe (vídeos e sons). */
+    List<Project.Clip> speedTargets(String clipId) { return targets(clipId, o -> SpeedPanel.accepts(project, o)); }
+
+    private Project.Clip forPanel(Project.Clip c, java.util.function.Predicate<Project.Clip> fits) {
+        if (c == null || fits.test(c)) return c;
+        return targets(c.id, fits).stream().filter(fits).findFirst().orElse(c);
+    }
 
     /**
      * Mexer num painel com vários itens escolhidos (Shift+clique, Ctrl+clique, caixa): vale para todos os escolhidos
@@ -2102,6 +2114,12 @@ public final class EditorApp extends Application {
 
     /** Itens com imagem (vídeo e foto), para cores e filtros. */
     private boolean hasImage(Project.Clip o) { return o.text == null && project.kindOf(o) == Project.TrackKind.VIDEO; }
+
+    /** Itens que podem ter som (vídeo e som; texto, imagem e GIF não). */
+    private boolean hasSound(Project.Clip o) {
+        Project.Media m = o.text != null ? null : project.media(o.mediaId);
+        return o.text == null && (m == null || !MediaPaths.anyLength(m.path));
+    }
     private Project.Track liveTrack;
     private Double liveTrackBefore;
 
@@ -2215,58 +2233,93 @@ public final class EditorApp extends Application {
     }
 
     /** Fade do item (v7), em ms da timeline: imagem e som; os dois somados cabem no item. 0 = sem fade. */
-    void setClipFades(String clipId, long inMs, long outMs) {
+    void setClipFades(String clipId, long inMs, long outMs) { changeClipFades(clipId, inMs, outMs); }
+
+    /** Fade de um item ou de todos os escolhidos. null = cada um fica com a entrada (ou a saída) que já tem. */
+    void changeClipFades(String clipId, Long inMs, Long outMs) {
         Project.Clip c = project == null ? null : project.clip(clipId);
         if (c == null) return;
-        List<Project.Clip> many = targets(clipId, o -> true);
-        if (many.size() > 1) {
-            List<Project.Clip> change = new ArrayList<>();
-            for (Project.Clip o : many) {
-                long od = o.durationMs(), oi = Math.max(0, Math.min(inMs, od)), oo = Math.max(0, Math.min(outMs, od - oi));
-                if (!Objects.equals(oi > 0 ? oi : null, o.fadeInMs) || !Objects.equals(oo > 0 ? oo : null, o.fadeOutMs)) change.add(o);
-            }
-            if (change.isEmpty()) { fadePanel.show(c); return; }
-            String in = String.format(java.util.Locale.getDefault(), "%.1f", inMs / 1000.0), out = String.format(java.util.Locale.getDefault(), "%.1f", outMs / 1000.0);
-            edit(t("fade de {0} itens: entrada {1} s, saída {2} s", change.size(), in, out), () -> {
-                for (Project.Clip o : change) {
-                    long od = o.durationMs(), oi = Math.max(0, Math.min(inMs, od)), oo = Math.max(0, Math.min(outMs, od - oi));
-                    o.fadeInMs = oi > 0 ? oi : null;
-                    o.fadeOutMs = oo > 0 ? oo : null;
-                }
-            });
-            setStatus(t("Fade de {0} itens: entrada {1} s, saída {2} s", change.size(), in, out) + undoHint());
-            return;
+        java.util.Map<String, long[]> to = new java.util.LinkedHashMap<>();
+        for (Project.Clip o : targets(clipId, x -> true)) {
+            long d = o.durationMs(), in = Math.max(0, Math.min(inMs == null ? o.fadeIn() : inMs, d));
+            long out = Math.max(0, Math.min(outMs == null ? o.fadeOut() : outMs, d - in));
+            if ((in != o.fadeIn() || out != o.fadeOut()) && !locked(o)) to.put(o.id, new long[]{in, out});
         }
-        long d = c.durationMs();
-        long fi = Math.max(0, Math.min(inMs, d)), fo = Math.max(0, Math.min(outMs, d - fi));
-        Long nIn = fi > 0 ? fi : null, nOut = fo > 0 ? fo : null;
-        if (Objects.equals(nIn, c.fadeInMs) && Objects.equals(nOut, c.fadeOutMs)) { fadePanel.show(c); return; }
-        if (locked(c)) { fillClipForm(); return; }
-        String in = String.format(java.util.Locale.getDefault(), "%.1f", fi / 1000.0), out = String.format(java.util.Locale.getDefault(), "%.1f", fo / 1000.0);
-        edit(t("fade do item {0}: entrada {1} s, saída {2} s", c.id, in, out), () -> { c.fadeInMs = nIn; c.fadeOutMs = nOut; });
-        setStatus(t("Fade do {0}: entrada {1} s, saída {2} s", c.id, in, out) + undoHint());
+        if (to.isEmpty()) { fadePanel.show(c); return; }
+        String what, done;
+        if (to.size() == 1) {
+            var one = to.entrySet().iterator().next();
+            String in = seconds(one.getValue()[0]), out = seconds(one.getValue()[1]);
+            what = t("fade do item {0}: entrada {1} s, saída {2} s", one.getKey(), in, out);
+            done = t("Fade do {0}: entrada {1} s, saída {2} s", one.getKey(), in, out);
+        } else if (outMs == null) {
+            what = t("fade de entrada de {0} itens: {1} s", to.size(), seconds(inMs));
+            done = t("Fade de entrada de {0} itens: {1} s", to.size(), seconds(inMs));
+        } else if (inMs == null) {
+            what = t("fade de saída de {0} itens: {1} s", to.size(), seconds(outMs));
+            done = t("Fade de saída de {0} itens: {1} s", to.size(), seconds(outMs));
+        } else {
+            what = t("fade de {0} itens: entrada {1} s, saída {2} s", to.size(), seconds(inMs), seconds(outMs));
+            done = t("Fade de {0} itens: entrada {1} s, saída {2} s", to.size(), seconds(inMs), seconds(outMs));
+        }
+        edit(what, () -> to.forEach((id, f) -> {
+            Project.Clip o = project.clip(id);
+            o.fadeInMs = f[0] > 0 ? f[0] : null;
+            o.fadeOutMs = f[1] > 0 ? f[1] : null;
+        }));
+        setStatus(done + undoHint());
     }
 
-    /** Volume do trecho pelo painel Áudio, no número do arquivo (1 = original, sem campo; 0 = mudo). */
+    private static String seconds(long ms) { return String.format(java.util.Locale.getDefault(), "%.1f", ms / 1000.0); }
+
+    /** Volume do trecho pelo painel Áudio, no número do arquivo (1 = original, sem campo; 0 = mudo): igual em todos os escolhidos. */
     void setClipVolume(String clipId, double volume) {
+        changeClipVolume(clipId, o -> volume, com.emgn.newzeditor.model.Decibels.label(volume));
+    }
+
+    /** Botões − e + do painel Áudio: cada escolhido sobe ou desce sozinho, e a diferença entre eles fica. */
+    void stepClipVolume(String clipId, int by) {
+        boolean several = volumeTargets(clipId).stream().anyMatch(o -> o.volume == null || o.volume > 0);
+        changeClipVolume(clipId, o -> {
+            double db = com.emgn.newzeditor.model.Decibels.of(o.volume);
+            if (!Double.isInfinite(db)) return com.emgn.newzeditor.model.Decibels.toVolume(db + by);
+            return by > 0 && !several ? com.emgn.newzeditor.model.Decibels.toVolume(com.emgn.newzeditor.model.Decibels.MIN + 1) : 0; // o mudo no meio dos outros continua mudo
+        }, com.emgn.newzeditor.model.Decibels.text(by) + " dB");
+    }
+
+    private void changeClipVolume(String clipId, java.util.function.ToDoubleFunction<Project.Clip> to, String label) {
         Project.Clip c = project == null ? null : project.clip(clipId);
         if (c == null) return;
         // volta ao de antes: o passo do desfazer guarda a mudança inteira
         for (var e : liveVolumeBefore.entrySet()) { Project.Clip o = project.clip(e.getKey()); if (o != null) o.volume = e.getValue(); }
         liveVolumeBefore.clear();
-        Double vol = volume == 1 ? null : (Double) Math.max(0, Math.min(com.emgn.newzeditor.model.Decibels.MAX_VOLUME, volume));
-        String db = com.emgn.newzeditor.model.Decibels.label(vol);
-        List<Project.Clip> all = new ArrayList<>(volumeTargets(clipId));
-        all.removeIf(o -> locked(o) || Objects.equals(vol, o.volume));
-        if (all.isEmpty()) { if (locked(c)) fillClipForm(); return; }
-        if (all.size() == 1) {
-            Project.Clip one = all.get(0);
-            edit(volume == 0 ? t("deixou o trecho {0} mudo", one.id) : t("volume do trecho {0}: {1}", one.id, db), () -> one.volume = vol);
-            setStatus(t("Volume do {0}: {1}", one.id, db) + undoHint());
+        java.util.Map<String, Double> change = new java.util.LinkedHashMap<>();
+        for (Project.Clip o : volumeTargets(clipId)) {
+            double v = Math.max(0, Math.min(com.emgn.newzeditor.model.Decibels.MAX_VOLUME, to.applyAsDouble(o)));
+            Double vol = v == 1 ? null : (Double) v;
+            if (!Objects.equals(vol, o.volume) && !locked(o)) change.put(o.id, vol);
+        }
+        if (change.isEmpty()) { fillClipForm(); return; }
+        Runnable apply = () -> change.forEach((id, v) -> project.clip(id).volume = v);
+        if (change.size() == 1) {
+            var one = change.entrySet().iterator().next();
+            String db = com.emgn.newzeditor.model.Decibels.label(one.getValue());
+            edit(one.getValue() != null && one.getValue() == 0 ? t("deixou o trecho {0} mudo", one.getKey()) : t("volume do trecho {0}: {1}", one.getKey(), db), apply);
+            setStatus(t("Volume do {0}: {1}", one.getKey(), db) + undoHint());
             return;
         }
-        edit(t("volume de {0} itens: {1}", all.size(), db), () -> { for (Project.Clip o : all) o.volume = vol; });
-        setStatus(t("Volume de {0} itens: {1}", all.size(), db) + undoHint());
+        edit(t("volume de {0} itens: {1}", change.size(), label), apply);
+        setStatus(t("Volume de {0} itens: {1}", change.size(), label) + undoHint());
+    }
+
+    /** "Redefinir som": volume original e sem efeito na voz, em todos os escolhidos (um passo do desfazer). */
+    void resetClipSound(String clipId) {
+        if (project == null || project.clip(clipId) == null) return;
+        List<String> ids = volumeTargets(clipId).stream().filter(o -> (o.volume != null || o.voice != null) && !locked(o)).map(o -> o.id).toList();
+        if (ids.isEmpty()) return;
+        String what = ids.size() == 1 ? t("som do trecho {0} voltou ao original", ids.get(0)) : t("som de {0} itens voltou ao original", ids.size());
+        edit(what, () -> { for (String id : ids) { Project.Clip o = project.clip(id); o.volume = null; o.voice = null; } });
+        setStatus(what + undoHint());
     }
 
     /** Efeito na voz (v14) do trecho e dos outros escolhidos que têm som; null tira. */
@@ -2286,35 +2339,65 @@ public final class EditorApp extends Application {
     /** Cores sendo arrastadas: as de antes de cada item (o passo do desfazer guarda a mudança inteira). */
     private final java.util.Map<String, Project.ColorAdjust> liveColorBefore = new java.util.LinkedHashMap<>();
 
-    void previewClipColor(String clipId, Project.ColorAdjust c) {
-        for (Project.Clip clip : targets(clipId, this::hasImage)) {
+    /** Uma régua do painel Cores sendo arrastada: muda só o ajuste dela, em cada um dos escolhidos. */
+    void previewClipColor(String clipId, java.util.function.Consumer<Project.ColorAdjust> change) { previewColor(colorTargets(clipId), change); }
+
+    void previewColor(List<Project.Clip> on, java.util.function.Consumer<Project.ColorAdjust> change) {
+        for (Project.Clip clip : on) {
             if (locked(clip)) continue;
             if (!liveColorBefore.containsKey(clip.id)) liveColorBefore.put(clip.id, clip.color);
-            clip.color = c;
+            clip.color = changed(clip.color, change);
         }
         player.refreshColor();
         layers.update(player.positionMs(), player.isPlaying());
     }
 
-    /** Grava o ajuste de cores do trecho (null = Redefinir). */
+    private static Project.ColorAdjust changed(Project.ColorAdjust from, java.util.function.Consumer<Project.ColorAdjust> change) {
+        Project.ColorAdjust c = from == null ? new Project.ColorAdjust() : from.copy();
+        change.accept(c);
+        return c.isNeutral() ? null : c;
+    }
+
+    /** Troca todas as cores do trecho, e dos outros escolhidos, por estas (null = Redefinir tudo). */
     void setClipColor(String clipId, Project.ColorAdjust c) {
-        Project.Clip clip = project == null ? null : project.clip(clipId);
-        if (clip == null) return;
+        changeColor(clipId, colorTargets(clipId), o -> c == null || c.isNeutral() ? null : c.copy());
+    }
+
+    /** Muda um ajuste de cor em todos os escolhidos: os outros ajustes de cada um ficam como estão. */
+    void changeClipColor(String clipId, java.util.function.Consumer<Project.ColorAdjust> change) {
+        changeColor(clipId, colorTargets(clipId), o -> changed(o, change));
+    }
+
+    /** O mesmo, só neste item (a força do desfoque da janelinha, no painel Posição). */
+    void changeColorOf(Project.Clip c, java.util.function.Consumer<Project.ColorAdjust> change) {
+        changeColor(c.id, List.of(c), o -> changed(o, change));
+    }
+
+    private void changeColor(String clipId, List<Project.Clip> on, java.util.function.UnaryOperator<Project.ColorAdjust> to) {
+        if (project == null || project.clip(clipId) == null) return;
         for (var e : liveColorBefore.entrySet()) { Project.Clip o = project.clip(e.getKey()); if (o != null) o.color = e.getValue(); }
         liveColorBefore.clear();
-        Project.ColorAdjust v = c == null || c.isNeutral() ? null : c.copy();
-        List<Project.Clip> many = new ArrayList<>(targets(clipId, this::hasImage));
-        many.removeIf(o -> locked(o) || sameColor(v, o.color));
-        if (many.size() > 1) {
-            edit(v == null ? t("tirou o ajuste de cores de {0} itens", many.size()) : t("ajustou as cores de {0} itens", many.size()),
-                    () -> { for (Project.Clip o : many) o.color = v == null ? null : v.copy(); });
-            setStatus((v == null ? t("Cores de {0} itens voltaram ao original", many.size()) : t("Cores de {0} itens ajustadas", many.size())) + undoHint());
+        java.util.Map<String, Project.ColorAdjust> change = new java.util.LinkedHashMap<>();
+        for (Project.Clip o : on) {
+            Project.ColorAdjust v = to.apply(o.color);
+            if (!sameColor(v, o.color) && !locked(o)) change.put(o.id, v);
+        }
+        if (change.isEmpty()) { // voltou ao que era: a prévia também
+            player.refreshColor();
+            layers.update(player.positionMs(), player.isPlaying());
+            fillClipForm();
             return;
         }
-        if (sameColor(v, clip.color)) return;
-        if (locked(clip)) { fillClipForm(); return; }
-        edit(v == null ? t("tirou o ajuste de cores do trecho {0}", clip.id) : t("ajustou as cores do trecho {0}", clip.id), () -> clip.color = v);
-        setStatus((v == null ? t("Cores do {0} voltaram ao original", clip.id) : t("Cores do {0} ajustadas", clip.id)) + undoHint());
+        boolean off = change.values().stream().allMatch(Objects::isNull);
+        Runnable apply = () -> change.forEach((id, v) -> project.clip(id).color = v);
+        if (change.size() > 1) {
+            edit(off ? t("tirou o ajuste de cores de {0} itens", change.size()) : t("ajustou as cores de {0} itens", change.size()), apply);
+            setStatus((off ? t("Cores de {0} itens voltaram ao original", change.size()) : t("Cores de {0} itens ajustadas", change.size())) + undoHint());
+            return;
+        }
+        String id = change.keySet().iterator().next();
+        edit(off ? t("tirou o ajuste de cores do trecho {0}", id) : t("ajustou as cores do trecho {0}", id), apply);
+        setStatus((off ? t("Cores do {0} voltaram ao original", id) : t("Cores do {0} ajustadas", id)) + undoHint());
     }
 
     /**
@@ -2326,19 +2409,17 @@ public final class EditorApp extends Application {
         if (clip == null || !SpeedPanel.accepts(project, clip)) return;
         double v = Math.max(Project.Clip.MIN_SPEED, Math.min(Project.Clip.MAX_SPEED, s));
         Double nv = Math.abs(v - 1) < 1e-9 ? null : v;
-        List<Project.Clip> many = new ArrayList<>(targets(clipId, o -> SpeedPanel.accepts(project, o)));
-        many.removeIf(o -> locked(o) || java.util.Objects.equals(nv, o.speed));
-        if (many.size() > 1) {
-            List<String> ids = many.stream().map(o -> o.id).toList();
+        List<String> ids = speedTargets(clipId).stream().filter(o -> !Objects.equals(nv, o.speed) && !locked(o)).map(o -> o.id).toList();
+        if (ids.isEmpty()) { fillClipForm(); return; }
+        if (ids.size() > 1) {
             edit(t("velocidade de {0} itens: {1}", ids.size(), TimelineView.speedLabel(v)), () -> { for (String id : ids) applySpeed(id, v, nv); });
             setStatus(t("Velocidade de {0} itens: {1}", ids.size(), TimelineView.speedLabel(v)) + undoHint());
             return;
         }
-        if (java.util.Objects.equals(nv, clip.speed)) { speedPanel.show(clip); return; }
-        if (locked(clip)) { fillClipForm(); return; }
-        edit(t("velocidade do trecho {0}: {1}", clip.id, TimelineView.speedLabel(v)), () -> applySpeed(clipId, v, nv));
-        setStatus(t("Velocidade do {0}: {1} (na timeline: {2})", clipId, TimelineView.speedLabel(v),
-                Main.fmt(project.clip(clipId).durationMs())) + undoHint());
+        String id = ids.get(0);
+        edit(t("velocidade do trecho {0}: {1}", id, TimelineView.speedLabel(v)), () -> applySpeed(id, v, nv));
+        setStatus(t("Velocidade do {0}: {1} (na timeline: {2})", id, TimelineView.speedLabel(v),
+                Main.fmt(project.clip(id).durationMs())) + undoHint());
     }
 
     /** Muda a velocidade de um item (dentro de um edit): legendas acompanham; numa faixa extra, se encostar no próximo, vai para uma faixa livre. */

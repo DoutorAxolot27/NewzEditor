@@ -8,6 +8,7 @@ import javafx.scene.layout.Region;
 /**
  * Régua do visual novo: a parte já andada do trilho fica na cor de destaque (o JavaFX não tem isso no CSS). Nas réguas
  * que vão do negativo ao positivo (cores, velocidade, giro), a cor sai do zero. Quem escolhe esta pele é o newzeditor.css.
+ * Com valores diferentes nos itens escolhidos ({@link Adjust#RANGE}), a cor vai do menor ao maior deles.
  */
 public class FillSliderSkin extends SliderSkin {
     private final Region fill = new Region();
@@ -24,6 +25,7 @@ public class FillSliderSkin extends SliderSkin {
         thumb.layoutXProperty().addListener((o, a, b) -> place());
         thumb.layoutBoundsProperty().addListener((o, a, b) -> place());
         track.layoutBoundsProperty().addListener((o, a, b) -> place());
+        s.getProperties().addListener((javafx.collections.MapChangeListener<Object, Object>) c -> place());
     }
 
     private Node find(String styleClass) {
@@ -35,11 +37,21 @@ public class FillSliderSkin extends SliderSkin {
         place();
     }
 
+    private static double share(Slider s, double v) {
+        return Math.max(0, Math.min(1, (v - s.getMin()) / Math.max(1e-9, s.getMax() - s.getMin())));
+    }
+
     private void place() {
         Slider s = getSkinnable();
         if (s == null) return;
         double left = track.getLayoutX(), wide = track.getLayoutBounds().getWidth(), high = track.getLayoutBounds().getHeight();
         double at = thumb.getLayoutX() + thumb.getLayoutBounds().getWidth() / 2;
+        if (s.getProperties().get(Adjust.RANGE) instanceof double[] r) {
+            double half = thumb.getLayoutBounds().getWidth() / 2, start = snappedLeftInset() + half, long_ = s.getWidth() - snappedLeftInset() - snappedRightInset() - 2 * half;
+            double a = start + long_ * share(s, r[0]), b = start + long_ * share(s, r[1]);
+            fill.resizeRelocate(a, track.getLayoutY(), Math.max(3, b - a), high);
+            return;
+        }
         double from = s.getMin() < 0 && Math.abs(s.getMin() + s.getMax()) < 1e-6 ? left + wide / 2 : left;
         fill.resizeRelocate(Math.min(from, at), track.getLayoutY(), Math.abs(at - from), high);
     }

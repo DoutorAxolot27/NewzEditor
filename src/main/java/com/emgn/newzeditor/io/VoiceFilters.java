@@ -105,18 +105,19 @@ public final class VoiceFilters {
     static double loudness(Path file, Path cacheDir) {
         String key;
         try { key = MediaCache.key(file); } catch (IOException e) { return Double.NaN; }
-        Double known = measured.get(key);
-        if (known != null) return known;
-        Path saved = cacheDir == null ? null : cacheDir.resolve("pcm").resolve(key + ".lufs");
+        // uma medida por arquivo: a prévia, os pedaços da exportação e a medida do volume perguntam ao mesmo tempo
+        return measured.computeIfAbsent(key, k -> savedOrMeasured(file, cacheDir == null ? null : cacheDir.resolve("pcm").resolve(k + ".lufs")));
+    }
+
+    private static double savedOrMeasured(Path file, Path saved) {
+        try {
+            if (saved != null && Files.isRegularFile(saved)) return Double.parseDouble(Files.readString(saved).trim());
+        } catch (IOException | NumberFormatException ignored) { /* pela metade ou estragada: mede de novo */ }
         double v = Double.NaN;
         try {
-            if (saved != null && Files.isRegularFile(saved)) v = Double.parseDouble(Files.readString(saved).trim());
-            else {
-                v = measure(file);
-                if (saved != null && !Double.isNaN(v)) { Files.createDirectories(saved.getParent()); Files.writeString(saved, String.valueOf(v)); }
-            }
-        } catch (IOException | NumberFormatException ignored) { /* sem medir: o efeito vale no nível que vier */ }
-        measured.put(key, v);
+            v = measure(file);
+            if (saved != null && !Double.isNaN(v)) { Files.createDirectories(saved.getParent()); Files.writeString(saved, String.valueOf(v)); }
+        } catch (IOException ignored) { /* sem medir: o efeito vale no nível que vier */ }
         return v;
     }
 
