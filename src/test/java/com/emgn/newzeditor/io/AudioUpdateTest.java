@@ -65,13 +65,13 @@ class AudioUpdateTest {
         p.clips.get(0).voice = new Project.VoiceFx("robot", 80.0);
         Files.writeString(file, ProjectFile.toJson(p));
         String json = Files.readString(file);
-        assertTrue(json.contains("\"formatVersion\": 14") && json.contains("\"effect\": \"robot\""), json);
+        assertTrue(json.contains("\"formatVersion\": 15") && json.contains("\"effect\": \"robot\""), json);
         ProjectFile.Loaded back = ProjectFile.read(file, MediaProbe.ffprobe());
         assertFalse(back.hasErrors(), back.problems().toString());
         assertEquals(p.clips.get(0).voice, back.project().clips.get(0).voice);
 
-        assertTrue(errors(json.replace("\"formatVersion\": 14", "\"formatVersion\": 13")).stream().anyMatch(m -> m.contains("volume precisa ficar entre 0")), "+40 dB só na v14");
-        assertFalse(errors(json.replace("\"formatVersion\": 14", "\"formatVersion\": 13").replace("\"volume\": 100.0", "\"volume\": 2.0")).isEmpty(), "efeito só na v14");
+        assertTrue(errors(json.replace("\"formatVersion\": 15", "\"formatVersion\": 13")).stream().anyMatch(m -> m.contains("volume precisa ficar entre 0")), "+40 dB só na v14");
+        assertFalse(errors(json.replace("\"formatVersion\": 15", "\"formatVersion\": 13").replace("\"volume\": 100.0", "\"volume\": 2.0")).isEmpty(), "efeito só na v14");
         for (String[] bad : new String[][]{{"\"robot\"", "\"nada\""}, {"\"amount\": 80.0", "\"amount\": 101"}, {"\"volume\": 100.0", "\"volume\": 101"}, {"\"amount\"", "\"forca\""}}) {
             assertTrue(json.contains(bad[0]), bad[0]);
             Files.writeString(file, json.replace(bad[0], bad[1]));

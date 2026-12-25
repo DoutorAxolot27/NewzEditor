@@ -79,6 +79,23 @@ public final class ExportPieces {
         return true;
     }
 
+    /**
+     * As legendas que aparecem de a até b, contadas do começo do pedaço e presas ao 1º trecho dele: aquele em que ela estava
+     * (que pode ser um vídeo ou um som de outra faixa) talvez não esteja no pedaço.
+     */
+    static List<Project.Caption> captionsIn(Project p, Timeline tl, long a, long b, String firstClip) {
+        List<Project.Caption> out = new ArrayList<>();
+        for (Project.Caption c : ProjectFile.copy(p).captions) {
+            long s = tl.captionStartMs(c), e = Math.min(b, tl.captionEndMs(c));
+            if (s < 0 || e <= a || s >= b) continue;
+            c.clipId = firstClip;
+            c.startMs = Math.max(a, s) - a;
+            c.endMs = e - a;
+            out.add(c);
+        }
+        return out;
+    }
+
     /** O projeto pequeno de um pedaço: os trechos da principal e o que cai nele das outras faixas, contado do 0. */
     static Piece piece(Project p, int index, long a, long b, int first, int last) {
         Project s = ProjectFile.copy(p);
@@ -86,8 +103,6 @@ public final class ExportPieces {
         List<Project.Clip> main = new ArrayList<>(s.clips.subList(first, last + 1));
         s.clips.clear();
         s.clips.addAll(main);
-        Set<String> mainIds = new HashSet<>();
-        for (Project.Clip c : main) mainIds.add(c.id);
         for (Project.Track t : s.extraTracks()) {
             List<Project.Clip> keep = new ArrayList<>();
             for (Project.Clip c : t.clips) {
@@ -110,7 +125,8 @@ public final class ExportPieces {
             }
             t.clips = keep;
         }
-        s.captions.removeIf(c -> !mainIds.contains(c.clipId));
+        s.captions.clear();
+        s.captions.addAll(captionsIn(p, new Timeline(p), a, b, main.get(0).id));
         Set<String> used = new HashSet<>();
         for (Project.Track t : s.tracks) for (Project.Clip c : t.clips) if (c.mediaId != null) used.add(c.mediaId);
         s.media.removeIf(m -> !used.contains(m.id));

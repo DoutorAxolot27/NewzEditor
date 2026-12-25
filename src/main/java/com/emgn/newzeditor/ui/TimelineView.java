@@ -2030,6 +2030,7 @@ public final class TimelineView extends Pane {
             g.setFill(typeColor(c));
             g.fillRect(x0 + 1, top + hgt - 3, cw, 3);
         }
+        drawZooms(g, c, x0 + 1, x0 + 1 + cw, top, hgt);
         drawFades(g, c, x0 + 1, x0 + 1 + cw, top, hgt);
         roundCorners(g, x0 + 1, top, cw, hgt, rad);
 
@@ -2065,6 +2066,28 @@ public final class TimelineView extends Pane {
             g.setLineWidth(1);
         }
         drawFlash(g, c.id, x0 + 2, top + 1, cw - 2, hgt - 2, rad * 2);
+    }
+
+    /** Zooms (v15): uma faixa embaixo do nome, que sobe onde a imagem se aproxima, fica e desce onde ela volta, com o tamanho escrito. */
+    private void drawZooms(GraphicsContext g, Project.Clip c, double x0, double x1, double top, double hgt) {
+        if (!c.hasZooms() || hgt < 24) return;
+        Color fill = theme.accentColor();
+        double y1 = top + 17, h = Math.min(13, hgt - 20);
+        for (Project.Zoom z : c.zooms) {
+            double a = c.zoomStart(z), b = c.zoomEnd(z);
+            double[] r = z.ramps(b - a);
+            double xa = Math.max(x0, x0 + a * pxPerMs), xb = Math.min(x1, x0 + b * pxPerMs);
+            if (xb - xa < 1) continue;
+            double up = Math.max(xa, x0 + (a + r[0]) * pxPerMs), down = Math.min(xb, x0 + (b - r[1]) * pxPerMs);
+            g.setFill(Color.color(fill.getRed(), fill.getGreen(), fill.getBlue(), 0.88));
+            g.fillPolygon(new double[]{xa, Math.min(up, xb), Math.max(down, xa), xb}, new double[]{y1 + h, y1, y1, y1 + h}, 4);
+            String s = ZoomPanel.times(z.scale);
+            if (down - up > s.length() * 6.5 + 4 && h > 11) {
+                g.setFill(Theme.textOn(fill));
+                g.setFont(theme.bold(10));
+                g.fillText(s, up + 4, y1 + 1);
+            }
+        }
     }
 
     /**

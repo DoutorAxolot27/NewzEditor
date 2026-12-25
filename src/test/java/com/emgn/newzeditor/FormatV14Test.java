@@ -34,7 +34,7 @@ class FormatV14Test {
             var pr = new ArrayList<com.emgn.newzeditor.model.Problem>();
             String out = ProjectFile.toJson(ProjectFile.parse(json, pr));
             assertTrue(pr.isEmpty(), pr.toString());
-            assertTrue(schema.validate(new ObjectMapper().readTree(out)).isEmpty(), "o que o editor grava segue o esquema: " + out);
+            assertTrue(FormatV2Test.schema(FormatV15Test.SCHEMA).validate(new ObjectMapper().readTree(out)).isEmpty(), "o que o editor grava segue o esquema: " + out);
         }
         for (String bad : new String[]{",\"volume\":101", ",\"voice\":{\"effect\":\"x\"}", ",\"voice\":{\"amount\":5}", ",\"voice\":{\"effect\":\"echo\",\"amount\":101}"})
             assertFalse(schema.validate(new ObjectMapper().readTree(v14(bad))).isEmpty(), "o esquema recusa " + bad);

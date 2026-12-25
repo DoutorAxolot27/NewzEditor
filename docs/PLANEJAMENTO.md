@@ -255,12 +255,32 @@ No NewzEditor (Java):
     Junto: a janela de exportar voltou a dar para ler no tema escuro, e a exportação grava **um arquivo só** na pasta de saída
     (os pedaços passam pela memória). O usuário só quer pedaço ou som separado se pedir; o som sozinho é o "Só o áudio".
 13. **Anotado, para fazer quando o usuário pedir:**
-    - **Cores mais completas** (pedido em 23/12/2026): brilho, realces, sombras, brancos e pretos, vibração, matiz verde/magenta,
-      nitidez, vinheta e granulado; talvez roda de cores (sombras, meios, realces), curvas e LUT (.cube). Muda o formato do
-      projeto (versão nova) e precisa sair igual na prévia (`ui/ColorEffect.java`, `model/ColorMath.java`) e no MP4
-      (`Exporter.colorFilters`). Régua nova entra no `ui/ColorPanel.java` com `row(...)`: o ≠ e o ↺ já vêm juntos.
+    - **Roda de cores, curvas e LUT (.cube)** (item 8 da lista de 25/12/2026, "só se quiser ir mais longe"): também brancos e
+      pretos e granulado. O resto das "cores mais completas" foi feito na entrega 14. Muda o formato do projeto (versão nova) e
+      precisa sair igual na prévia (`ui/ColorPixels.java`) e no MP4 (`Exporter`). Régua nova entra no `ui/ColorPanel.java` com
+      `row(...)`: o ≠ e o ↺ já vêm juntos.
     - **Tradução** (ideia do usuário em 23/12/2026): a tela já tem português, inglês e espanhol. Falta decidir se é traduzir a
       legenda do vídeo; antes disso o editor precisaria escrever a legenda sozinho a partir da fala.
+    - **Escolher o disco de cada coisa** (pedido em 24/12/2026; em 25/12 ele pediu para só anotar). Exemplo dele: não encher o C,
+      arquivos no disco Z e vídeos exportados no G.
+      - Já existe: Configurações > Pasta dos vídeos exportados (`Exporter.PREF_FOLDER`); o instalador deixa escolher a pasta do
+        programa; ao importar, "Usar de onde está" não copia a mídia.
+      - Falta na tela: escolher a pasta dos projetos. O código já lê a preferência `pastaProjetos` (`EditorApp.projectsFolder`),
+        mas nenhum botão grava nela. Mídias copiadas e temporários (`.newz-cache`) ficam dentro de cada projeto e vão junto.
+      - Falta também: modelos, pastas vinculadas e diários, que ficam sempre em `AppFolder.dir()` (no programa baixado,
+        `Vídeos/NewzEditor`, quase sempre no C).
+      - Ideia de tela: um grupo "Onde ficam os arquivos" nas Configurações, com Projetos, Modelos e Vídeos exportados, cada um com
+        "Escolher pasta…", "Padrão" e o espaço livre do disco.
+      - Cuidados: perguntar antes de levar os projetos que já existem (copiar, conferir e só então tirar do lugar antigo); disco
+        desligado avisa e não cria pasta vazia no lugar; os recentes e os caminhos completos das mídias continuam abrindo;
+        conferir se o texto de ajuda da pasta de exportados ainda diz o lugar certo dos arquivos de trabalho.
+
+14. **Lista de melhorias depois de editar um vídeo de verdade** (pedida em 25/12/2026, feita no mesmo dia, (54), formato v15):
+    - Cores: cor do vídeo todo (a do trecho vence), copiar e colar só a cor, cores salvas com nome (`cores-salvas.json`), vibração,
+      sombras, realces, nitidez, vinheta, matiz e "Ver sem a cor".
+    - Zoom no trecho (painel Zoom, tecla Z), preso ao arquivo original: acompanha o corte. Emenda de itens por cima sem piscar.
+    - A música abaixa sozinha quando alguém fala.
+    - Exportar só um pedaço, teste fora da pasta dos vídeos prontos, uma exportação de cada vez e aviso de falta de memória.
 
 ## Decisões tomadas
 

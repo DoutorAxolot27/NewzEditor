@@ -251,6 +251,8 @@ public final class EditorApp extends Application {
         keys = new Shortcuts(autotest ? null : PREFS.node("atalhos"));
         if (autotest) theme = new Theme(new AutoTest.MemoryPrefs()); // começa sempre igual e nunca grava nas suas cores
         registerShortcuts();
+        colorPanel.keyTips();
+        zoomPanel.keyTips();
         keys.options = () -> {
             Label title = new Label(t("OPÇÕES"));
             title.getStyleClass().add("titulo-secao");
@@ -1090,7 +1092,7 @@ public final class EditorApp extends Application {
         textRailB = railButton(Icons.TEXT, t("Texto"), t("Texto escolhido: conteúdo, estilo e animação"), () -> railTab(TEXT_TAB));
         textRailB.setDisable(true);
         rightRail.add(textRailB); // índice 7 = aba 7
-        colorRailB = railButton(Icons.PALETTE, t("Cores"), t("Ajustar cores do trecho escolhido: exposição, contraste, saturação, temperatura e transparência"), () -> railTab(COLOR_TAB));
+        colorRailB = railButton(Icons.PALETTE, t("Cores"), t("Cores do trecho escolhido ou do vídeo todo"), () -> railTab(COLOR_TAB));
         colorRailB.setDisable(true);
         rightRail.add(colorRailB); // índice 8 = aba 8
         markerRailB = railButton(Icons.FLAG, t("Marcadores"), t("Marcadores: anotações e pedidos para a IA em pontos do vídeo"), () -> railTab(MARKER_TAB));
@@ -1104,6 +1106,9 @@ public final class EditorApp extends Application {
         positionRailB = railButton(Icons.POSITION, t("Posição"), t("Posição e tamanho do vídeo ou imagem escolhido: mover, redimensionar, girar e espelhar"), () -> railTab(POSITION_TAB));
         positionRailB.setDisable(true);
         rightRail.add(positionRailB); // índice 12 = aba 12
+        zoomRailB = railButton(Icons.ZOOM, t("Zoom"), t("Zoom no vídeo ou imagem escolhido: a imagem se aproxima, fica e volta"), () -> railTab(ZOOM_TAB));
+        zoomRailB.setDisable(true);
+        rightRail.add(zoomRailB); // índice 13 = aba 13
         Region sep = new Region();
         sep.getStyleClass().add("trilho-separador");
         Region railSpace = new Region();
@@ -1119,7 +1124,7 @@ public final class EditorApp extends Application {
         rightRail.get(4).setTooltip(new Tooltip(t("IA, JSON e Mudanças: clique de novo para esconder o painel")));
         // "Trechos" saiu da barra: cortar, mover, apagar e o volume já estão na timeline e no painel Áudio
         rail.getChildren().addAll(rightRail.get(1), markerRailB);
-        rail.getChildren().addAll(sep, audioRailB, fadeRailB, positionRailB, speedRailB, colorRailB, textRailB, railSpace, rightRail.get(4), settingsB);
+        rail.getChildren().addAll(sep, audioRailB, fadeRailB, positionRailB, zoomRailB, speedRailB, colorRailB, textRailB, railSpace, rightRail.get(4), settingsB);
         rail.setPadding(new Insets(8, 4, 8, 4));
         rail.getStyleClass().add("trilho");
         updateRails();
@@ -1187,6 +1192,7 @@ public final class EditorApp extends Application {
     /** Aba "Texto" do texto animado escolhido. */
     static final int TEXT_TAB = 7;
     final TextPanel textPanel = new TextPanel(this);
+    final com.emgn.newzeditor.io.SavedColors savedColors = new com.emgn.newzeditor.io.SavedColors(com.emgn.newzeditor.io.SavedColors.defaultFile());
     /** Aba "Ajustar cores" (v4) do trecho de vídeo ou imagem escolhido. */
     static final int COLOR_TAB = 8;
     final ColorPanel colorPanel = new ColorPanel(this);
@@ -1205,6 +1211,10 @@ public final class EditorApp extends Application {
     static final int POSITION_TAB = 12;
     final PositionPanel positionPanel = new PositionPanel(this);
     Button positionRailB;
+    /** Aba "Zoom" (v15) do vídeo ou imagem escolhido. */
+    static final int ZOOM_TAB = 13;
+    final ZoomPanel zoomPanel = new ZoomPanel(this);
+    Button zoomRailB;
     final TransformHandles handles = new TransformHandles(this);
     Button markerRailB;
     Button colorRailB;
@@ -1375,7 +1385,8 @@ public final class EditorApp extends Application {
                 new Tab(t("Marcadores"), Fit.scrollFill((Region) markerPanel.node())),
                 new Tab(t("Velocidade"), Fit.scroll(speedPanel.node())),
                 new Tab(t("Fade"), Fit.scroll(fadePanel.node())),
-                new Tab(t("Posição"), Fit.scroll(positionPanel.node())));
+                new Tab(t("Posição"), Fit.scroll(positionPanel.node())),
+                new Tab(t("Zoom"), Fit.scroll(zoomPanel.node())));
         int savedTab = Math.min(PREFS.getInt("aba", 1), tabs.getTabs().size() - 1);
         tabs.getSelectionModel().select(savedTab <= 0 ? 1 : savedTab); // Trechos não tem mais ícone: abre em Legendas
         tabs.getSelectionModel().selectedIndexProperty().addListener((o, a, b) -> PREFS.putInt("aba", b.intValue()));
@@ -1838,8 +1849,10 @@ public final class EditorApp extends Application {
         // fade da imagem do trecho da principal (some até o preto)
         player.setImageFade(pos == null ? 1 : project.clips.get(pos.clipIndex()).fadeGain(ms - tl.clipStartMs(pos.clipIndex())));
         // posição, tamanho, giro e espelho (v8) do trecho da principal
-        frame.apply(mediaView, pos == null ? null : project.clips.get(pos.clipIndex()).transform);
+        Project.Clip under = pos == null ? null : project.clips.get(pos.clipIndex());
+        frame.apply(mediaView, under == null ? null : under.transform, under == null ? null : under.zoomAt(ms - tl.clipStartMs(pos.clipIndex())));
         handles.refresh();
+        zoomPanel.position();
         sourceLabel.setText(pos == null ? "" : t("original {0}", Main.fmt(pos.sourceMs())));
         String text = captionTextAt(ms);
         captionOverlay.setText(text == null ? "" : text);
@@ -2070,9 +2083,11 @@ public final class EditorApp extends Application {
         if (fadeRailB != null) fadeRailB.setDisable(c == null);
         positionPanel.show(c);
         if (positionRailB != null) positionRailB.setDisable(!PositionPanel.accepts(project, c));
+        zoomPanel.show(c);
+        if (zoomRailB != null) zoomRailB.setDisable(!PositionPanel.accepts(project, c));
         handles.setClip(PositionPanel.accepts(project, c) ? c.id : null);
         if (speedRailB != null) speedRailB.setDisable(!SpeedPanel.accepts(project, moving));
-        if (colorRailB != null) colorRailB.setDisable(image == null || !hasImage(image));
+        if (colorRailB != null) colorRailB.setDisable(project == null || project.clips.isEmpty()); // sem trecho escolhido: a cor do vídeo todo
         if (textRailB != null) textRailB.setDisable(c == null || !c.isText());
         if (audioRailB != null) audioRailB.setDisable(c == null);
     }
@@ -2110,6 +2125,21 @@ public final class EditorApp extends Application {
             if (o != null && fits.test(o) && !locked(o)) out.add(o);
         }
         return out.isEmpty() ? List.of(c) : out;
+    }
+
+    /** Do começo do primeiro ao fim do último item escolhido na timeline, em ms (null = nenhum). */
+    long[] selectedSpan() {
+        java.util.Set<String> ids = new java.util.LinkedHashSet<>(timelineView.selection());
+        if (selectedClip() != null) ids.add(selectedClip().id);
+        Timeline tl = new Timeline(project);
+        long[] out = null;
+        for (String id : ids) {
+            Project.Clip c = project.clip(id);
+            if (c == null) continue;
+            long s = tl.clipStartMs(id), e = s + c.durationMs();
+            out = out == null ? new long[]{s, e} : new long[]{Math.min(out[0], s), Math.max(out[1], e)};
+        }
+        return out;
     }
 
     /** Itens com imagem (vídeo e foto), para cores e filtros. */
@@ -2191,6 +2221,51 @@ public final class EditorApp extends Application {
         onPosition(player.positionMs());
     }
 
+    // ---------------- Zoom (v15)
+
+    /** Zoom no item escolhido, na agulha; sem nenhum escolhido, no trecho da principal que está embaixo dela. */
+    void zoomAtCursor() {
+        if (project == null) return;
+        if (!PositionPanel.accepts(project, selectedClip())) {
+            Timeline.Position pos = new Timeline(project).locate(player.positionMs());
+            if (pos == null) return;
+            selectClip(project.clips.get(pos.clipIndex()).id);
+        }
+        showDetails(ZOOM_TAB);
+        zoomPanel.addAtCursor();
+    }
+
+    /** O zoom que aparece agora neste item (null = nenhum). */
+    double[] zoomNow(Project.Clip c) { return c == null || !c.hasZooms() ? null : c.zoomAt(player.positionMs() - new Timeline(project).clipStartMs(c.id)); }
+
+    /** Os zooms de antes de cada item, enquanto um está sendo arrastado (o trecho e as janelinhas de desfoque dele). */
+    private final java.util.Map<Project.Clip, List<Project.Zoom>> liveZooms = new java.util.LinkedHashMap<>();
+
+    void previewZooms(String clipId, List<Project.Zoom> zooms) {
+        Project.Clip c = project == null ? null : project.clip(clipId);
+        if (c == null || locked(c)) return;
+        if (liveZooms.isEmpty()) {
+            liveZooms.put(c, c.zooms);
+            for (Project.Clip r : BlurRegion.regionsOf(project, c)) liveZooms.put(r, r.zooms);
+        }
+        for (Project.Clip o : liveZooms.keySet()) o.zooms = zooms.isEmpty() ? null : zooms;
+        onPosition(player.positionMs());
+        timelineView.redraw();
+    }
+
+    /** Os zooms do trecho (lista vazia = nenhum): um passo do desfazer. As janelinhas de desfoque dele vão junto (BlurRegion.follow). */
+    void setZooms(String clipId, List<Project.Zoom> zooms, String what, String done) {
+        liveZooms.forEach((o, z) -> o.zooms = z);
+        liveZooms.clear();
+        Project.Clip c = project == null ? null : project.clip(clipId);
+        if (c == null || locked(c)) { onPosition(player.positionMs()); return; }
+        List<Project.Zoom> to = zooms.isEmpty() ? null : zooms;
+        if (Objects.equals(to, c.zooms)) { onPosition(player.positionMs()); zoomPanel.show(c); return; }
+        edit(what, () -> c.zooms = to);
+        onPosition(player.positionMs());
+        setStatus(done + undoHint());
+    }
+
     /** As janelinhas de desfoque em cima do item que está sendo arrastado, como estavam antes. */
     private final java.util.Map<Project.Clip, Project.Transform> liveRegions = new java.util.LinkedHashMap<>();
 
@@ -2225,11 +2300,11 @@ public final class EditorApp extends Application {
         Project.Transform nv = tf == null || tf.isIdentity() ? null : tf.copy();
         if (Objects.equals(nv, c.transform)) { onPosition(player.positionMs()); positionPanel.show(c); return; }
         if (locked(c)) { onPosition(player.positionMs()); fillClipForm(); return; }
-        edit(t("posição e tamanho do trecho {0}", c.id), () -> c.transform = nv);
+        edit(t("posição e tamanho do trecho {0}", project.titleOf(c)), () -> c.transform = nv);
         onPosition(player.positionMs());
-        if (BlurRegion.is(project, c)) { setStatus(t("{0}: a parte desfocada mudou de lugar ou de tamanho", c.id) + undoHint()); return; }
-        setStatus((nv == null ? t("{0} voltou ao normal (no meio, inteiro, sem giro)", c.id)
-                : t("{0}: tamanho {1}%, giro {2}°", c.id, Math.round(nv.scale * 100), Math.round(nv.rotation))) + undoHint());
+        if (BlurRegion.is(project, c)) { setStatus(t("{0}: a parte desfocada mudou de lugar ou de tamanho", project.titleOf(c)) + undoHint()); return; }
+        setStatus((nv == null ? t("{0} voltou ao normal (no meio, inteiro, sem giro)", project.titleOf(c))
+                : t("{0}: tamanho {1}%, giro {2}°", project.titleOf(c), Math.round(nv.scale * 100), Math.round(nv.rotation))) + undoHint());
     }
 
     /** Fade do item (v7), em ms da timeline: imagem e som; os dois somados cabem no item. 0 = sem fade. */
@@ -2315,10 +2390,25 @@ public final class EditorApp extends Application {
     /** "Redefinir som": volume original e sem efeito na voz, em todos os escolhidos (um passo do desfazer). */
     void resetClipSound(String clipId) {
         if (project == null || project.clip(clipId) == null) return;
-        List<String> ids = volumeTargets(clipId).stream().filter(o -> (o.volume != null || o.voice != null) && !locked(o)).map(o -> o.id).toList();
+        List<String> ids = volumeTargets(clipId).stream().filter(o -> (o.volume != null || o.voice != null || o.duck != null) && !locked(o)).map(o -> o.id).toList();
         if (ids.isEmpty()) return;
-        String what = ids.size() == 1 ? t("som do trecho {0} voltou ao original", ids.get(0)) : t("som de {0} itens voltou ao original", ids.size());
-        edit(what, () -> { for (String id : ids) { Project.Clip o = project.clip(id); o.volume = null; o.voice = null; } });
+        String what = ids.size() == 1 ? t("som do trecho {0} voltou ao original", nameOf(ids.get(0))) : t("som de {0} itens voltou ao original", ids.size());
+        edit(what, () -> { for (String id : ids) { Project.Clip o = project.clip(id); o.volume = null; o.voice = null; o.duck = null; } });
+        setStatus(what + undoHint());
+    }
+
+    /** O nome do item na tela (arquivo ou texto; o código dele é só para a IA). */
+    private String nameOf(String id) { Project.Clip c = project.clip(id); return c == null ? id : project.titleOf(c); }
+
+    /** Quantos dB o item (e os outros escolhidos das faixas extras) abaixa sozinho nas falas (v15); null = não abaixa. */
+    void setClipDuck(String clipId, Double db) {
+        if (project == null || project.clip(clipId) == null) return;
+        List<Project.Clip> all = new ArrayList<>(volumeTargets(clipId));
+        all.removeIf(o -> locked(o) || project.trackOf(o).main || Objects.equals(db, o.duck));
+        if (all.isEmpty()) { audioPanel.show(project.clip(clipId)); return; }
+        String what = all.size() > 1 ? (db == null ? t("{0} itens não abaixam mais nas falas", all.size()) : t("{0} itens abaixam {1} dB nas falas", all.size(), Math.round(db)))
+                : db == null ? t("{0} não abaixa mais nas falas", project.titleOf(all.get(0))) : t("{0} abaixa {1} dB nas falas", project.titleOf(all.get(0)), Math.round(db));
+        edit(what, () -> { for (Project.Clip o : all) o.duck = db; });
         setStatus(what + undoHint());
     }
 
@@ -2336,8 +2426,28 @@ public final class EditorApp extends Application {
     }
 
     // Ajustar cores: enquanto arrasta, muda só a prévia; ao soltar, um passo do desfazer com a mudança inteira
+
+    /** O que fica gravado num trecho: a cor dele e se ele deixa de usar a do vídeo todo. */
+    private record Own(Project.ColorAdjust color, Boolean skip) {
+        static Own of(Project.Clip c) { return new Own(c.color, c.skipVideoColor); }
+        void to(Project.Clip c) { c.color = color; c.skipVideoColor = skip; }
+        boolean same(Own o) { return sameColor(color, o.color) && Objects.equals(skip, o.skip); }
+    }
+
     /** Cores sendo arrastadas: as de antes de cada item (o passo do desfazer guarda a mudança inteira). */
-    private final java.util.Map<String, Project.ColorAdjust> liveColorBefore = new java.util.LinkedHashMap<>();
+    private final java.util.Map<String, Own> liveColorBefore = new java.util.LinkedHashMap<>();
+    /** Cor do vídeo todo sendo arrastada: a de antes (dentro de uma lista: pode ser nenhuma). */
+    private List<Project.ColorAdjust> liveVideoColorBefore;
+
+    /** Como gravar no trecho o que deve aparecer nele: igual à do vídeo, ele só a segue; sem cor nenhuma, ele a dispensa. */
+    private Own ownFor(Project.Clip o, Project.ColorAdjust shown) {
+        Project.ColorAdjust s = shown == null ? new Project.ColorAdjust() : shown;
+        if (project.color == null || project.color.isNeutral() || !project.ofMainVideo(o)) return new Own(orNull(s), o.skipVideoColor);
+        if (s.withLook(project.color).equals(s)) return new Own(orNull(s.withLook(null)), null);
+        return s.hasLook() ? new Own(s, null) : new Own(orNull(s), true);
+    }
+
+    private static Project.ColorAdjust orNull(Project.ColorAdjust c) { return c == null || c.isNeutral() ? null : c; }
 
     /** Uma régua do painel Cores sendo arrastada: muda só o ajuste dela, em cada um dos escolhidos. */
     void previewClipColor(String clipId, java.util.function.Consumer<Project.ColorAdjust> change) { previewColor(colorTargets(clipId), change); }
@@ -2345,9 +2455,14 @@ public final class EditorApp extends Application {
     void previewColor(List<Project.Clip> on, java.util.function.Consumer<Project.ColorAdjust> change) {
         for (Project.Clip clip : on) {
             if (locked(clip)) continue;
-            if (!liveColorBefore.containsKey(clip.id)) liveColorBefore.put(clip.id, clip.color);
-            clip.color = changed(clip.color, change);
+            liveColorBefore.putIfAbsent(clip.id, Own.of(clip));
+            ownFor(clip, changed(project.colorOf(clip), change)).to(clip);
         }
+        showColors();
+    }
+
+    /** A prévia com as cores de agora. */
+    private void showColors() {
         player.refreshColor();
         layers.update(player.positionMs(), player.isPlaying());
     }
@@ -2355,49 +2470,187 @@ public final class EditorApp extends Application {
     private static Project.ColorAdjust changed(Project.ColorAdjust from, java.util.function.Consumer<Project.ColorAdjust> change) {
         Project.ColorAdjust c = from == null ? new Project.ColorAdjust() : from.copy();
         change.accept(c);
-        return c.isNeutral() ? null : c;
+        return orNull(c);
     }
 
-    /** Troca todas as cores do trecho, e dos outros escolhidos, por estas (null = Redefinir tudo). */
+    /** Troca todas as cores do trecho, e dos outros escolhidos, por estas (null = Redefinir tudo: volta a seguir a cor do vídeo todo). */
     void setClipColor(String clipId, Project.ColorAdjust c) {
-        changeColor(clipId, colorTargets(clipId), o -> c == null || c.isNeutral() ? null : c.copy());
+        changeColor(clipId, colorTargets(clipId), o -> orNull(c) == null ? new Own(null, null) : ownFor(o, c.copy()));
     }
 
     /** Muda um ajuste de cor em todos os escolhidos: os outros ajustes de cada um ficam como estão. */
     void changeClipColor(String clipId, java.util.function.Consumer<Project.ColorAdjust> change) {
-        changeColor(clipId, colorTargets(clipId), o -> changed(o, change));
+        changeColor(clipId, colorTargets(clipId), o -> ownFor(o, changed(project.colorOf(o), change)));
     }
 
     /** O mesmo, só neste item (a força do desfoque da janelinha, no painel Posição). */
     void changeColorOf(Project.Clip c, java.util.function.Consumer<Project.ColorAdjust> change) {
-        changeColor(c.id, List.of(c), o -> changed(o, change));
+        changeColor(c.id, List.of(c), o -> ownFor(o, changed(project.colorOf(o), change)));
     }
 
-    private void changeColor(String clipId, List<Project.Clip> on, java.util.function.UnaryOperator<Project.ColorAdjust> to) {
-        if (project == null || project.clip(clipId) == null) return;
-        for (var e : liveColorBefore.entrySet()) { Project.Clip o = project.clip(e.getKey()); if (o != null) o.color = e.getValue(); }
+    /** Liga ou desliga a cor do vídeo todo no trecho e nos outros escolhidos. */
+    void inheritVideoColor(String clipId, boolean on) {
+        changeColor(clipId, colorTargets(clipId).stream().filter(project::ofMainVideo).toList(),
+                o -> new Own(o.color == null ? null : orNull(o.color.withLook(null)), on ? null : Boolean.TRUE));
+    }
+
+    private void restoreLiveColors() {
+        for (var e : liveColorBefore.entrySet()) { Project.Clip o = project.clip(e.getKey()); if (o != null) e.getValue().to(o); }
         liveColorBefore.clear();
-        java.util.Map<String, Project.ColorAdjust> change = new java.util.LinkedHashMap<>();
+        if (liveVideoColorBefore != null) project.color = liveVideoColorBefore.get(0);
+        liveVideoColorBefore = null;
+    }
+
+    private void changeColor(String clipId, List<Project.Clip> on, java.util.function.Function<Project.Clip, Own> to) {
+        if (project == null || project.clip(clipId) == null) return;
+        restoreLiveColors();
+        java.util.Map<String, Own> change = new java.util.LinkedHashMap<>();
         for (Project.Clip o : on) {
-            Project.ColorAdjust v = to.apply(o.color);
-            if (!sameColor(v, o.color) && !locked(o)) change.put(o.id, v);
+            Own v = to.apply(o);
+            if (!v.same(Own.of(o)) && !locked(o)) change.put(o.id, v);
         }
         if (change.isEmpty()) { // voltou ao que era: a prévia também
-            player.refreshColor();
-            layers.update(player.positionMs(), player.isPlaying());
+            showColors();
             fillClipForm();
             return;
         }
-        boolean off = change.values().stream().allMatch(Objects::isNull);
-        Runnable apply = () -> change.forEach((id, v) -> project.clip(id).color = v);
+        boolean off = change.values().stream().allMatch(v -> v.color == null);
+        Runnable apply = () -> change.forEach((id, v) -> v.to(project.clip(id)));
         if (change.size() > 1) {
             edit(off ? t("tirou o ajuste de cores de {0} itens", change.size()) : t("ajustou as cores de {0} itens", change.size()), apply);
             setStatus((off ? t("Cores de {0} itens voltaram ao original", change.size()) : t("Cores de {0} itens ajustadas", change.size())) + undoHint());
             return;
         }
         String id = change.keySet().iterator().next();
-        edit(off ? t("tirou o ajuste de cores do trecho {0}", id) : t("ajustou as cores do trecho {0}", id), apply);
-        setStatus((off ? t("Cores do {0} voltaram ao original", id) : t("Cores do {0} ajustadas", id)) + undoHint());
+        edit(off ? t("tirou o ajuste de cores do trecho {0}", nameOf(id)) : t("ajustou as cores do trecho {0}", nameOf(id)), apply);
+        setStatus((off ? t("Cores do {0} voltaram ao original", nameOf(id)) : t("Cores do {0} ajustadas", nameOf(id))) + undoHint());
+    }
+
+    // ---------- cor do vídeo todo (v15) ----------
+
+    void previewVideoColor(java.util.function.Consumer<Project.ColorAdjust> change) {
+        if (project == null) return;
+        if (liveVideoColorBefore == null) liveVideoColorBefore = java.util.Collections.singletonList(project.color);
+        project.color = changed(project.color, change);
+        showColors();
+    }
+
+    void changeVideoColor(java.util.function.Consumer<Project.ColorAdjust> change) {
+        if (project == null) return;
+        restoreLiveColors();
+        setVideoColor(changed(project.color, change));
+    }
+
+    /** A cor do vídeo todo (null = nenhuma). O desfoque e a transparência não entram: são de cada trecho. */
+    void setVideoColor(Project.ColorAdjust c) {
+        if (project == null) return;
+        restoreLiveColors();
+        Project.ColorAdjust v = c == null ? null : orNull(new Project.ColorAdjust().withLook(c));
+        if (sameColor(v, project.color)) { showColors(); fillClipForm(); return; }
+        edit(v == null ? t("tirou a cor do vídeo todo") : t("ajustou a cor do vídeo todo"), () -> project.color = v);
+        setStatus((v == null ? t("O vídeo todo ficou sem cor") : t("Cor do vídeo todo ajustada")) + undoHint());
+    }
+
+    /** A cor deste trecho passa a ser a do vídeo todo. Quem tinha a mesma cor gravada em cada trecho passa a seguir a do vídeo. */
+    void clipColorToVideo(String clipId) {
+        Project.Clip c = project == null ? null : project.clip(clipId);
+        Project.ColorAdjust look = c == null || project.colorOf(c) == null ? null : new Project.ColorAdjust().withLook(project.colorOf(c));
+        if (look == null || !look.hasLook()) return;
+        int[] left = {0};
+        edit(t("a cor de {0} virou a do vídeo todo", project.titleOf(c)), () -> {
+            project.color = look;
+            for (Project.Clip o : project.allClips()) {
+                if (!project.ofMainVideo(o) || !ColorPanel.ownColor(o)) continue;
+                if (o.color != null && o.color.withLook(look).equals(o.color)) new Own(orNull(o.color.withLook(null)), null).to(o); else left[0]++;
+            }
+        });
+        setStatus((left[0] == 0 ? t("Agora o vídeo todo usa a cor de {0}", project.titleOf(c))
+                : com.emgn.newzeditor.Idioma.n(left[0], "Agora o vídeo todo usa essa cor, menos 1 trecho que tem outra", "Agora o vídeo todo usa essa cor, menos {0} trechos que têm outra")) + undoHint());
+    }
+
+    /** Todos os trechos do vídeo principal deixam a cor própria e seguem a do vídeo todo. */
+    void dropOwnColors() {
+        if (project == null) return;
+        List<Project.Clip> on = project.allClips().stream().filter(o -> project.ofMainVideo(o) && ColorPanel.ownColor(o) && !project.trackOf(o).locked).toList();
+        if (on.isEmpty()) return;
+        edit(t("{0} trechos passaram a usar a cor do vídeo todo", on.size()), () -> { for (Project.Clip o : on) new Own(o.color == null ? null : orNull(o.color.withLook(null)), null).to(o); });
+        setStatus(com.emgn.newzeditor.Idioma.n(on.size(), "1 trecho agora usa a cor do vídeo todo", "{0} trechos agora usam a cor do vídeo todo") + undoHint());
+    }
+
+    // ---------- copiar, colar e guardar a cor ----------
+
+    /** Só a cor copiada (sem desfoque nem transparência); vale entre projetos enquanto o editor está aberto. */
+    Project.ColorAdjust copiedColor;
+
+    void copyColor(Project.ColorAdjust c) {
+        copiedColor = new Project.ColorAdjust().withLook(c);
+        setStatus(copiedColor.hasLook() ? t("Cor copiada: escolha outros trechos e cole") : t("Este está sem cor: colar em outro tira a cor dele"));
+        fillClipForm();
+    }
+
+    private void copyColorSelected() {
+        Project.Clip c = forPanel(selectedClip(), this::hasImage);
+        if (c != null && hasImage(c)) copyColor(project.colorOf(c));
+    }
+
+    private void pasteColorSelected() {
+        Project.Clip c = forPanel(selectedClip(), this::hasImage);
+        if (c != null && hasImage(c)) pasteColor(c.id);
+    }
+
+    /** Cola a cor no trecho e nos outros escolhidos (null = no vídeo todo). O desfoque e a transparência de cada um ficam. */
+    void pasteColor(String clipId) { if (copiedColor != null) useColor(clipId, copiedColor, null); }
+
+    void useColor(String clipId, Project.ColorAdjust look, String name) {
+        if (project == null) return;
+        if (clipId == null) setVideoColor(look);
+        else changeColor(clipId, colorTargets(clipId), o -> {
+            Project.ColorAdjust now = project.colorOf(o);
+            return ownFor(o, (now == null ? new Project.ColorAdjust() : now).withLook(look));
+        });
+        if (name != null) setStatus(t("Cor {0} aplicada", name) + undoHint());
+    }
+
+    /** Guarda a cor com um nome, para todos os projetos. */
+    void saveColor(Project.ColorAdjust c) {
+        if (c == null || !c.hasLook()) return;
+        javafx.scene.control.TextInputDialog d = new javafx.scene.control.TextInputDialog(t("Minha cor"));
+        d.setTitle(t("Salvar esta cor"));
+        d.setHeaderText(t("Nome da cor"));
+        d.setContentText(null);
+        styleDialog(d);
+        String name = d.showAndWait().map(String::trim).orElse("");
+        if (name.isEmpty()) return;
+        if (savedColors.exists(name) && !ask(t("Já existe a cor {0}", name), t("Trocar pela que está aí agora?"))) return;
+        saveColor(name, c);
+    }
+
+    void saveColor(String name, Project.ColorAdjust c) {
+        try {
+            savedColors.save(name, c);
+            setStatus(t("Cor {0} salva: está em Minhas cores, em qualquer projeto", name));
+        } catch (IOException e) {
+            alert(Alert.AlertType.ERROR, t("Não consegui salvar a cor"), e.getMessage());
+        }
+        colorPanel.refreshSaved();
+    }
+
+    void forgetColor(String name) {
+        if (!ask(t("Apagar a cor {0}?", name), t("Os vídeos que já usam essa cor não mudam."))) return;
+        try {
+            savedColors.remove(name);
+            setStatus(t("Cor {0} apagada", name));
+        } catch (IOException e) {
+            alert(Alert.AlertType.ERROR, t("Não consegui apagar a cor"), e.getMessage());
+        }
+        colorPanel.refreshSaved();
+    }
+
+    /** Segurando "Ver sem a cor": a prévia mostra tudo sem cor até soltar. */
+    void hideColors(boolean on) {
+        if (project == null || project.hideColors == on) return;
+        project.hideColors = on;
+        showColors();
     }
 
     /**
@@ -2417,8 +2670,8 @@ public final class EditorApp extends Application {
             return;
         }
         String id = ids.get(0);
-        edit(t("velocidade do trecho {0}: {1}", id, TimelineView.speedLabel(v)), () -> applySpeed(id, v, nv));
-        setStatus(t("Velocidade do {0}: {1} (na timeline: {2})", id, TimelineView.speedLabel(v),
+        edit(t("velocidade do trecho {0}: {1}", nameOf(id), TimelineView.speedLabel(v)), () -> applySpeed(id, v, nv));
+        setStatus(t("Velocidade do {0}: {1} (na timeline: {2})", nameOf(id), TimelineView.speedLabel(v),
                 Main.fmt(project.clip(id).durationMs())) + undoHint());
     }
 
@@ -2449,9 +2702,7 @@ public final class EditorApp extends Application {
 
     private static boolean sameColor(Project.ColorAdjust a, Project.ColorAdjust b) {
         if (a == null || b == null) return (a == null || a.isNeutral()) && (b == null || b.isNeutral());
-        return a.exposure == b.exposure && a.contrast == b.contrast && a.saturation == b.saturation
-                && a.temperature == b.temperature && a.transparency == b.transparency
-                && a.blur == b.blur && a.sepia == b.sepia && a.hue == b.hue;
+        return a.equals(b);
     }
 
     /** Aplica o formulário ao trecho que estava nele (não ao selecionado agora). */
@@ -2473,7 +2724,7 @@ public final class EditorApp extends Application {
         if (in == c.sourceInMs && out == c.sourceOutMs && Objects.equals(label, c.label)
                 && Objects.equals(fStart, c.timelineStartMs) && Objects.equals(fVol, c.volume)) return;
         if (locked(c)) { fillClipForm(); return; }
-        edit(t("ajustou o trecho {0}", c.id), () -> { c.sourceInMs = in; c.sourceOutMs = out; c.label = label; c.timelineStartMs = fStart; c.volume = fVol; });
+        edit(t("ajustou o trecho {0}", project.titleOf(c)), () -> { c.sourceInMs = in; c.sourceOutMs = out; c.label = label; c.timelineStartMs = fStart; c.volume = fVol; });
     }
 
     /** I / O: corta o começo ou o fim do trecho que está sob o cursor. */
@@ -2645,7 +2896,7 @@ public final class EditorApp extends Application {
         double[] window = crop;
         String id = nextId("c", project.allClips().stream().map(x -> x.id).toList());
         long start = new Timeline(project).clipStartMs(c.id);
-        edit(t("desfocou uma parte de {0}", c.id), () -> {
+        edit(t("desfocou uma parte de {0}", project.titleOf(c)), () -> {
             Project.Clip b = ProjectFile.copy(project).clip(c.id);
             b.id = id;
             b.timelineStartMs = start;
@@ -2686,9 +2937,14 @@ public final class EditorApp extends Application {
         menu.getItems().add(new javafx.scene.control.SeparatorMenuItem());
         menu.getItems().add(Shortcuts.menuItem(t("Dividir no cursor"), keys.find("Dividir no cursor").keys(), this::splitAtCursor));
         if (PositionPanel.accepts(project, c)) menu.getItems().add(Shortcuts.menuItem(t("Desfocar uma parte"), "", () -> blurPart(c.id)));
+        if (PositionPanel.accepts(project, c)) menu.getItems().add(Shortcuts.menuItem(t("Pôr zoom na agulha"), keys.find("Pôr zoom na agulha").keys(), this::zoomAtCursor));
         menu.getItems().add(Shortcuts.menuItem(t("Duplicar"), keys.find("Duplicar").keys(), this::duplicateSelected));
         menu.getItems().add(Shortcuts.menuItem(t("Copiar"), keys.find("Copiar").keys(), this::copySelected));
         if (copiedFrom != null) menu.getItems().add(Shortcuts.menuItem(t("Colar no cursor"), keys.find("Colar no cursor").keys(), this::pasteAtCursor));
+        if (hasImage(c)) {
+            menu.getItems().add(Shortcuts.menuItem(t("Copiar só a cor"), keys.find("Copiar a cor").keys(), this::copyColorSelected));
+            if (copiedColor != null) menu.getItems().add(Shortcuts.menuItem(t("Colar só a cor"), keys.find("Colar a cor").keys(), this::pasteColorSelected));
+        }
         menu.getItems().add(new javafx.scene.control.SeparatorMenuItem());
         menu.getItems().add(Shortcuts.menuItem(t("Copiar o código para a IA ({0})", c.id), "", () -> {
             javafx.scene.input.ClipboardContent cc = new javafx.scene.input.ClipboardContent();
@@ -2706,7 +2962,7 @@ public final class EditorApp extends Application {
         long caps = project.captions.stream().filter(x -> x.clipId.equals(c.id)).count();
         if (caps > 0 && !ask(t("Excluir o trecho {0}?", project.titleOf(c)), t("As {0} legenda(s) desse trecho também serão removidas.", caps))) return;
         Project.Track from = project.trackOf(c);
-        edit(t("excluiu o trecho {0}", c.id), () -> {
+        edit(t("excluiu o trecho {0}", project.titleOf(c)), () -> {
             from.clips.remove(c);
             project.captions.removeIf(x -> x.clipId.equals(c.id));
         });
@@ -2738,7 +2994,7 @@ public final class EditorApp extends Application {
         if (project.clipIndex(c.id) < 0) { setStatus(t("Só os trechos da faixa principal mudam de ordem; nas outras faixas, mude \"Na timeline\"")); return; }
         int i = project.clips.indexOf(c), j = i + dir;
         if (j < 0 || j >= project.clips.size()) return;
-        edit(t("moveu o trecho {0}", c.id), () -> { project.clips.remove(i); project.clips.add(j, c); });
+        edit(t("moveu o trecho {0}", project.titleOf(c)), () -> { project.clips.remove(i); project.clips.add(j, c); });
         clipList.getSelectionModel().select(j);
     }
 
@@ -3691,7 +3947,10 @@ public final class EditorApp extends Application {
         keys.add(edit, k("Apagar tudo neste pedaço"), false, ed, this::deleteRangeSelected, "Shift+Delete");
         keys.add(edit, k("Copiar"), false, ed, this::copySelected, "Shortcut+C");
         keys.add(edit, k("Colar no cursor"), false, ed, this::pasteAtCursor, "Shortcut+V");
+        keys.add(edit, k("Copiar a cor"), false, ed, this::copyColorSelected, "Shift+C");
+        keys.add(edit, k("Colar a cor"), false, ed, this::pasteColorSelected, "Shift+V");
         keys.add(edit, k("Duplicar"), false, ed, this::duplicateSelected, "Shortcut+D");
+        keys.add(edit, k("Pôr zoom na agulha"), false, ed, this::zoomAtCursor, "Z");
         keys.add(edit, k("Desvincular / vincular áudio e vídeo"), false, ed, this::toggleLinkSelected, "Shortcut+L");
         keys.add(edit, k("Agrupar em bloco"), true, ed, this::groupSelected, "Shortcut+G");
         keys.add(edit, k("Desfazer o bloco"), true, ed, this::ungroupSelected, "Shortcut+Shift+G");

@@ -121,7 +121,7 @@ public final class AudioEngine implements AutoCloseable {
     /** Monta a lista de trechos que soam. Chame a cada mudança do projeto (e do solo). */
     public void setProject(Project p, Path dir, Set<String> soloTracks) {
         solo = soloTracks == null ? Set.of() : Set.copyOf(soloTracks);
-        if (p == null || dir == null) { voices = List.of(); return; }
+        if (p == null || dir == null) { voices = List.of(); ducks = Map.of(); return; }
         keys.clear();
         List<Voice> out = new ArrayList<>();
         Timeline tl = new Timeline(p);
@@ -135,7 +135,46 @@ public final class AudioEngine implements AutoCloseable {
         out.sort(Comparator.comparingLong(v -> Math.abs(v.startFrame - here)));
         for (Voice v : out) request(v, p, dir);
         dropOldEffects();
+        duckPlan(SpeechDuck.plan(p, dir), dir.resolve(ProjectStore.CACHE_DIR));
     }
+
+    // ---------------------------------------------------------------- abaixar quando alguém fala (v15)
+
+    private volatile Map<String, SpeechDuck.Envelope> ducks = Map.of();
+    private volatile SpeechDuck.Plan plan = new SpeechDuck.Plan(List.of(), List.of());
+    private final Map<Path, List<long[]>> speech = new ConcurrentHashMap<>();
+    private final Set<Path> listening = ConcurrentHashMap.newKeySet();
+
+    /** As curvas com o que já se sabe; o que falta é procurado por trás, e a música passa a abaixar quando fica pronto. */
+    private void duckPlan(SpeechDuck.Plan now, Path cache) {
+        plan = now;
+        if (!now.duckers().isEmpty()) for (SpeechDuck.Talker k : now.talkers()) {
+            Path f = k.file();
+            if (speech.containsKey(f) || !Files.isRegularFile(f)) continue;
+            List<long[]> done = SpeechDuck.cached(f, cache);
+            if (done != null) { speech.put(f, done); continue; }
+            if (!listening.add(f)) continue;
+            Background.quickStarted();
+            decoder.execute(() -> {
+                try {
+                    if (closed) return;
+                    speech.put(f, SpeechDuck.spans(f, cache, true));
+                    ducks = SpeechDuck.envelopes(plan, speech::get);
+                    Runnable r = onReady;
+                    if (r != null) r.run();
+                } catch (IOException | RuntimeException e) {
+                    speech.put(f, List.of()); // não deu para ler: conta como sem fala
+                } finally {
+                    listening.remove(f);
+                    Background.quickDone();
+                }
+            });
+        }
+        ducks = SpeechDuck.envelopes(now, speech::get);
+    }
+
+    /** Ainda procurando fala em algum arquivo? */
+    public boolean listening() { return !listening.isEmpty(); }
 
     private void add(List<Voice> out, Project p, Path dir, Project.Track t, Project.Clip c, long tlStartMs) {
         if (c.isText()) return;
@@ -420,6 +459,8 @@ public final class AudioEngine implements AutoCloseable {
             long a = Math.max(from, vs), b = Math.min(to, ve);
             // fade (v7) contado na timeline: ganho no começo e no fim do pedaço, em linha reta entre os dois
             double g0 = v.clip.fadeGain((a - vs) * 1000 / RATE), g1 = v.clip.fadeGain((b - vs) * 1000 / RATE);
+            SpeechDuck.Envelope duck = ducks.get(v.clip.id);
+            if (duck != null) { g0 *= duck.gain((a - vs) * 1000.0 / RATE); g1 *= duck.gain((b - vs) * 1000.0 / RATE); }
             long n = b - a;
             ShortBuffer s = pcm.samples;
             if (vol > 1) { boosted(acc, from, v, pcm, srcFrame, vol, a, b, g0, g1); continue; }
@@ -503,7 +544,8 @@ public final class AudioEngine implements AutoCloseable {
             Project.Track t = v.track;
             if (t.muted || (!sol.isEmpty() && !sol.contains(t.id))) return 0;
             double vol = (t.volume == null ? 1 : t.volume) * (v.clip.volume == null ? 1 : v.clip.volume);
-            return vol * v.clip.fadeGain((f - v.startFrame) * 1000 / RATE);
+            SpeechDuck.Envelope duck = ducks.get(v.clip.id);
+            return vol * v.clip.fadeGain((f - v.startFrame) * 1000 / RATE) * (duck == null ? 1 : duck.gain((f - v.startFrame) * 1000.0 / RATE));
         }
         return 0;
     }

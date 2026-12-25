@@ -154,7 +154,7 @@ final class SettingsPanel {
         });
         Button byProject = new Button(t("Padrão"));
         byProject.setOnAction(e -> { EditorApp.PREFS.remove(com.emgn.newzeditor.io.Exporter.PREF_FOLDER); showExport.run(); });
-        Label exportHint = new Label(t("Os arquivos de trabalho ficam no mesmo disco do vídeo e são apagados no fim, mesmo se der erro ou for cancelado."));
+        Label exportHint = new Label(t("Só o vídeo pronto vai para esta pasta; o teste rápido fica em exportado/, na pasta do projeto. Os arquivos de trabalho também ficam no projeto e são apagados no fim."));
         exportHint.setWrapText(true);
         exportHint.getStyleClass().add("dica");
         root.getChildren().add(group(t("Pasta dos vídeos exportados"), exportPath, new HBox(6, pick, byProject), exportHint));

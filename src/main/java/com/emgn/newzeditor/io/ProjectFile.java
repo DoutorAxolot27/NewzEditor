@@ -37,6 +37,10 @@ public final class ProjectFile {
             "title", "createdBy", "notes", "output", "media", "tracks", "captions", "groups");
     private static final Set<String> ROOT_KEYS_V5 = Set.of("$schema", "format", "formatVersion", "timeUnit",
             "title", "createdBy", "notes", "output", "media", "tracks", "captions", "groups", "markers");
+    private static final Set<String> ROOT_KEYS_V15 = new java.util.HashSet<>(ROOT_KEYS_V5);
+    static { ROOT_KEYS_V15.add("color"); }
+    /** v15: cor do vídeo todo, cores mais completas, zoom no trecho e música que abaixa sozinha. */
+    private static final ThreadLocal<Boolean> V15 = ThreadLocal.withInitial(() -> false);
     private static final Set<String> MARKER_KEYS = Set.of("id", "atMs", "durationMs", "note", "done", "reply");
     private static final Set<String> MARKER_KEYS_V10 = Set.of("id", "atMs", "durationMs", "note", "done", "reply", "personal");
     /** Versão do arquivo sendo lido é 10 ou mais (filtros e marcadores pessoais). */
@@ -68,9 +72,14 @@ public final class ProjectFile {
     /** v14: "voice" (efeito no som) e volume do trecho até +40 dB. */
     private static final Set<String> CLIP_KEYS_V14 = new java.util.HashSet<>(CLIP_KEYS_V12);
     static { CLIP_KEYS_V14.add("voice"); }
+    private static final Set<String> CLIP_KEYS_V15 = new java.util.HashSet<>(CLIP_KEYS_V14);
+    static { CLIP_KEYS_V15.addAll(Set.of("skipVideoColor", "zooms", "duck")); }
+    private static final Set<String> ZOOM_KEYS = Set.of("fromMs", "toMs", "scale", "x", "y", "inMs", "outMs");
     private static final Set<String> VOICE_KEYS = Set.of("effect", "amount");
     private static final Set<String> COLOR_KEYS = Set.of("exposure", "contrast", "saturation", "temperature", "transparency");
     private static final Set<String> COLOR_KEYS_V10 = Set.of("exposure", "contrast", "saturation", "temperature", "transparency", "blur", "sepia", "hue");
+    private static final Set<String> COLOR_KEYS_V15 = new java.util.HashSet<>(COLOR_KEYS_V10);
+    static { COLOR_KEYS_V15.addAll(Set.of("vibrance", "shadows", "highlights", "tint", "sharpness", "vignette")); }
     /** Nomes que o editor punha sozinho nas faixas (até a v3); na v4 as faixas não têm tipo nem nome automático. */
     private static final Set<String> AUTO_TRACK_LABELS = Set.of("Vídeo por cima", "Texto", "Áudio", "Música",
             "Overlay video", "Text", "Audio", "Music", "Video superpuesto");
@@ -143,7 +152,8 @@ public final class ProjectFile {
         V10.set(version != null && version >= 10);
         V11.set(version != null && version >= 11);
         V13.set(version != null && version >= 13);
-        f.unknown(root, v1 ? ROOT_KEYS_V1 : v5 ? ROOT_KEYS_V5 : v3 ? ROOT_KEYS_V3 : ROOT_KEYS_V2, "raiz");
+        V15.set(version != null && version >= 15);
+        f.unknown(root, v1 ? ROOT_KEYS_V1 : V15.get() ? ROOT_KEYS_V15 : v5 ? ROOT_KEYS_V5 : v3 ? ROOT_KEYS_V3 : ROOT_KEYS_V2, "raiz");
         if (unit != null && !Project.TIME_UNIT.equals(unit))
             problems.add(Problem.error(Kind.STRUCTURE, "raiz", "timeUnit deve ser \"ms\" (milissegundos inteiros)"));
 
@@ -151,6 +161,7 @@ public final class ProjectFile {
         p.title = f.str(root, "title", "raiz", false);
         p.createdBy = f.str(root, "createdBy", "raiz", false);
         p.notes = f.str(root, "notes", "raiz", false);
+        if (V15.get()) p.color = readColor(f, root, "raiz");
 
         JsonArray media = f.array(root, "media");
         for (int i = 0; media != null && i < media.size(); i++) {
@@ -226,7 +237,7 @@ public final class ProjectFile {
                 t.hidden = Boolean.TRUE.equals(f.bool(o, "hidden", w));
                 t.locked = Boolean.TRUE.equals(f.bool(o, "locked", w));
                 t.volume = f.number(o, "volume", w, false);
-                if (v4) readClips(f, f.array(o, "clips", w), w + ".clips", v14 ? CLIP_KEYS_V14 : v12 ? CLIP_KEYS_V12 : v9 ? CLIP_KEYS_V9 : v8 ? CLIP_KEYS_V8 : v7 ? CLIP_KEYS_V7 : v6 ? CLIP_KEYS_V6 : CLIP_KEYS_V4, t.clips, main ? ClipMode.MEDIA : ClipMode.MIXED);
+                if (v4) readClips(f, f.array(o, "clips", w), w + ".clips", V15.get() ? CLIP_KEYS_V15 : v14 ? CLIP_KEYS_V14 : v12 ? CLIP_KEYS_V12 : v9 ? CLIP_KEYS_V9 : v8 ? CLIP_KEYS_V8 : v7 ? CLIP_KEYS_V7 : v6 ? CLIP_KEYS_V6 : CLIP_KEYS_V4, t.clips, main ? ClipMode.MEDIA : ClipMode.MIXED);
                 else {
                     boolean textTrack = t.kind == Project.TrackKind.TEXT;
                     readClips(f, f.array(o, "clips", w), w + ".clips", textTrack ? TEXT_CLIP_KEYS : v3 ? CLIP_KEYS_V3 : CLIP_KEYS_V2, t.clips,
@@ -368,6 +379,11 @@ public final class ProjectFile {
             if (keys.contains("color")) c.color = readColor(f, o, w);
             if (keys.contains("transform")) c.transform = readTransform(f, o, w, keys == CLIP_KEYS_V9 || keys.contains("unlinked"));
             if (keys.contains("unlinked") && Boolean.TRUE.equals(f.bool(o, "unlinked", w))) c.unlinked = true;
+            if (keys.contains("zooms")) {
+                if (Boolean.TRUE.equals(f.bool(o, "skipVideoColor", w))) c.skipVideoColor = true;
+                c.zooms = readZooms(f, o, w);
+                c.duck = f.number(o, "duck", w, false);
+            }
             if (keys.contains("speed")) c.speed = f.number(o, "speed", w, false);
             if (keys.contains("fadeInMs")) { c.fadeInMs = f.integer(o, "fadeInMs", w, false); c.fadeOutMs = f.integer(o, "fadeOutMs", w, false); }
             c.label = f.str(o, "label", w, false);
@@ -389,13 +405,56 @@ public final class ProjectFile {
         return effect == null ? null : new Project.VoiceFx(effect, f.number(o, "amount", w + ".voice", false));
     }
 
+    /** Os zooms do trecho (v15), na ordem do tempo. */
+    private static List<Project.Zoom> readZooms(Fields f, JsonObject clip, String w) {
+        if (!clip.has("zooms") || clip.get("zooms").isJsonNull()) return null;
+        JsonArray a = f.array(clip, "zooms", w);
+        List<Project.Zoom> out = new ArrayList<>();
+        for (int i = 0; a != null && i < a.size(); i++) {
+            String zw = w + ".zooms[" + i + "]";
+            JsonObject o = f.object(a.get(i), zw);
+            if (o == null) continue;
+            f.unknown(o, ZOOM_KEYS, zw);
+            Project.Zoom z = new Project.Zoom();
+            Long from = f.integer(o, "fromMs", zw, true), to = f.integer(o, "toMs", zw, true);
+            Double v;
+            if ((v = f.number(o, "scale", zw, true)) != null) z.scale = v;
+            if ((v = f.number(o, "x", zw, false)) != null) z.x = v;
+            if ((v = f.number(o, "y", zw, false)) != null) z.y = v;
+            z.inMs = f.integer(o, "inMs", zw, false);
+            z.outMs = f.integer(o, "outMs", zw, false);
+            if (from == null || to == null) continue;
+            z.fromMs = from;
+            z.toMs = to;
+            out.add(z);
+        }
+        out.sort(java.util.Comparator.comparingLong(z -> z.fromMs));
+        return out.isEmpty() ? null : out;
+    }
+
+    private static JsonArray writeZooms(List<Project.Zoom> zooms) {
+        JsonArray a = new JsonArray();
+        for (Project.Zoom z : zooms) {
+            JsonObject o = new JsonObject();
+            o.addProperty("fromMs", z.fromMs);
+            o.addProperty("toMs", z.toMs);
+            o.addProperty("scale", z.scale);
+            if (z.x != 0.5) o.addProperty("x", z.x);
+            if (z.y != 0.5) o.addProperty("y", z.y);
+            if (z.inMs != null) o.addProperty("inMs", z.inMs);
+            if (z.outMs != null) o.addProperty("outMs", z.outMs);
+            a.add(o);
+        }
+        return a;
+    }
+
     private static Project.ColorAdjust readColor(Fields f, JsonObject clip, String w) {
         JsonElement e = clip.get("color");
         if (e == null || e.isJsonNull()) return null;
         String cw = w + ".color";
         JsonObject o = f.object(e, cw);
         if (o == null) return null;
-        f.unknown(o, V10.get() ? COLOR_KEYS_V10 : COLOR_KEYS, cw);
+        f.unknown(o, V15.get() ? COLOR_KEYS_V15 : V10.get() ? COLOR_KEYS_V10 : COLOR_KEYS, cw);
         Project.ColorAdjust c = new Project.ColorAdjust();
         Double v;
         if ((v = f.number(o, "exposure", cw, false)) != null) c.exposure = v;
@@ -407,6 +466,14 @@ public final class ProjectFile {
             if ((v = f.number(o, "blur", cw, false)) != null) c.blur = v;
             if ((v = f.number(o, "sepia", cw, false)) != null) c.sepia = v;
             if ((v = f.number(o, "hue", cw, false)) != null) c.hue = v;
+        }
+        if (V15.get()) {
+            if ((v = f.number(o, "vibrance", cw, false)) != null) c.vibrance = v;
+            if ((v = f.number(o, "shadows", cw, false)) != null) c.shadows = v;
+            if ((v = f.number(o, "highlights", cw, false)) != null) c.highlights = v;
+            if ((v = f.number(o, "tint", cw, false)) != null) c.tint = v;
+            if ((v = f.number(o, "sharpness", cw, false)) != null) c.sharpness = v;
+            if ((v = f.number(o, "vignette", cw, false)) != null) c.vignette = v;
         }
         return c;
     }
@@ -496,6 +563,23 @@ public final class ProjectFile {
         return Math.round(v * k) / k;
     }
 
+    /** O "color" deste objeto, com os campos da versão atual (null = não tem, ou tem algo errado). */
+    static Project.ColorAdjust colorFrom(JsonObject o) {
+        List<Problem> problems = new ArrayList<>();
+        boolean v10 = V10.get(), v15 = V15.get();
+        V10.set(true);
+        V15.set(true);
+        try {
+            Project.ColorAdjust c = readColor(new Fields(problems), o, "color");
+            return problems.isEmpty() ? c : null;
+        } finally {
+            V10.set(v10);
+            V15.set(v15);
+        }
+    }
+
+    static JsonObject colorTo(Project.ColorAdjust c) { return writeColor(c); }
+
     private static JsonObject writeColor(Project.ColorAdjust c) {
         JsonObject o = new JsonObject();
         if (c.exposure != 0) o.addProperty("exposure", c.exposure);
@@ -506,6 +590,12 @@ public final class ProjectFile {
         if (c.blur != 0) o.addProperty("blur", c.blur);
         if (c.sepia != 0) o.addProperty("sepia", c.sepia);
         if (c.hue != 0) o.addProperty("hue", c.hue);
+        if (c.vibrance != 0) o.addProperty("vibrance", c.vibrance);
+        if (c.shadows != 0) o.addProperty("shadows", c.shadows);
+        if (c.highlights != 0) o.addProperty("highlights", c.highlights);
+        if (c.tint != 0) o.addProperty("tint", c.tint);
+        if (c.sharpness != 0) o.addProperty("sharpness", c.sharpness);
+        if (c.vignette != 0) o.addProperty("vignette", c.vignette);
         return o;
     }
 
@@ -673,6 +763,8 @@ Project.Anim a) {
             root.add("output", o);
         }
 
+        if (p.color != null && !p.color.isNeutral()) root.add("color", writeColor(p.color));
+
         JsonArray media = new JsonArray();
         for (Project.Media m : p.media) {
             JsonObject o = new JsonObject();
@@ -726,6 +818,9 @@ Project.Anim a) {
                 }
                 if (c.label != null) co.addProperty("label", c.label);
                 if (c.color != null && !c.color.isNeutral()) co.add("color", writeColor(c.color));
+                if (Boolean.TRUE.equals(c.skipVideoColor)) co.addProperty("skipVideoColor", true);
+                if (c.hasZooms()) co.add("zooms", writeZooms(c.zooms));
+                if (c.duck != null) co.addProperty("duck", c.duck);
                 if (c.transform != null && !c.transform.isIdentity()) co.add("transform", writeTransform(c.transform));
                 if (c.speed != null && c.speed != 1) co.addProperty("speed", c.speed);
                 if (c.fadeIn() > 0) co.addProperty("fadeInMs", c.fadeIn());

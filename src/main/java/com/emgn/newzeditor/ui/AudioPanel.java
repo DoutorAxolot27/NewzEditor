@@ -9,6 +9,7 @@ import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.Slider;
 import javafx.scene.control.TextField;
@@ -30,6 +31,12 @@ import java.util.Map;
  */
 final class AudioPanel {
     private final EditorApp app;
+    /** Abaixar sozinho quando alguém fala (v15). */
+    final CheckBox duck = new CheckBox(t("Abaixar quando alguém fala"));
+    final Slider duckBy = new Slider(3, 30, Project.Clip.DEFAULT_DUCK);
+    private final Label duckText = new Label();
+    private final VBox duckGroup = new VBox(10);
+    private VBox duckBox;
     private final VBox root = new VBox(14);
     private final Label clipChip = new Label();
     private final Label empty = new Label(t("Escolha um trecho na timeline para ajustar o áudio dele."));
@@ -135,15 +142,38 @@ final class AudioPanel {
         voiceGroup.getChildren().addAll(voiceHead, effectDiffers, buttons, amountBox);
         voiceGroup.getStyleClass().add("grupo-config");
 
+        // abaixar sozinho nas falas (v15)
+        duck.setFocusTraversable(false);
+        duck.setWrapText(true);
+        duck.setOnAction(e -> { if (clipId != null) app.setClipDuck(clipId, duck.isSelected() ? Double.valueOf(Project.Clip.DEFAULT_DUCK) : null); });
+        duckBy.setFocusTraversable(false);
+        duckBy.setMaxWidth(Double.MAX_VALUE);
+        duckBy.setBlockIncrement(1);
+        boolean[] duckMoved = {false};
+        duckBy.valueProperty().addListener((o, a, b) -> {
+            duckText.setText(less(b.doubleValue()));
+            if (filling || clipId == null) return;
+            Adjust.same(duckText, duckBy);
+            if (duckBy.isValueChanging()) duckMoved[0] = true; else app.setClipDuck(clipId, (double) Math.round(duckBy.getValue()));
+        });
+        duckBy.valueChangingProperty().addListener((o, a, b) -> {
+            if (b) { duckMoved[0] = false; return; }
+            if (duckMoved[0] && !filling && clipId != null) app.setClipDuck(clipId, (double) Math.round(duckBy.getValue()));
+        });
+        duckBox = new VBox(6, Adjust.head(t("Quanto abaixa"), duckText, Adjust.reset(duckBy, Project.Clip.DEFAULT_DUCK, less(Project.Clip.DEFAULT_DUCK),
+                () -> { if (clipId != null) app.setClipDuck(clipId, Project.Clip.DEFAULT_DUCK); })), duckBy);
+        duckGroup.getChildren().addAll(duck, duckBox, note(t("A música desce sozinha quando alguém fala no vídeo ou na narração, e volta nas pausas.")));
+        duckGroup.getStyleClass().add("grupo-config");
+
         empty.setWrapText(true);
         empty.getStyleClass().add("dica");
         reset.setGraphic(Icons.icon(Icons.REPLAY));
         reset.getStyleClass().add("secundario");
         reset.setMaxWidth(Double.MAX_VALUE);
         reset.setFocusTraversable(false);
-        reset.setTooltip(new Tooltip(t("Volume original e sem efeito na voz")));
+        reset.setTooltip(new Tooltip(t("Volume original, sem abaixar sozinho e sem efeito na voz")));
         reset.setOnAction(e -> { if (clipId != null) app.resetClipSound(clipId); });
-        root.getChildren().addAll(head, empty, different, volumeGroup, voiceGroup, reset);
+        root.getChildren().addAll(head, empty, different, volumeGroup, duckGroup, voiceGroup, reset);
         root.setPadding(new Insets(12));
     }
 
@@ -187,6 +217,15 @@ final class AudioPanel {
 
     private static String percent(double v) { return Math.round(v) + "%"; }
 
+    /** Este item pode abaixar sozinho: tem som e não é da principal (é ela que fala). */
+    private boolean ducks(Project.Clip c) {
+        Project.Media m = app.project.media(c.mediaId);
+        Project.Track t = app.project.trackOf(c);
+        return m != null && t != null && !t.main && !MediaPaths.anyLength(m.path);
+    }
+
+    private static String less(double db) { return "−" + Math.round(db) + " dB"; }
+
     private static String effectOf(Project.Clip c) { return c.voice == null ? "" : c.voice.effect; }
 
     private Project.Clip clip() { return app.project == null || clipId == null ? null : app.project.clip(clipId); }
@@ -200,6 +239,7 @@ final class AudioPanel {
         see(empty, !has);
         see(volumeGroup, has);
         see(reset, has);
+        see(duckGroup, has && app.project != null && ducks(c));
         clipChip.setVisible(has);
         Project.Media m = !has || app.project == null ? null : app.project.media(c.mediaId);
         see(voiceGroup, m != null && !MediaPaths.anyLength(m.path));
@@ -227,6 +267,14 @@ final class AudioPanel {
         }
         mute.setGraphic(Icons.icon(v == 0 ? Icons.MUTED : Icons.VOLUME));
         mute.setTooltip(new Tooltip(v == 0 ? t("Tirar o mudo") : t("Deixar mudo")));
+        List<Project.Clip> down = on.stream().filter(this::ducks).toList();
+        long ducked = down.stream().filter(o -> o.duck != null).count();
+        duck.setIndeterminate(ducked > 0 && ducked < down.size());
+        duck.setSelected(ducked > 0 && ducked == down.size());
+        see(duckBox, c.duck != null && duck.isSelected());
+        duckBy.setMax(Math.max(30, c.duck == null ? 0 : c.duck));
+        duckBy.setValue(c.duck == null ? Project.Clip.DEFAULT_DUCK : c.duck);
+        boolean duckDiffer = Adjust.show(duckText, duckBy, !duckBox.isVisible() ? new double[0] : down.stream().mapToDouble(o -> o.duck).toArray(), AudioPanel::less);
         String effect = effectOf(c);
         List<String> others = on.stream().map(AudioPanel::effectOf).distinct().toList();
         boolean effectDiffer = others.size() > 1;
@@ -239,8 +287,8 @@ final class AudioPanel {
         see(amountBox, c.voice != null && !effectDiffer);
         amount.setValue(c.voice == null ? Project.VoiceFx.DEFAULT_AMOUNT : c.voice.amount());
         boolean amountDiffer = Adjust.show(amountText, amount, !amountBox.isVisible() ? new double[0] : on.stream().mapToDouble(o -> o.voice.amount()).toArray(), AudioPanel::percent);
-        Adjust.notice(different, volumeDiffer || effectDiffer || amountDiffer, on.size());
-        reset.setDisable(on.stream().allMatch(o -> o.volume == null && o.voice == null));
+        Adjust.notice(different, volumeDiffer || effectDiffer || amountDiffer || duckDiffer || duck.isIndeterminate(), on.size());
+        reset.setDisable(on.stream().allMatch(o -> o.volume == null && o.voice == null && o.duck == null));
         filling = false;
     }
 

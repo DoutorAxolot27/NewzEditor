@@ -219,9 +219,10 @@ final class TransformHandles {
         Point2D[] p = new Point2D[4];
         // "Desfocar uma parte": as alças ficam em volta da janelinha, não da imagem inteira
         boolean region = BlurRegion.is(app.project, clip);
+        double[] zoom = region ? app.zoomNow(clip) : null;
         for (int i = 0; i < 4; i++) {
             double[] at = {tf.cx(i), tf.cy(i)};
-            if (region) at = windowCorner(tf, i);
+            if (region) at = windowCorner(tf, zoom, i);
             p[i] = local(n, b.getMinX() + at[0] * b.getWidth(), b.getMinY() + at[1] * b.getHeight());
         }
         if (p[0] == null || p[1] == null) { show(false); return; }
@@ -255,8 +256,9 @@ final class TransformHandles {
     }
 
     /** Canto i da janelinha em fração da imagem na tela (com a perspectiva do original, se ele tiver). */
-    private static double[] windowCorner(Project.Transform tf, int i) {
-        double[] at = {i == 0 || i == 3 ? tf.cropL() : 1 - tf.cropR(), i < 2 ? tf.cropT() : 1 - tf.cropB()};
+    private static double[] windowCorner(Project.Transform tf, double[] zoom, int i) {
+        double[] c = PreviewFrame.zoomed(new double[]{tf.cropL(), tf.cropT(), tf.cropR(), tf.cropB()}, zoom);
+        double[] at = {i == 0 || i == 3 ? c[0] : 1 - c[2], i < 2 ? c[1] : 1 - c[3]};
         double[] m = tf.hasCorners() ? Project.Transform.map(Project.Transform.homography(tf.corners), at[0], at[1]) : null;
         return m == null ? at : m;
     }
@@ -355,7 +357,9 @@ final class TransformHandles {
             b = Project.Transform.unmap(hm, b[0], b[1]);
             if (a == null || b == null) return t;
         }
-        double dx = b[0] - a[0], dy = b[1] - a[1];
+        double[] zoom = app.zoomNow(app.project.clip(clipId));
+        double k = zoom == null ? 1 : zoom[0]; // com a imagem aproximada, o mouse anda menos nela
+        double dx = (b[0] - a[0]) / k, dy = (b[1] - a[1]) / k;
         t.crop = mode == Mode.MOVE ? BlurRegion.move(start.crop, dx, dy) : BlurRegion.resize(start.crop, corner, dx, dy);
         return t;
     }

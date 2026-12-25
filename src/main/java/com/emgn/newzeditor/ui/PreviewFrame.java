@@ -29,6 +29,9 @@ final class PreviewFrame {
         host.heightProperty().addListener((o, a, b) -> r.run());
     }
 
+    /** O visor inteiro, com tudo o que está por cima (para o autoteste). */
+    Region node() { return host; }
+
     ReadOnlyDoubleProperty widthProperty() { return w.getReadOnlyProperty(); }
     ReadOnlyDoubleProperty heightProperty() { return h.getReadOnlyProperty(); }
     double width() { return w.get(); }
@@ -60,7 +63,11 @@ final class PreviewFrame {
      * Põe a posição, o tamanho, o giro e o espelho no nó (um vídeo ou imagem centrado na prévia, do tamanho que
      * cabe no quadro). A conta do JavaFX (escala, depois giro, em volta do meio do nó) é a mesma do MP4.
      */
-    void apply(Node n, Project.Transform t) {
+    void apply(Node n, Project.Transform t) { apply(n, t, null); }
+
+    /** Com o zoom (v15) do instante: {quantas vezes maior, esquerda, em cima} do pedaço que aparece; null = a imagem inteira. */
+    void apply(Node n, Project.Transform t, double[] zoom) {
+        if (n instanceof ImageView v) setZoom(v, zoom);
         if (t == null) t = Project.Transform.NONE;
         n.setTranslateX((t.x - 0.5) * width());
         n.setTranslateY((t.y - 0.5) * height());
@@ -68,8 +75,38 @@ final class PreviewFrame {
         n.setScaleY(t.scale * (t.flipV ? -1 : 1));
         n.setRotate(t.rotation);
         ColorEffect.setCorners(n, t.hasCorners() ? t.corners : null);
-        setCrop(n, t.hasCrop() ? t.crop : null, t.hasCorners() ? t.corners : null);
+        setCrop(n, t.hasCrop() ? zoomed(t.crop, zoom) : null, t.hasCorners() ? t.corners : null);
     }
+
+    private static final String ZOOM = "newz.zoom";
+
+    /** O pedaço da imagem que aparece, no tamanho dela inteira (o viewport do JavaFX, a mesma conta do perspective do MP4). */
+    private static void setZoom(ImageView v, double[] zoom) {
+        Object old = v.getProperties().get(ZOOM);
+        if (zoom == null && old == null) return;
+        if (old == null && v.getProperties().put(ZOOM + ".ouvindo", Boolean.TRUE) == null)
+            v.imageProperty().addListener((o, a, b) -> fitZoom(v)); // o quadro nítido do parado tem outro tamanho
+        if (zoom == null) v.getProperties().remove(ZOOM); else v.getProperties().put(ZOOM, zoom);
+        fitZoom(v);
+    }
+
+    private static void fitZoom(ImageView v) {
+        javafx.scene.image.Image img = v.getImage();
+        if (!(v.getProperties().get(ZOOM) instanceof double[] z) || img == null || img.getWidth() < 1) { if (v.getViewport() != null) v.setViewport(null); return; }
+        double w = img.getWidth(), h = img.getHeight();
+        javafx.geometry.Rectangle2D r = new javafx.geometry.Rectangle2D(z[1] * w, z[2] * h, w / z[0], h / z[0]);
+        if (!r.equals(v.getViewport())) v.setViewport(r);
+    }
+
+    /** O recorte como aparece com o zoom: a parte recortada se aproxima junto com a imagem. */
+    static double[] zoomed(double[] crop, double[] z) {
+        if (z == null) return crop;
+        double l = clamp01((crop[0] - z[1]) * z[0]), t = clamp01((crop[1] - z[2]) * z[0]);
+        double r = clamp01((1 - crop[2] - z[1]) * z[0]), b = clamp01((1 - crop[3] - z[2]) * z[0]);
+        return new double[]{l, t, 1 - Math.max(l, r), 1 - Math.max(t, b)};
+    }
+
+    private static double clamp01(double v) { return Math.max(0, Math.min(1, v)); }
 
     private static final String CROP = "newz.crop", CROP_SHAPE = "newz.cropShape";
 

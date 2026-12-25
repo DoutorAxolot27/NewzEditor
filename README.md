@@ -22,14 +22,15 @@ Funciona no Windows 10 e 11 de 64 bits. Os projetos ficam em `Vídeos\NewzEditor
 - **Edição com IA:** o botão *Copiar pedido para IA* leva as regras e o projeto para o chat que você usa. O editor recarrega sozinho quando o arquivo muda e mostra o que mudou.
 - **Biblioteca:** ouça o som ou veja o vídeo, o GIF e a imagem antes de pôr na timeline; o arquivo do trecho escolhido fica marcado na lista.
 - **Marcadores:** deixe um pedido em um ponto do vídeo para a IA fazer depois.
-- **Som:** volume em decibéis, 11 efeitos na voz, fade, e o som do MP4 sai nivelado.
-- **Imagem:** texto animado e colorido, velocidade, cores e filtros, posição, recorte, perspectiva e desfoque só em uma parte.
-- **Exportar em MP4**, usando a placa de vídeo NVIDIA quando existe.
+- **Som:** volume em decibéis, 11 efeitos na voz, fade, música que abaixa sozinha quando alguém fala, e o som do MP4 sai nivelado.
+- **Imagem:** texto animado e colorido, velocidade, zoom, posição, recorte, perspectiva e desfoque só em uma parte.
+- **Cores:** do trecho ou do vídeo todo de uma vez, com vibração, sombras, realces, nitidez e vinheta; dá para salvar uma cor com nome e usar em outros vídeos.
+- **Exportar em MP4**, o vídeo inteiro ou só um pedaço, usando a placa de vídeo NVIDIA quando existe.
 - Português, inglês e espanhol, com três temas em modo claro e escuro.
 
 ## O que ainda falta
 
-- É uma versão inicial (0.3.0): guarde uma cópia do que for importante.
+- É uma versão inicial (0.4.0): guarde uma cópia do que for importante.
 - Só existe para Windows.
 - Não tem assinatura digital nem atualização automática.
 - Ainda não tem transições entre trechos, animação por pontos (keyframes) nem importação de legendas SRT.

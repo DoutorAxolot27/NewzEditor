@@ -35,3 +35,7 @@ testes/autoteste-resultado-*.txt
 # pastas vinculadas (caminhos deste computador)
 pastas-vinculadas.json
 pastas-vinculadas.json.tmp
+
+# cores salvas com nome (do usuário)
+cores-salvas.json
+cores-salvas.json.*

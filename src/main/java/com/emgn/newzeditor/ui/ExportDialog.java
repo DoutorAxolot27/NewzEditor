@@ -94,7 +94,34 @@ final class ExportDialog {
         levelHint.getStyleClass().add("dica");
         levelHint.setWrapText(true);
         levelHint.setPadding(new Insets(0, 0, 0, 26));
+        // só um pedaço: vem com os itens escolhidos na timeline, ou com 10 s a partir da agulha
+        long total = new Timeline(app.project).mainTotalMs();
+        long[] now = app.selectedSpan();
+        long at = Math.min(app.player.positionMs(), Math.max(0, total - 1000));
+        if (now == null || now[0] >= total) now = new long[]{at, at + 10_000};
+        javafx.scene.control.CheckBox partBox = new javafx.scene.control.CheckBox(t("Só um pedaço"));
+        partBox.setId("exportar-pedaco");
+        javafx.scene.control.TextField partFrom = new javafx.scene.control.TextField(Main.fmt(now[0])), partTo = new javafx.scene.control.TextField(Main.fmt(Math.min(total, now[1])));
+        partFrom.setId("exportar-de");
+        partTo.setId("exportar-ate");
+        for (javafx.scene.control.TextField f : java.util.List.of(partFrom, partTo)) f.setPrefColumnCount(8);
+        HBox partRow = new HBox(8, new Label(t("De")), partFrom, new Label(t("até")), partTo);
+        partRow.setAlignment(Pos.CENTER_LEFT);
+        partRow.setPadding(new Insets(0, 0, 0, 26));
+        partRow.disableProperty().bind(partBox.selectedProperty().not());
+        Label partHint = new Label();
+        partHint.getStyleClass().add("dica");
+        partHint.setWrapText(true);
+        partHint.setPadding(new Insets(0, 0, 0, 26));
         Button go = new Button(t("Exportar"), Icons.icon(Icons.EXPORT));
+        Runnable checkPart = () -> {
+            long a = Exporter.parseTime(partFrom.getText()), b = Exporter.parseTime(partTo.getText());
+            boolean ok = a >= 0 && b > a && a < total;
+            partHint.setText(ok ? t("Minutos:segundos da timeline. Dura {0}.", Main.fmt(Math.min(b, total) - a)) : t("Escreva minutos:segundos, como 1:20 e 1:25.5. O vídeo tem {0}.", Main.fmt(total)));
+            go.setDisable(partBox.isSelected() && !ok);
+        };
+        for (javafx.beans.Observable o : new javafx.beans.Observable[]{partFrom.textProperty(), partTo.textProperty(), partBox.selectedProperty()}) o.addListener(x -> checkPart.run());
+        checkPart.run();
         go.getStyleClass().add("primario");
         go.setDefaultButton(true);
         Button cancel = new Button(t("Cancelar"));
@@ -107,12 +134,12 @@ final class ExportDialog {
             EditorApp.PREFS.putBoolean(PREF_GPU, gpuBox.isSelected());
             EditorApp.PREFS.putBoolean(PREF_LEVEL, levelBox.isSelected());
             st.close();
-            askFileAndExport(app, chosen);
+            askFileAndExport(app, chosen, partBox.isSelected() ? new long[]{Exporter.parseTime(partFrom.getText()), Math.min(total, Exporter.parseTime(partTo.getText()))} : null);
         });
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
         HBox buttons = new HBox(8, spacer, cancel, go);
-        VBox root = new VBox(12, title, q, options, new VBox(1, gpuBox, gpuHint), new VBox(1, levelBox, levelHint), buttons);
+        VBox root = new VBox(12, title, q, options, new VBox(1, gpuBox, gpuHint), new VBox(1, levelBox, levelHint), new VBox(4, partBox, partRow, partHint), buttons);
         root.setPadding(new Insets(18));
         root.setPrefWidth(380);
         app.exportStage = st;
@@ -121,11 +148,15 @@ final class ExportDialog {
     }
 
     /** Pergunta onde salvar (.mp4, ou .m4a para só áudio) e exporta. */
-    static void askFileAndExport(EditorApp app, Quality quality) {
+    static void askFileAndExport(EditorApp app, Quality quality) { askFileAndExport(app, quality, null); }
+
+    /** part: {de, até} em ms da timeline, ou null = o vídeo todo. */
+    static void askFileAndExport(EditorApp app, Quality quality, long[] part) {
         String ext = quality.audioOnly() ? ".m4a" : ".mp4";
         // a pasta das Configurações; sem ela, a última onde você salvou um vídeo, senão a pasta Vídeos
         Path chosen = Exporter.exportFolderPref();
-        Path suggested = Exporter.suggestedOutput(app.file, chosen != null ? chosen : EditorApp.startFolder("ultimaPastaExportar", false).toPath());
+        boolean draft = "teste".equals(quality.key()); // o teste não vai para a pasta dos vídeos prontos
+        Path suggested = Exporter.suggestedOutput(app.file, chosen != null ? chosen : EditorApp.startFolder("ultimaPastaExportar", false).toPath(), draft, part);
         String name = suggested.getFileName().toString().replaceFirst("\\.mp4$", "") + ext;
         FileChooser fc = new FileChooser();
         fc.setTitle(quality.audioOnly() ? t("Exportar áudio") : t("Exportar MP4"));
@@ -138,7 +169,7 @@ final class ExportDialog {
         fc.setInitialFileName(name);
         File f = fc.showSaveDialog(app.stage);
         if (f == null) return;
-        EditorApp.rememberFolder("ultimaPastaExportar", f);
+        if (!draft) EditorApp.rememberFolder("ultimaPastaExportar", f);
         Path out = f.toPath();
         if (!out.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(ext)) out = out.resolveSibling(out.getFileName() + ext);
         Exporter.Settings settings = settingsFor(quality);
@@ -151,7 +182,7 @@ final class ExportDialog {
             a.setHeaderText(null);
             if (a.showAndWait().orElse(javafx.scene.control.ButtonType.NO) != javafx.scene.control.ButtonType.YES) return;
         }
-        export(app, out, null, settings);
+        export(app, out, null, settings, part);
     }
 
     static Exporter.Settings settingsFor(Quality q) {
@@ -165,8 +196,10 @@ final class ExportDialog {
     /** Exporta mostrando o progresso. onFinished (pode ser null) recebe o erro, ou null se deu certo. */
     static void export(EditorApp app, Path out, Consumer<String> onFinished) { export(app, out, onFinished, withEncoderPref(Exporter.Settings.auto())); }
 
-    static void export(EditorApp app, Path out, Consumer<String> onFinished, Exporter.Settings settings) {
-        Project snapshot = ProjectFile.copy(app.project);
+    static void export(EditorApp app, Path out, Consumer<String> onFinished, Exporter.Settings settings) { export(app, out, onFinished, settings, null); }
+
+    static void export(EditorApp app, Path out, Consumer<String> onFinished, Exporter.Settings settings, long[] part) {
+        Project snapshot = part == null ? ProjectFile.copy(app.project) : Exporter.section(app.project, part[0], part[1]);
         Path projectFile = app.file; // o usuário pode abrir outro projeto antes de acabar
         Exporter exporter = new Exporter(snapshot, app.file.getParent(), settings).withTextFrames(new TextFramesFx())
                 .withLevelSound(EditorApp.PREFS.getBoolean(PREF_LEVEL, true));
@@ -217,6 +250,7 @@ final class ExportDialog {
         Fit.show(app, st, root);
         app.exportStage = st;
 
+        exporter.onWait(() -> Platform.runLater(() -> pct.setText(t("Esperando outra exportação acabar…"))));
         long t0 = System.nanoTime();
         Thread worker = new Thread(() -> {
             String err = null;
@@ -243,7 +277,7 @@ final class ExportDialog {
                     openVideo.requestFocus();
                     app.log(t("Exportado: {0}", out.getFileName()), java.util.List.of(out.toAbsolutePath().toString()));
                     app.setStatus(t("MP4 exportado em {0} s", String.format(Locale.ROOT, "%.1f", secs)));
-                    if (!settings.audioOnly()) app.markExported(projectFile);
+                    if (!settings.audioOnly() && !settings.isDraft() && part == null) app.markExported(projectFile); // teste e pedaço não são o vídeo pronto
                 } else {
                     title.setText(finalErr.startsWith("Exportação cancelada") ? t("Cancelado") : t("Não deu para exportar"));
                     pct.setText("");

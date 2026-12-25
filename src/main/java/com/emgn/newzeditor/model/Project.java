@@ -12,7 +12,7 @@ import java.util.List;
  */
 public final class Project {
     public static final String FORMAT = "newzeditor-project";
-    public static final int FORMAT_VERSION = 14;
+    public static final int FORMAT_VERSION = 15;
     public static final String TIME_UNIT = "ms";
 
     public String title;
@@ -20,6 +20,8 @@ public final class Project {
     public String notes;
     /** Tamanho e fps do vídeo final; null = automático (pela 1ª mídia). */
     public Output output;
+    /** Cor do vídeo todo (v15): vale para quem não tem cor própria, ver {@link #colorOf}. Sem transparência nem desfoque; null = nenhuma. */
+    public ColorAdjust color;
     public final List<Media> media = new ArrayList<>();
     /** Trechos da faixa principal, na ordem da timeline. */
     public final List<Clip> clips = new ArrayList<>();
@@ -48,6 +50,40 @@ public final class Project {
     public Clip clip(String id) {
         for (Track t : tracks) for (Clip c : t.clips) if (c.id.equals(id)) return c;
         return null;
+    }
+
+    /**
+     * O trecho é do vídeo principal? São os da faixa principal e, nas de cima, os vídeos que usam a mesma mídia de um deles
+     * (um zoom ou uma parte desfocada feitos com cópia). Memes, logos e outros vídeos por cima não são.
+     */
+    public boolean ofMainVideo(Clip c) {
+        if (c.isText() || kindOf(c) != TrackKind.VIDEO) return false;
+        if (c.timelineStartMs == null) return true;
+        if (c.mediaId == null) return false;
+        for (Clip m : clips) if (c.mediaId.equals(m.mediaId)) return true;
+        return false;
+    }
+
+    /** A cor do vídeo todo alcança este trecho (mesmo que ele tenha cor própria, que vence)? */
+    public boolean takesVideoColor(Clip c) {
+        return color != null && !color.isNeutral() && !Boolean.TRUE.equals(c.skipVideoColor) && ofMainVideo(c);
+    }
+
+    /**
+     * A cor que aparece no trecho: a dele, se tem; senão a do vídeo todo. A transparência e o desfoque são sempre os dele.
+     * null = sem ajuste.
+     */
+    public ColorAdjust colorOf(Clip c) {
+        return !takesVideoColor(c) ? c.color : c.color == null ? color : c.color.hasLook() ? c.color : c.color.withLook(color);
+    }
+
+    /** Segurando "ver sem a cor": a prévia mostra os trechos sem as cores (a transparência e o desfoque ficam). Não vai para o arquivo. */
+    public transient boolean hideColors;
+
+    /** A cor que a prévia mostra: {@link #colorOf}, ou nenhuma enquanto o usuário compara o antes e o depois. */
+    public ColorAdjust shownColor(Clip c) {
+        ColorAdjust a = colorOf(c);
+        return hideColors && a != null ? a.withLook(null) : a;
     }
 
     /** Posição do trecho na faixa principal, ou -1 se ele não está nela. */
@@ -197,8 +233,47 @@ public final class Project {
         public Text text;
         /** Animação de entrada e de saída (v3, trechos de texto). */
         public Anim animIn, animOut;
-        /** Ajuste de cores (v4, trechos de vídeo e imagem); null = sem ajuste. */
+        /** Ajuste de cores (v4, trechos de vídeo e imagem); null = sem ajuste. O que aparece é {@link Project#colorOf}. */
         public ColorAdjust color;
+        /** Este trecho não usa a cor do vídeo todo (v15); null = usa, se não tiver cor própria. */
+        public Boolean skipVideoColor;
+        /** Zooms do trecho (v15, vídeo e imagem), na ordem do tempo e sem se sobrepor; null = nenhum. */
+        public List<Zoom> zooms;
+        /** Som (v15): quantos dB ele abaixa sozinho enquanto alguém fala nos outros itens; null = não abaixa. */
+        public Double duck;
+        /** Maior valor de {@link #duck} e o que o editor põe ao ligar. */
+        public static final double MAX_DUCK = 40, DEFAULT_DUCK = 12;
+
+        public boolean hasZooms() { return zooms != null && !zooms.isEmpty(); }
+
+        /** Passa para este trecho o que é da imagem e do som de outro (cor, zoom, música que abaixa…), em cópias. */
+        public void copyLook(Clip c) {
+            color = c.color == null ? null : c.color.copy();
+            skipVideoColor = c.skipVideoColor;
+            zooms = Zoom.copy(c.zooms);
+            duck = c.duck;
+        }
+
+        /**
+         * O pedaço da imagem que aparece neste ponto do trecho, pelos zooms: {quantas vezes maior, esquerda, em cima}, com
+         * esquerda e em cima em fração da imagem; null = inteira. A mesma conta do MP4 (Exporter.zoomFilter).
+         */
+        public double[] zoomAt(double inClipMs) {
+            if (zooms == null) return null;
+            for (Zoom z : zooms) {
+                double a = zoomStart(z), b = zoomEnd(z);
+                if (inClipMs < a || inClipMs >= b) continue;
+                double[] r = z.ramps(b - a);
+                double e = Math.min(r[0] <= 0 ? 1 : Zoom.ease((inClipMs - a) / r[0]), r[1] <= 0 ? 1 : Zoom.ease((b - inClipMs) / r[1]));
+                double s = 1 + (z.scale - 1) * e;
+                return s < 1 + 1e-9 ? null : new double[]{s, z.pivotX() * (1 - 1 / s), z.pivotY() * (1 - 1 / s)};
+            }
+            return null;
+        }
+
+        /** Começo e fim do zoom em ms da timeline contados do começo do trecho (o começo pode ser negativo: o corte já o comeu). */
+        public double zoomStart(Zoom z) { return (z.fromMs - sourceInMs) / speed(); }
+        public double zoomEnd(Zoom z) { return (z.toMs - sourceInMs) / speed(); }
         public String label;
 
         /** Velocidade (v6): 0.5 = metade (fica o dobro do tempo na timeline), 2 = o dobro; null = 1. Só vídeo e som. */
@@ -367,18 +442,113 @@ public final class Project {
         public static final List<String> TYPES = List.of("fade", "slide-up", "slide-down", "slide-left", "slide-right", "zoom", "pop", "typewriter");
     }
 
+    /**
+     * Zoom de um trecho (v15): a imagem se aproxima, fica e volta, dentro do espaço que ela já ocupa. O tempo é o do arquivo
+     * original, como sourceInMs: cortar, dividir, mover ou mudar a velocidade do trecho não tira o zoom do lugar.
+     */
+    public static final class Zoom {
+        public static final double DEFAULT_SCALE = 1.5, MAX_SCALE = 8;
+        public static final long DEFAULT_RAMP_MS = 400;
+        public long fromMs, toMs;
+        /** Quantas vezes maior (acima de 1). */
+        public double scale = DEFAULT_SCALE;
+        /** O meio do pedaço que aparece no fim da aproximação, em fração da imagem (0,5 = meio). */
+        public double x = 0.5, y = 0.5;
+        /** Quanto leva para entrar e para sair, em ms da timeline (0 = de uma vez); null = {@link #DEFAULT_RAMP_MS}. */
+        public Long inMs, outMs;
+
+        public long in() { return inMs == null ? DEFAULT_RAMP_MS : Math.max(0, inMs); }
+        public long out() { return outMs == null ? DEFAULT_RAMP_MS : Math.max(0, outMs); }
+
+        /** Entrada e saída que cabem num zoom que dura len ms na timeline. */
+        public double[] ramps(double len) {
+            double i = in(), o = out(), k = i + o > len && i + o > 0 ? Math.max(0, len) / (i + o) : 1;
+            return new double[]{i * k, o * k};
+        }
+
+        /** Começa e acaba devagar (0 a 1). */
+        public static double ease(double u) { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); }
+
+        /** O ponto da imagem (em fração) que não sai do lugar enquanto ela aumenta; a borda preta nunca aparece. */
+        public double pivotX() { return pivot(x); }
+        public double pivotY() { return pivot(y); }
+        private double pivot(double c) {
+            double room = 1 - 1 / Math.max(1, scale);
+            return room < 1e-9 ? 0.5 : Math.max(0, Math.min(room, c - 0.5 / scale)) / room;
+        }
+
+        public Zoom copy() {
+            Zoom z = new Zoom();
+            z.fromMs = fromMs; z.toMs = toMs; z.scale = scale; z.x = x; z.y = y; z.inMs = inMs; z.outMs = outMs;
+            return z;
+        }
+
+        public static List<Zoom> copy(List<Zoom> l) {
+            if (l == null || l.isEmpty()) return null;
+            List<Zoom> out = new ArrayList<>();
+            for (Zoom z : l) out.add(z.copy());
+            return out;
+        }
+
+        @Override public boolean equals(Object o) {
+            return o instanceof Zoom z && z.fromMs == fromMs && z.toMs == toMs && z.scale == scale && z.x == x && z.y == y && z.in() == in() && z.out() == out();
+        }
+        @Override public int hashCode() { return java.util.Objects.hash(fromMs, toMs, scale, x, y); }
+        @Override public String toString() { return String.format(java.util.Locale.ROOT, "%.1fx %d → %d ms", scale, fromMs, toMs); }
+    }
+
     /** Ajustar cores (v4), como no Clipchamp. Cada valor de -100 a 100 (0 = sem mudança); transparência de 0 a 100. */
     public static final class ColorAdjust {
         public double exposure, contrast, saturation, temperature, transparency;
         /** Filtros (v10): desfoque de 0 a 100, amarelar (sépia) de 0 a 100 e girar a cor de -180 a 180 graus. */
         public double blur, sepia, hue;
+        /**
+         * Cores mais completas (v15), de -100 a 100: vibração (mexe mais no que está apagado), sombras (só o escuro), realces (só o
+         * claro) e matiz (verde / magenta); de 0 a 100: nitidez e vinheta (cantos escuros).
+         */
+        public double vibrance, shadows, highlights, tint, sharpness, vignette;
 
-        public boolean isNeutral() { return exposure == 0 && contrast == 0 && saturation == 0 && temperature == 0 && transparency == 0 && blur == 0 && sepia == 0 && hue == 0; }
+        public boolean isNeutral() { return !hasLook() && transparency == 0 && blur == 0; }
+
+        /** Tem alguma cor (tudo, menos a transparência e o desfoque, que são efeitos de um trecho só)? */
+        public boolean hasLook() { return exposure != 0 || contrast != 0 || saturation != 0 || temperature != 0 || sepia != 0 || hue != 0 || hasNew(); }
+
+        /** Usa algum ajuste da v15? */
+        public boolean hasNew() { return vibrance != 0 || shadows != 0 || highlights != 0 || tint != 0 || sharpness != 0 || vignette != 0; }
+
+        /** As cores de o com a transparência e o desfoque daqui. */
+        public ColorAdjust withLook(ColorAdjust o) {
+            ColorAdjust c = o == null ? new ColorAdjust() : o.copy();
+            c.transparency = transparency;
+            c.blur = blur;
+            return c;
+        }
+
+        /** Estas cores com a transparência e o desfoque de o. */
+        public ColorAdjust withBlurAndOpacity(ColorAdjust o) { return o.withLook(this); }
+
+        @Override public boolean equals(Object o) {
+            return o instanceof ColorAdjust a && java.util.Arrays.equals(values(), a.values());
+        }
+        @Override public int hashCode() { return java.util.Arrays.hashCode(values()); }
+        private double[] values() {
+            return new double[]{exposure, contrast, saturation, temperature, transparency, blur, sepia, hue, vibrance, shadows, highlights, tint, sharpness, vignette};
+        }
+
+        /** Só o que mudou, numa linha (para o painel Mudanças). */
+        @Override public String toString() {
+            String[] n = {"exposure", "contrast", "saturation", "temperature", "transparency", "blur", "sepia", "hue", "vibrance", "shadows", "highlights", "tint", "sharpness", "vignette"};
+            double[] v = values();
+            StringBuilder s = new StringBuilder();
+            for (int i = 0; i < v.length; i++) if (v[i] != 0) s.append(s.isEmpty() ? "" : ", ").append(n[i]).append(' ').append(Math.round(v[i]));
+            return s.toString();
+        }
 
         public ColorAdjust copy() {
             ColorAdjust c = new ColorAdjust();
             c.exposure = exposure; c.contrast = contrast; c.saturation = saturation; c.temperature = temperature; c.transparency = transparency;
             c.blur = blur; c.sepia = sepia; c.hue = hue;
+            c.vibrance = vibrance; c.shadows = shadows; c.highlights = highlights; c.tint = tint; c.sharpness = sharpness; c.vignette = vignette;
             return c;
         }
     }

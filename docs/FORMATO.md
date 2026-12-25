@@ -1,4 +1,4 @@
-# Formato de projeto NewzEditor, versão 14
+# Formato de projeto NewzEditor, versão 15
 
 Um projeto é **um arquivo `.newz.json`** dentro de uma pasta, com as mídias ao lado (normalmente em `midia/`).
 
@@ -9,7 +9,7 @@ meu-video/
     └── clipe.mp4
 ```
 
-Esquema: `formato/newzeditor-projeto.v14.schema.json`. A v14 é a v13 com os **efeitos na voz** (`voice`) e o **volume do trecho até +40 dB** (veja [Volume e efeitos na voz](#volume-e-efeitos-na-voz-v14)). A v13 é a v12 com o **recorte** da imagem (`transform.crop`: mostrar só uma parte do vídeo ou imagem; veja [Recorte](#recorte-v13)). A v12 é a v11 com o **áudio desvinculado** (`unlinked`: o áudio separado de um vídeo não anda mais junto com ele; veja [Áudio vinculado](#áudio-vinculado-e-desvinculado-v12)). A v11 é a v10 com o **texto colorido** (`text.colorCycle`: o texto troca de cor sozinho; veja [Texto colorido](#texto-colorido-v11)). A v10 é a v9 com os **filtros** em `color` (`blur` desfoque, `sepia` amarelar, `hue` girar a cor) e os **marcadores pessoais** (`personal`: anotação só para o usuário; veja [Filtros e marcadores pessoais](#filtros-e-marcadores-pessoais-v10)). A v9 é a v8 com a **perspectiva e os 4 cantos** da imagem (`transform.corners`: "deixar de lado" e distorcer livre; veja [Perspectiva e 4 cantos](#perspectiva-e-4-cantos-v9)). A v8 trouxe a **posição e o tamanho** da imagem (`transform`: mover, redimensionar, girar e espelhar; veja [Posição e tamanho](#posição-e-tamanho-v8)). A v7 trouxe o **fade** do trecho (`fadeInMs`, `fadeOutMs`: som e imagem, em vídeo, imagem, som e texto; veja [Fade](#fade-v7)). A v6 trouxe a **velocidade do trecho** (`speed`; veja [Velocidade](#velocidade-v6)). A v5 trouxe os **marcadores** (pedidos deixados na timeline para a IA; veja [Marcadores](#marcadores-v5)). A v4 trouxe as **faixas livres** (qualquer item em qualquer faixa extra) e **Ajustar cores** nos trechos (veja [Faixas livres e cores](#faixas-livres-e-cores-v4)). As versões 1 a 12 (`newzeditor-projeto.v1.schema.json` … `v12`) continuam abrindo; ao salvar, o editor grava na v13 e guarda o original como `.v12.bak` (ou `.v1.bak` … `.v11.bak`).
+Esquema: `formato/newzeditor-projeto.v15.schema.json`. A v15 é a v14 com a **cor do vídeo todo** (`color` na raiz) e cores mais completas (veja [Cor do vídeo todo](#cor-do-vídeo-todo-e-cores-novas-v15)), o **zoom no trecho** (`zooms`; veja [Zoom](#zoom-v15)) e o som que **abaixa quando alguém fala** (`duck`; veja [Abaixar na fala](#abaixar-quando-alguém-fala-v15)). A v14 é a v13 com os **efeitos na voz** (`voice`) e o **volume do trecho até +40 dB** (veja [Volume e efeitos na voz](#volume-e-efeitos-na-voz-v14)). A v13 é a v12 com o **recorte** da imagem (`transform.crop`: mostrar só uma parte do vídeo ou imagem; veja [Recorte](#recorte-v13)). A v12 é a v11 com o **áudio desvinculado** (`unlinked`: o áudio separado de um vídeo não anda mais junto com ele; veja [Áudio vinculado](#áudio-vinculado-e-desvinculado-v12)). A v11 é a v10 com o **texto colorido** (`text.colorCycle`: o texto troca de cor sozinho; veja [Texto colorido](#texto-colorido-v11)). A v10 é a v9 com os **filtros** em `color` (`blur` desfoque, `sepia` amarelar, `hue` girar a cor) e os **marcadores pessoais** (`personal`: anotação só para o usuário; veja [Filtros e marcadores pessoais](#filtros-e-marcadores-pessoais-v10)). A v9 é a v8 com a **perspectiva e os 4 cantos** da imagem (`transform.corners`: "deixar de lado" e distorcer livre; veja [Perspectiva e 4 cantos](#perspectiva-e-4-cantos-v9)). A v8 trouxe a **posição e o tamanho** da imagem (`transform`: mover, redimensionar, girar e espelhar; veja [Posição e tamanho](#posição-e-tamanho-v8)). A v7 trouxe o **fade** do trecho (`fadeInMs`, `fadeOutMs`: som e imagem, em vídeo, imagem, som e texto; veja [Fade](#fade-v7)). A v6 trouxe a **velocidade do trecho** (`speed`; veja [Velocidade](#velocidade-v6)). A v5 trouxe os **marcadores** (pedidos deixados na timeline para a IA; veja [Marcadores](#marcadores-v5)). A v4 trouxe as **faixas livres** (qualquer item em qualquer faixa extra) e **Ajustar cores** nos trechos (veja [Faixas livres e cores](#faixas-livres-e-cores-v4)). As versões 1 a 14 (`newzeditor-projeto.v1.schema.json` … `v14`) continuam abrindo; ao salvar, o editor grava na v15 e guarda o original como `.v14.bak` (ou `.v1.bak` … `.v13.bak`).
 
 ## Regras principais
 
@@ -32,6 +32,55 @@ Esquema: `formato/newzeditor-projeto.v14.schema.json`. A v14 é a v13 com os **e
 - Texto nunca vai na faixa principal; som (arquivo só de áudio) também não.
 
 **Ajustar cores** (`color`, opcional, em trecho de vídeo ou imagem de qualquer faixa): `{ "exposure": 40, "contrast": 20, "saturation": -30, "temperature": 50, "transparency": 10 }`. Os quatro primeiros vão de −100 a 100 (0 = normal); `transparency` vai de 0 a 100 (100 = invisível; na faixa principal escurece até o preto). Campo que falta vale 0. Vale na prévia e no MP4 (as mesmas contas). Filtros (v10, no mesmo `color`): `"blur"` de 0 a 100 (desfoque; 100 = borrão de 2 % da altura), `"sepia"` de 0 a 100 (amarelar, foto antiga) e `"hue"` de −180 a 180 (girar a cor, em graus). "Esquentar" é `temperature` positivo.
+
+## Cor do vídeo todo e cores novas (v15)
+
+Uma cor só para o vídeo inteiro, na **raiz** do projeto, em vez de repetir em cada trecho:
+
+```json
+"color": { "saturation": 10, "contrast": 8, "vibrance": 25, "shadows": 20 }
+```
+
+- Vale para todos os trechos da faixa principal e para os vídeos por cima que usam a **mesma mídia** de um trecho da principal (zoom ou parte desfocada feitos com cópia). Outras imagens e vídeos por cima (meme, foto) não mudam.
+- **O trecho com cor própria fica só com a dele** (as duas não se somam): basta ter em `color` qualquer campo que não seja `blur` nem `transparency`. Um trecho em preto e branco continua em preto e branco.
+- `"skipVideoColor": true` no trecho: ele não usa a cor do vídeo todo e fica sem cor. Só em trecho sem cor própria.
+- Na raiz não vão `blur` nem `transparency`, que são de cada trecho.
+
+Campos novos do `color`, na raiz ou no trecho (campo que falta vale 0):
+
+| Campo | De | Até | O que faz |
+| --- | --- | --- | --- |
+| `vibrance` | −100 | 100 | Como a saturação, mas mexe mais no que está apagado: o que já é colorido não estoura |
+| `shadows` | −100 | 100 | Só as partes escuras (positivo clareia) |
+| `highlights` | −100 | 100 | Só as partes claras (negativo recupera o que estourou) |
+| `tint` | −100 | 100 | Matiz: negativo = mais verde, positivo = mais magenta |
+| `sharpness` | 0 | 100 | Nitidez |
+| `vignette` | 0 | 100 | Vinheta (cantos escuros) |
+
+**Cores com nome** ("Minhas cores"): ficam fora do projeto, em `cores-salvas.json`, na raiz do editor, e valem para todos os vídeos: `{"format": "newzeditor-cores", "cores": [{"nome": "Minecraft do canal", "color": {"saturation": 10}}]}`. Usar uma delas é copiar o `color` para a raiz do projeto (ou para o trecho).
+
+## Zoom (v15)
+
+Num trecho de vídeo ou imagem, `zooms` faz a imagem se aproximar, ficar perto e voltar, sem cópia do vídeo:
+
+```json
+{ "id": "c4", "mediaId": "m1", "sourceInMs": 60000, "sourceOutMs": 68000,
+  "zooms": [ { "fromMs": 62000, "toMs": 65000, "scale": 1.8, "x": 0.7, "y": 0.4 } ] }
+```
+
+- `fromMs` e `toMs`: quando começa a se aproximar e quando já voltou, no tempo do **arquivo original** (como `sourceInMs`). Por isso cortar, dividir, mover ou mudar a velocidade do trecho não tira o zoom do lugar; o que fica fora do corte não aparece.
+- `scale`: quantas vezes maior (mais que 1, até 8). `x` e `y`: o meio da parte que aparece, em fração da imagem (padrão 0.5). A borda da imagem nunca aparece.
+- `inMs` e `outMs`: quanto leva para entrar e para sair, em ms da **timeline** (padrão 400; 0 = de uma vez, sem movimento). Para ir chegando devagar, `inMs` do tamanho do zoom e `outMs` 0.
+- Vários zooms no mesmo trecho: na ordem do tempo, sem se sobrepor.
+- O zoom acontece dentro do espaço que a imagem ocupa: `transform` (posição, tamanho, recorte) continua valendo por fora. A cópia de "Desfocar uma parte" precisa dos mesmos `zooms` do original (o editor faz isso sozinho).
+
+## Abaixar quando alguém fala (v15)
+
+`"duck": 12` num trecho de **som** das faixas extras (música) faz ele descer 12 dB sozinho enquanto alguém fala no vídeo ou na narração, e voltar nas pausas (mais que 0, até 40 dB; costuma ir bem de 10 a 15).
+
+- Quem fala: qualquer trecho com som, de vídeo ou narração, que não tenha `duck`, não esteja mudo e não esteja em faixa muda. Arquivo de som com menos de 3 s é tratado como efeito e não conta.
+- O editor acha a fala sozinho (som com tom de voz, que desliza; nota de piano, vento e batida não contam) e guarda em `.newz-cache/fala/`. A música começa a descer 0,2 s antes da fala, espera 0,3 s depois dela e volta em 0,7 s; pausa menor que 1,3 s não faz ela subir.
+- Soma com `volume` e fade. Na faixa principal, em imagem e em texto é erro.
 
 ## Posição e tamanho (v8)
 
@@ -204,7 +253,7 @@ Marcadores são **pedidos que o usuário deixa em pontos do vídeo** para a IA f
 
 ## Modelos (blocos prontos)
 
-Um modelo fica em `modelos/<nome>/modelo.newz.json`, na pasta do editor (vale para todos os projetos), com as cópias das mídias em `modelos/<nome>/midia/`. O arquivo é um **projeto comum (v14)** com a faixa principal vazia (`"clips": []`) e `title` com o nome do modelo. Os itens ficam nas faixas extras, com `timelineStartMs` contado do **começo do modelo** (o 1º item começa em 0); com 2 ou mais itens, todos ficam num bloco (`groups` com um item, `label` = nome do modelo).
+Um modelo fica em `modelos/<nome>/modelo.newz.json`, na pasta do editor (vale para todos os projetos), com as cópias das mídias em `modelos/<nome>/midia/`. O arquivo é um **projeto comum (v15)** com a faixa principal vazia (`"clips": []`) e `title` com o nome do modelo. Os itens ficam nas faixas extras, com `timelineStartMs` contado do **começo do modelo** (o 1º item começa em 0); com 2 ou mais itens, todos ficam num bloco (`groups` com um item, `label` = nome do modelo).
 
 Para pôr um modelo num projeto a partir do instante `T` (ms):
 
@@ -252,7 +301,7 @@ O trecho de 4000 a 7000 do arquivo foi removido. Uma legenda com `clipId: "c2"` 
 | Campo | Obrigatório | Descrição |
 | --- | --- | --- |
 | `format` | sim | Sempre `"newzeditor-project"` |
-| `formatVersion` | sim | `6` nesta versão (1 a 5 também abrem) |
+| `formatVersion` | sim | `15` nesta versão (1 a 14 também abrem) |
 | `timeUnit` | sim | Sempre `"ms"` |
 | `title`, `createdBy`, `notes` | não | Texto livre. `createdBy`: `claude`, `gpt`, `editor` ou `humano` |
 | `output.width`, `height`, `fps` | não (os três juntos) | Tamanho e fps do MP4. Largura e altura pares, de 16 a 7680; fps de 1 a 120. Sem `output`, vale o da 1ª mídia de vídeo |
@@ -266,7 +315,10 @@ O trecho de 4000 a 7000 do arquivo foi removido. Uma legenda com `clipId: "c2"` 
 | `clips[].volume`, `label` | não | Volume (0 = mudo, 1 = original, até 100 = +40 dB na v14) e nome do trecho |
 | `clips[].voice` | não (v14) | Efeito na voz: `effect` e `amount` (0 a 100). Só vídeo e som |
 | `clips[].groupId` | não (v3) | Bloco a que o trecho pertence (fora da principal) |
-| `clips[].color` | não (v4) | Ajustar cores: `exposure`, `contrast`, `saturation`, `temperature` (−100 a 100) e `transparency` (0 a 100); filtros (v10): `blur`, `sepia` (0 a 100) e `hue` (−180 a 180) |
+| `clips[].color` | não (v4) | Ajustar cores: `exposure`, `contrast`, `saturation`, `temperature` (−100 a 100) e `transparency` (0 a 100); filtros (v10): `blur`, `sepia` (0 a 100) e `hue` (−180 a 180); v15: `vibrance`, `shadows`, `highlights`, `tint` (−100 a 100), `sharpness` e `vignette` (0 a 100) |
+| `color` (raiz), `clips[].skipVideoColor` | não (v15) | Cor do vídeo todo, e o trecho que não usa ela |
+| `clips[].zooms` | não (v15) | Zooms: `fromMs`, `toMs` (no arquivo original), `scale` e, se precisar, `x`, `y`, `inMs`, `outMs`. Só vídeo e imagem |
+| `clips[].duck` | não (v15) | Quantos dB a música abaixa quando alguém fala. Só som das faixas extras |
 | `clips[].speed` | não (v6) | Velocidade do trecho de vídeo ou som, de 0.25 a 4 (1 = normal). Na timeline o trecho dura `(sourceOutMs - sourceInMs) / speed` |
 | `clips[].fadeInMs`, `fadeOutMs` | não (v7) | Fade de entrada e de saída (som e imagem), em ms da timeline (somados, no máximo a duração do trecho). Vídeo, imagem, som e texto |
 | `clips[].transform` | não (v8) | Posição e tamanho da imagem: `x`, `y` (meio da imagem, fração do quadro), `scale`, `rotation` (graus), `flipH`, `flipV`. Só vídeo e imagem |
@@ -277,7 +329,7 @@ O trecho de 4000 a 7000 do arquivo foi removido. Uma legenda com `clipId: "c2"` 
 
 ## O que o editor confere ao abrir e ao salvar
 
-- Estrutura igual ao esquema v14 (ou v1 a v13, para arquivos antigos). Ao abrir um arquivo v1 a v3, as faixas de áudio vão para antes da principal e as de vídeo e texto para depois, todas viram `"any"` e os nomes automáticos ("Música", "Texto"…) saem.
+- Estrutura igual ao esquema v15 (ou v1 a v14, para arquivos antigos). Ao abrir um arquivo v1 a v3, as faixas de áudio vão para antes da principal e as de vídeo e texto para depois, todas viram `"any"` e os nomes automáticos ("Música", "Texto"…) saem.
 - Texto: conteúdo, tamanho, posição, cores e tipos de animação válidos; `groupId` que existe em `groups` (bloco vazio gera aviso).
 - IDs repetidos; `mediaId` e `clipId` que não existem.
 - Uma, e só uma, faixa principal de vídeo.
@@ -288,7 +340,8 @@ O trecho de 4000 a 7000 do arquivo foi removido. Uma legenda com `clipId: "c2"` 
 - Velocidade de 0.25 a 4, e só em vídeo ou som (imagem com `speed` é erro).
 - Fade não negativo e, somado, no máximo a duração do trecho.
 - Posição: tamanho de 0,05 a 10, `x`/`y` de −0,5 a 1,5, giro de −360 a 360, só em vídeo e imagem; cantos de −1 a 2, sem se cruzar e sem perspectiva forte demais.
-- Cores dentro dos limites; texto ou som na faixa principal é erro.
+- Cores dentro dos limites; `color` da raiz sem `blur` nem `transparency`; texto ou som na faixa principal é erro.
+- Zoom: `toMs` maior que `fromMs`, na ordem e sem se sobrepor, só em vídeo e imagem; `duck` só em som, fora da faixa principal.
 - Caminho com `\` (erro) ou absoluto (aviso).
 - Marcadores: pedido não vazio, `atMs` não negativo, `durationMs` maior que 0, IDs sem repetir; marcador depois do fim do vídeo gera aviso.
 - Projeto sem trechos abre normalmente, com o aviso "projeto vazio" (é assim que um projeto novo começa). Só a exportação exige pelo menos um trecho.

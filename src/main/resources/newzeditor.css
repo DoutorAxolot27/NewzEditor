@@ -686,3 +686,9 @@
 /* barrinha perto da foto na prévia: o que os cantos fazem */
 .barra-foto { -fx-background-color: -superficie; -fx-background-radius: 8; -fx-padding: 3; -fx-alignment: center; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.45), 10, 0, 0, 2); }
 .barra-foto .toggle-button, .barra-foto .button { -fx-padding: 4 10 4 10; -fx-font-size: 12px; }
+
+/* ---------- painel Zoom (v15) ---------- */
+.zoom-mini { -fx-background-color: #000000; }
+.zoom-sombra { -fx-fill: rgba(0, 0, 0, 0.55); }
+.zoom-janela { -fx-fill: transparent; -fx-stroke: -destaque; -fx-stroke-width: 2; }
+.zoom-canto { -fx-fill: -destaque; -fx-stroke: white; -fx-stroke-width: 1.5; }

@@ -49,6 +49,10 @@ public final class ProjectDiff {
             field(out, t("Trecho {0}", a.id), t("velocidade"), b.speed, a.speed);
             field(out, t("Trecho {0}", a.id), t("fade de entrada"), b.fadeInMs, a.fadeInMs);
             field(out, t("Trecho {0}", a.id), t("posição e tamanho"), b.transform, a.transform);
+            field(out, t("Trecho {0}", a.id), t("cores"), b.color, a.color);
+            field(out, t("Trecho {0}", a.id), t("usa a cor do vídeo todo"), yes(b.skipVideoColor == null), yes(a.skipVideoColor == null));
+            field(out, t("Trecho {0}", a.id), t("zoom"), b.zooms, a.zooms);
+            field(out, t("Trecho {0}", a.id), t("abaixar na fala (dB)"), b.duck, a.duck);
             field(out, t("Trecho {0}", a.id), t("fade de saída"), b.fadeOutMs, a.fadeOutMs);
             field(out, t("Trecho {0}", a.id), t("nome"), b.label, a.label);
             field(out, t("Trecho {0}", a.id), t("bloco"), b.groupId, a.groupId);
@@ -87,12 +91,15 @@ public final class ProjectDiff {
         for (Project.Marker b : before.markers)
             if (after.marker(b.id) == null) out.add(t("Marcador {0} removido", b.id));
 
+        field(out, t("Projeto"), t("cor do vídeo todo"), before.color, after.color);
         field(out, t("Projeto"), t("saída"), output(before.output), output(after.output));
         field(out, t("Projeto"), t("título"), before.title, after.title);
         field(out, t("Projeto"), t("autor"), before.createdBy, after.createdBy);
         if (out.isEmpty()) out.add(t("Nenhuma mudança nos trechos, legendas ou mídias."));
         return out;
     }
+
+    private static String yes(boolean on) { return on ? t("sim") : t("não"); }
 
     private static String output(Project.Output o) {
         if (o == null) return t("automática");

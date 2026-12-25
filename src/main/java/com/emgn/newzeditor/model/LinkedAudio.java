@@ -167,6 +167,7 @@ public final class LinkedAudio {
                     c.timelineStartMs = tl.clipStartMs(n.id);
                     c.volume = a.volume;
                     c.voice = a.voice == null ? null : a.voice.copy();
+                    c.duck = a.duck;
                     c.speed = n.speed;
                     if (nout == cap(v0.sourceOutMs, dur) && a.fadeOutMs != null) { c.fadeOutMs = a.fadeOutMs; a.fadeOutMs = null; } // a saída vai com o fim
                     c.fitFades();

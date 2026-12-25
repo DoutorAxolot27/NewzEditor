@@ -46,6 +46,8 @@ public final class Exporter {
         public Settings quality(int maxH, boolean audio) { return new Settings(width, height, fps, crf, preset, maxH, audio, encoder, intermediate); }
         /** Exportação de teste: 720p, 30 fps, rápida (só para conferir). */
         public Settings draft() { return new Settings(width, height, 30, 26, "ultrafast", 720, false, encoder, intermediate); }
+        /** É o teste rápido (não o vídeo pronto)? */
+        public boolean isDraft() { return maxHeight == 720 && fps == 30 && "ultrafast".equals(preset); }
         public Settings withEncoder(String e) { return new Settings(width, height, fps, crf, preset, maxHeight, audioOnly, e, intermediate); }
         boolean gpu() { return !"cpu".equals(encoder) && gpuAvailable(); }
     }
@@ -93,9 +95,55 @@ public final class Exporter {
                 : List.of("-c:v", "libx264", "-preset", s.preset(), "-crf", String.valueOf(s.crf()));
     }
 
-    public static final class ExportException extends IOException {
+    public static class ExportException extends IOException {
         public ExportException(String msg) { super(msg); }
     }
+
+    /** O computador ficou sem memória (do sistema ou da placa de vídeo) para o ffmpeg. */
+    static final class MemoryException extends ExportException {
+        MemoryException(String log) {
+            super(com.emgn.newzeditor.Idioma.t("Faltou memória no computador para exportar. Feche outros programas (jogos e navegador gastam bastante), espere outra exportação acabar e tente de novo.") + "\n\n" + log);
+        }
+    }
+
+    /** O ffmpeg reclamou de memória? (a placa de vídeo diz do jeito dela) */
+    static boolean outOfMemory(String log) {
+        String l = log.toLowerCase(Locale.ROOT);
+        return l.contains("cannot allocate memory") || l.contains("out of memory") || l.contains("bad_alloc") || l.contains("error code: -12") || l.contains("not enough space");
+    }
+
+    /** Depois de faltar memória: um pedaço de cada vez. */
+    private boolean light;
+
+    private static final Object ONE_AT_A_TIME = new Object();
+
+    /**
+     * Uma exportação de cada vez no computador, mesmo em editores e terminais diferentes: três ao mesmo tempo acabavam com a
+     * memória, e em fila levam o mesmo tempo. Se o editor da frente fechar, o Windows solta a vez dele.
+     */
+    private void queued(Runnable waiting, IOAction export) throws IOException {
+        if (System.getenv("NEWZ_SEM_FILA") != null) { export.run(); return; }
+        Path f = Path.of(System.getProperty("java.io.tmpdir"), "newzeditor-exportando.lock");
+        boolean told = false;
+        try (java.nio.channels.FileChannel ch = java.nio.channels.FileChannel.open(f, java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE)) {
+            java.nio.channels.FileLock turn = null;
+            while (turn == null) {
+                if (cancelled.get()) throw new ExportException("Exportação cancelada.");
+                try { turn = ch.tryLock(); } catch (java.nio.channels.OverlappingFileLockException mine) { /* outra janela deste mesmo editor */ }
+                if (turn != null) break;
+                if (!told) { told = true; waiting.run(); }
+                try { Thread.sleep(300); } catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new ExportException("Exportação interrompida."); }
+            }
+            try { export.run(); } finally { turn.release(); }
+        }
+    }
+
+    interface IOAction { void run() throws IOException; }
+
+    private Runnable onWait = () -> {};
+
+    /** Avisado (fora da janela) se a exportação precisar esperar outra acabar. */
+    public Exporter onWait(Runnable r) { onWait = r; return this; }
 
     private final Project project;
     private final Path projectDir;
@@ -138,9 +186,23 @@ public final class Exporter {
     private final java.util.Set<Exporter> helpers = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     public Exporter(Project project, Path projectDir, Settings settings) {
-        this.project = project;
+        this.project = withOwnColors(project);
         this.projectDir = projectDir;
         this.settings = settings;
+    }
+
+    /**
+     * A cor do vídeo todo (v15) posta em cada trecho que a usa. Vem antes de cortar o vídeo em pedaços: num pedaço, a faixa
+     * principal pode não ter a mídia do zoom que está por cima, e ele ficaria sem a cor.
+     */
+    static Project withOwnColors(Project p) {
+        if (p.color == null) return p;
+        Project all = ProjectFile.copy(p);
+        Map<String, Project.ColorAdjust> colors = new HashMap<>();
+        for (Project.Clip c : all.allClips()) colors.put(c.id, all.colorOf(c));
+        for (Project.Clip c : all.allClips()) { Project.ColorAdjust a = colors.get(c.id); c.color = a == null ? null : a.copy(); }
+        all.color = null;
+        return all;
     }
 
     public void cancel() {
@@ -172,6 +234,72 @@ public final class Exporter {
         if (folder == null) return dir.resolve("exportado").resolve(name + ".mp4");
         if (name.equalsIgnoreCase("projeto") && dir.getFileName() != null) name = dir.getFileName().toString();
         return folder.resolve(name + ".mp4");
+    }
+
+    /**
+     * O projeto só de from a até to (ms da timeline), para exportar um pedaço: os trechos cortados nas beiradas, e o que cai ali
+     * das outras faixas e das legendas. Um texto já no meio não refaz a animação de entrada.
+     */
+    public static Project section(Project p, long from, long to) {
+        Project all = withOwnColors(ProjectFile.copy(p));
+        Timeline tl = new Timeline(all);
+        long a = Math.max(0, from), b = Math.min(to, tl.mainTotalMs());
+        if (b - a < 1) throw new IllegalArgumentException("pedaço vazio");
+        int first = -1, last = -1;
+        List<long[]> cuts = new ArrayList<>();
+        for (int i = 0; i < all.clips.size(); i++) {
+            long s = tl.clipStartMs(i), e = tl.clipEndMs(i);
+            cuts.add(new long[]{Math.max(0, a - s), Math.max(0, e - b)});
+            if (e <= a || s >= b) continue;
+            if (first < 0) first = i;
+            last = i;
+        }
+        List<Project.Caption> captions = ExportPieces.captionsIn(all, tl, a, b, all.clips.get(first).id); // antes de cortar os trechos
+        for (int i = first; i <= last; i++) {
+            Project.Clip c = all.clips.get(i);
+            long front = cuts.get(i)[0], back = cuts.get(i)[1], len = c.durationMs() - front - back;
+            if (front > 0) { c.sourceInMs += c.toSource(front); c.fadeInMs = null; }
+            if (back > 0) { c.sourceOutMs = Math.min(c.sourceOutMs, c.sourceInMs + Math.max(1, c.toSource(len))); c.fadeOutMs = null; }
+        }
+        for (Project.Track t : all.extraTracks()) for (Project.Clip c : t.clips) {
+            if (!c.isText() || c.timelineStartMs == null) continue;
+            if (c.timelineStartMs < a) c.animIn = null;
+            if (c.timelineStartMs + c.durationMs() > b) c.animOut = null;
+        }
+        Project out = ExportPieces.piece(all, 0, a, b, first, last).sub();
+        out.captions.clear();
+        out.captions.addAll(captions);
+        return out;
+    }
+
+    /**
+     * Onde gravar sem ninguém dizer: o teste vai para a pasta exportado/ do projeto, com "-teste" no nome, e nunca para a dos
+     * vídeos prontos; um pedaço leva os instantes no nome, para não passar por cima do vídeo inteiro.
+     */
+    public static Path suggestedOutput(Path projectFile, Path folder, boolean draft, long[] section) {
+        Path out = suggestedOutput(projectFile, draft ? null : folder);
+        String name = out.getFileName().toString().replaceFirst("\\.mp4$", "");
+        if (section != null) name += "-" + stamp(section[0]) + "-a-" + stamp(section[1]);
+        return out.resolveSibling(name + (draft ? "-teste" : "") + ".mp4");
+    }
+
+    /** 80500 → "1m20s5". */
+    private static String stamp(long ms) { return ms / 60000 + "m" + String.format(Locale.ROOT, "%02d", ms / 1000 % 60) + "s" + (ms % 1000 / 100 == 0 ? "" : ms % 1000 / 100); }
+
+    /** "1:20", "1:20.5", "0:01:20" ou "80" (segundos) → ms; -1 se não for um tempo. */
+    public static long parseTime(String s) {
+        String[] p = s.trim().replace(',', '.').split(":", -1);
+        if (p.length > 3) return -1;
+        try {
+            double total = 0;
+            for (int i = 0; i < p.length; i++) {
+                if (!p[i].matches(i == p.length - 1 ? "\\d+(\\.\\d*)?" : "\\d+")) return -1;
+                total = total * 60 + Double.parseDouble(p[i]);
+            }
+            return Math.round(total * 1000);
+        } catch (NumberFormatException e) {
+            return -1;
+        }
     }
 
     /** Aviso de pouco espaço: null se no disco da pasta de saída cabe o vídeo com folga. A pasta pode ainda não existir: vale o disco dela. */
@@ -210,6 +338,11 @@ public final class Exporter {
      * Exporta. progress recebe de 0 a 1. Bloqueia até terminar: chame fora da thread da tela.
      */
     public void export(Path output, MediaProbe probe, DoubleConsumer progress) throws IOException {
+        queued(onWait, () -> exportNow(output, probe, progress));
+    }
+
+    private void exportNow(Path to, MediaProbe probe, DoubleConsumer progress) throws IOException {
+        Path output = to;
         Map<String, java.util.concurrent.Future<MediaInfo>> reading = readMedia(probe);
         List<Problem> problems = ProjectValidator.validate(project, projectDir, probe);
         if (project.clips.isEmpty()) throw new ExportException("O projeto está vazio: adicione uma mídia antes de exportar.");
@@ -281,6 +414,12 @@ public final class Exporter {
                     if (cancelled.get() || attempt >= 3 || (attempt == 2 && !useGpu)) throw new ExportException(e.getMessage());
                     if (attempt == 2) useGpu = false;
                     retries++;
+                } catch (MemoryException e) { // faltou memória: mais uma vez, com um pedaço só de cada vez
+                    if (cancelled.get() || light) throw e;
+                    light = true;
+                    retries++;
+                    Files.deleteIfExists(partial);
+                    try { Thread.sleep(2000); } catch (InterruptedException x) { Thread.currentThread().interrupt(); throw e; }
                 }
             }
             if (cancelled.get()) throw new ExportException("Exportação cancelada.");
@@ -527,7 +666,7 @@ public final class Exporter {
      */
     private void exportInPieces(List<ExportPieces.Piece> pieces, Map<String, MediaInfo> infos, int w, int h, double fps, Path work,
                                 Path partial, long total, DoubleConsumer progress) throws IOException {
-        int workers = useGpu ? PerfProfile.current().exportWorkers() : 1; // o x264 sozinho já usa o processador todo
+        int workers = useGpu && !light ? PerfProfile.current().exportWorkers() : 1; // o x264 sozinho já usa o processador todo
         List<Exporter> parts = new ArrayList<>();
         for (ExportPieces.Piece c : pieces) {
             Project s = c.sub();
@@ -722,9 +861,29 @@ public final class Exporter {
         StringBuilder g = new StringBuilder(in).append("aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo").append(speedAudio(c)).append(voiceFilters(c, file))
                 .append(",atrim=duration=").append(secs(d)).append(",asetpts=PTS-STARTPTS").append(VoiceFilters.volume(vol));
         g.append(soundFades(c));
+        SpeechDuck.Envelope duck = c.duck == null ? null : ducks().get(c.id);
+        if (duck != null) g.append(duck.filter()); // abaixa sozinho nas falas (v15)
         g.append(",apad,atrim=end_sample=").append(d * 48); // arquivo que acaba antes: silêncio até o fim, senão o próximo da faixa adiantava
         if (gap > 0) g.append(",adelay=delays=").append(gap * 48).append("S:all=1");
         return g.append(label).toString();
+    }
+
+    /** As curvas de quem abaixa nas falas, contadas uma vez no projeto inteiro (os pedaços e o ffmpeg final usam as mesmas). */
+    private Map<String, SpeechDuck.Envelope> ducks;
+
+    private synchronized Map<String, SpeechDuck.Envelope> ducks() {
+        if (ducks != null) return ducks;
+        SpeechDuck.Plan plan = SpeechDuck.plan(project, projectDir);
+        Map<Path, List<long[]>> found = new HashMap<>();
+        if (!plan.duckers().isEmpty()) for (SpeechDuck.Talker k : plan.talkers()) {
+            if (found.containsKey(k.file()) || cancelled.get()) continue;
+            try {
+                found.put(k.file(), SpeechDuck.spans(k.file(), projectDir.resolve(ProjectStore.CACHE_DIR), false));
+            } catch (IOException e) {
+                throw new java.io.UncheckedIOException("Não consegui procurar a fala em " + k.file().getFileName(), e);
+            }
+        }
+        return ducks = SpeechDuck.envelopes(plan, found::get);
     }
 
     /** Efeito no som do trecho (v14), a mesma linha de filtros da prévia; vazio sem efeito. */
@@ -794,6 +953,7 @@ public final class Exporter {
         infos2.put(pm.id, new MediaInfo(true, true, w, h, fps, List.of("s302m"), List.of("")));
         Exporter ex = new Exporter(fin, projectDir, settings).withTextFrames(textFrames);
         ex.useGpu = useGpu;
+        ex.ducks = ducks(); // antes de a principal virar um trecho só
         ex.mainFromPipe = true;
         throughBelt(parts, 1, infos, w, h, fps, work, total, p -> { }, () -> {
             ex.level = level;
@@ -848,13 +1008,22 @@ public final class Exporter {
             if (Math.abs(s - 1) > 1e-4) f.append("s=").append(fmt(s));
         }
         f.append(alpha ? ",format=rgba" : ",format=rgb24");
+        double vib = ColorMath.vibrance(c);
+        if (Math.abs(vib) > 1e-4) // vibração (v15): com este alternate, dos dois lados ela mexe mais no que está apagado
+            f.append(alpha ? ",format=gbrap" : ",format=gbrp").append(",vibrance=intensity=").append(fmt(vib)).append(":alternate=").append(vib > 0 ? 1 : 0)
+             .append(alpha ? ",format=rgba" : ",format=rgb24");
+        double sh = ColorMath.shadowLift(c), hl = ColorMath.highlightLift(c);
+        if (Math.abs(sh) > 1e-4 || Math.abs(hl) > 1e-4) { // sombras e realces (v15): a curva de ColorMath.toneCurve
+            String e = "clip(255*(val/255+" + fmt(sh) + "*val/255*pow(1-val/255\\,3)+" + fmt(hl) + "*pow(val/255\\,3)*(1-val/255))\\,0\\,255)";
+            f.append(",lutrgb=r=").append(e).append(":g=").append(e).append(":b=").append(e);
+        }
         double b = ColorMath.brightness(c), k = ColorMath.contrast(c);
         if (Math.abs(b) > 1e-4 || Math.abs(k - 1) > 1e-4) {
             String v = b >= 0 ? "(val+(255-val)*" + fmt(b) + ")" : "(val*" + fmt(1 + b) + ")";
             String e = "clip((" + v + "-127.5)*" + fmt(k) + "+127.5\\,0\\,255)";
             f.append(",lutrgb=r=").append(e).append(":g=").append(e).append(":b=").append(e);
         }
-        double[] m = ColorMath.temperature(c);
+        double[] m = ColorMath.balance(c);
         double a = ColorMath.opacity(c);
         double mul = alpha ? 1 : a;
         if (Math.abs(m[0] * mul - 1) > 1e-4 || Math.abs(m[1] * mul - 1) > 1e-4 || Math.abs(m[2] * mul - 1) > 1e-4 || (alpha && a < 1)) {
@@ -867,10 +1036,26 @@ public final class Exporter {
             f.append(",colorchannelmixer=");
             for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) f.append(i + j == 0 ? "" : ":").append(ch[i]).append(ch[j]).append('=').append(fmt(sm[i][j]));
         }
+        double sharp = ColorMath.sharpness(c), dark = ColorMath.vignetteAngle(c);
+        if (sharp > 1e-4) // nitidez (v15)
+            f.append(alpha ? ",format=gbrap" : ",format=gbrp").append(",cas=strength=").append(fmt(sharp)).append(alpha ? ",format=rgba" : ",format=rgb24");
+        if (dark > 1e-4) { // vinheta (v15); o filtro não conhece transparência: ela sai antes e volta depois
+            String v = "vignette=angle=" + fmt(dark) + ":dither=0";
+            if (!alpha) f.append(',').append(v);
+            else {
+                int id = VIGNETTES.incrementAndGet();
+                f.append(",split[vga").append(id).append("][vgb").append(id).append("];[vgb").append(id).append("]alphaextract[vgc").append(id)
+                 .append("];[vga").append(id).append("]format=rgb24,").append(v).append(",format=rgba[vgd").append(id)
+                 .append("];[vgd").append(id).append("][vgc").append(id).append("]alphamerge");
+            }
+        }
         double sigma = ColorMath.blurSigma(c) * h;
         if (sigma > 0.05) f.append(",gblur=sigma=").append(fmt(sigma)); // desfoque (v10)
         return f.toString();
     }
+
+    /** Nome diferente para cada vinheta no grafo. */
+    private static final java.util.concurrent.atomic.AtomicInteger VIGNETTES = new java.util.concurrent.atomic.AtomicInteger();
 
     /** Monta o comando do ffmpeg. Público para os testes e para conferência. */
     List<String> buildCommand(Map<String, MediaInfo> infos, int w, int h, double fps, Path work, Path out) throws IOException {
@@ -1015,19 +1200,20 @@ public final class Exporter {
             }
             if (c.transform != null && !c.transform.isIdentity()) {
                 // posição/tamanho (v8): a imagem vai por cima de um fundo preto, no lugar pedido
-                graph.append(v).append(speedVideo(c)).append("scale=").append(w).append(':').append(h)
-                     .append(":force_original_aspect_ratio=decrease,setsar=1").append(colorFilters(c.color, false, h)).append(",fps=").append(fpsStr)
-                     .append(transformFilters(c.transform)).append(",trim=duration=").append(dur).append(",setpts=PTS-STARTPTS[fg").append(i).append("];");
+                graph.append(v).append(speedVideo(c)).append(fit(c, info, w, h, false)).append(",setsar=1").append(colors(c, info, w, h, false)).append(",fps=").append(fpsStr)
+                     .append(transformFilters(c.transform, zoomFilters(c, info, w, h, fps))).append(",trim=duration=").append(dur).append(",setpts=PTS-STARTPTS[fg").append(i).append("];");
                 graph.append("color=c=black:s=").append(w).append('x').append(h).append(":r=").append(fpsStr).append(":d=").append(dur)
                      .append(",setsar=1[bg").append(i).append("];[bg").append(i).append("][fg").append(i).append("]overlay=").append(overlayXY(c.transform))
                      .append(":eof_action=pass,format=yuv420p").append(vEnd).append(",setpts=PTS-STARTPTS")
                      .append(imageFades(c, false)).append("[v").append(i).append("];");
-            } else
-            graph.append(v).append(speedVideo(c)).append("scale=").append(w).append(':').append(h)
-                 .append(":force_original_aspect_ratio=decrease,pad=").append(w).append(':').append(h)
-                 .append(":(ow-iw)/2:(oh-ih)/2:black,setsar=1").append(colorFilters(c.color, false, h)).append(",fps=").append(fpsStr)
+            } else {
+            // as cores antes da borda preta: ela é do quadro, não da imagem (com exposição ela ficava cinza, e na prévia não)
+            String pad = ",pad=" + w + ":" + h + ":(ow-iw)/2:(oh-ih)/2:black", zoom = zoomFilters(c, info, w, h, fps);
+            graph.append(v).append(speedVideo(c)).append(fit(c, info, w, h, false)).append(colors(c, info, w, h, false)).append(zoom.isEmpty() ? pad : "")
+                 .append(",setsar=1,fps=").append(fpsStr).append(zoom).append(zoom.isEmpty() ? "" : pad)
                  .append(",format=yuv420p").append(vEnd).append(",setpts=PTS-STARTPTS")
                  .append(imageFades(c, false)).append("[v").append(i).append("];");
+            }
             graph.append(a).append(clipSound(grid, i, fps, info.hasAudio() && !image, Path.of(file)));
             graph.append("[a").append(i).append("];");
             concatIn.append("[v").append(i).append("][a").append(i).append(']');
@@ -1077,13 +1263,13 @@ public final class Exporter {
                     // igual à prévia: cabe inteiro no quadro, no meio, sem esticar
                     // imagem parada: tamanho, cor e posição são feitos uma vez, e o quadro pronto é que repete
                     graph.append(';').append(vIn).append(gif ? FrameReader.gifLoop(fpsStr, secs(c.sourceInMs)) : "").append(still ? "" : speedVideo(c))
-                         .append("scale=").append(w).append(':').append(h)
-                         .append(":force_original_aspect_ratio=decrease").append(still ? "" : ",fps=" + fpsStr)
-                         .append(",format=").append(image ? "rgba" : "yuva420p").append(colorFilters(c.color, true, h))
-                         .append(transformFilters(c.transform))
-                         .append(still ? "," + stillLoop(fpsStr).replaceFirst(",$", "") : "")
+                         .append(fit(c, info, w, h, false)).append(still ? "" : ",fps=" + fpsStr)
+                         .append(",format=").append(image ? "rgba" : "yuva420p").append(colors(c, info, w, h, true));
+                    String zoom = zoomFilters(c, info, w, h, fps), repeat = "," + stillLoop(fpsStr).replaceFirst(",$", "");
+                    // com zoom, a imagem parada muda a cada quadro: repete antes dele
+                    graph.append(still && !zoom.isEmpty() ? repeat : "").append(transformFilters(c.transform, zoom)).append(still && zoom.isEmpty() ? repeat : "")
                          .append(",trim=duration=").append(secs(d))
-                         .append(",setpts=PTS-STARTPTS").append(imageFades(c, true)).append(",setpts=PTS+").append(secs(s)).append("/TB").append(layer);
+                         .append(",setpts=PTS-STARTPTS").append(imageFades(c, true)).append(LAST_STAYS).append(",setpts=PTS+").append(secs(s)).append("/TB").append(layer);
                     graph.append(';').append(last).append(layer)
                          .append("overlay=").append(overlayXY(c.transform)).append(":eof_action=pass:repeatlast=0")
                          .append(":enable='gte(t,").append(secs(s)).append(")*lt(t,").append(secs(s + d)).append(")'").append(out2);
@@ -1110,7 +1296,7 @@ public final class Exporter {
                 ov++;
                 graph.append(";[").append(src).append(":v:0]fps=").append(fpsStr).append(",format=rgba")
                      .append(",trim=duration=").append(secs(d))
-                     .append(",setpts=PTS-STARTPTS+").append(secs(s)).append("/TB").append(layer);
+                     .append(LAST_STAYS).append(",setpts=PTS-STARTPTS+").append(secs(s)).append("/TB").append(layer);
                 graph.append(';').append(last).append(layer).append("overlay=").append(drawn.x()).append(':').append(drawn.y()).append(":eof_action=pass:repeatlast=0")
                      .append(":enable='gte(t,").append(secs(s)).append(")*lt(t,").append(secs(s + d)).append(")'").append(out2);
                 last = out2;
@@ -1161,6 +1347,63 @@ public final class Exporter {
                 "-movflags", "+faststart", "-t", secs(tl.mainTotalMs()), out.toAbsolutePath().toString()));
         return cmd;
     }
+
+    /**
+     * O último quadro de um item por cima fica até o instante em que ele acaba (o enable do overlay é quem o tira da tela). Os
+     * quadros dele e os do vídeo não caem no mesmo instante, e sem isto o último quadro do vídeo antes do fim saía sem o
+     * item: entre dois itens colados, uma piscada.
+     */
+    private static final String LAST_STAYS = ",tpad=stop_mode=clone:stop=3";
+
+    /** A imagem cabendo inteira no quadro. Com zoom, um arquivo maior que o quadro é lido maior, para a parte aproximada ter os detalhes dele. */
+    private static String fit(Project.Clip c, MediaInfo info, int w, int h, boolean end) {
+        double k = end ? 1 : zoomRoom(c, info, w, h);
+        return "scale=" + even(w * k) + ":" + even(h * k) + ":force_original_aspect_ratio=decrease";
+    }
+
+    private static int even(double v) { return (int) Math.round(v / 2) * 2; }
+
+    private static String colors(Project.Clip c, MediaInfo info, int w, int h, boolean alpha) {
+        return colorFilters(c.color, alpha, even(h * zoomRoom(c, info, w, h)));
+    }
+
+    /** Quantas vezes maior que no quadro a imagem é lida por causa do zoom (1 = igual; até onde o arquivo tem detalhe e a memória aguenta). */
+    private static double zoomRoom(Project.Clip c, MediaInfo info, int w, int h) {
+        if (!c.hasZooms() || !info.hasVideo() || info.width() <= 0 || info.height() <= 0) return 1;
+        double most = c.zooms.stream().mapToDouble(z -> z.scale).max().orElse(1);
+        double k = Math.min(Math.min(most, 3840.0 / w), Math.max(info.width() / (double) w, info.height() / (double) h));
+        return k < 1.05 ? 1 : k;
+    }
+
+    /**
+     * Zoom (v15): o pedaço {@link Project.Clip#zoomAt} esticado para o tamanho da imagem, quadro por quadro. É o filtro
+     * perspective, que lê entre um ponto e outro: com crop + scale a imagem anda de ponto em ponto e treme.
+     */
+    String zoomFilters(Project.Clip c, MediaInfo info, int w, int h, double fps) {
+        if (!c.hasZooms()) return "";
+        String t = "(on-1)*" + fmt(1000 / fps); // instante do quadro no trecho, em ms
+        StringBuilder left = new StringBuilder("0"), right = new StringBuilder("1"), top = new StringBuilder("0"), bottom = new StringBuilder("1"), on = new StringBuilder();
+        for (Project.Zoom z : c.zooms) {
+            double a = c.zoomStart(z), b = c.zoomEnd(z);
+            if (b <= 0 || a >= c.durationMs()) continue;
+            double[] r = z.ramps(b - a);
+            String in = r[0] > 0 ? "(" + t + "-" + num(a) + ")/" + num(r[0]) : "1", out = r[1] > 0 ? "(" + num(b) + "-" + t + ")/" + num(r[1]) : "1";
+            // quanto sobra de fora (1 - 1/tamanho), com a entrada e a saída suaves de Zoom.ease
+            String q = "if(gte(" + t + "," + num(a) + ")*lt(" + t + "," + num(b) + "),(st(1,clip(min(" + in + "," + out + "),0,1));1-1/(1+" + num(z.scale - 1) + "*ld(1)*ld(1)*(3-2*ld(1)))),0)";
+            left.append('+').append(num(z.pivotX())).append('*').append(q);
+            right.append('-').append(num(1 - z.pivotX())).append('*').append(q);
+            top.append('+').append(num(z.pivotY())).append('*').append(q);
+            bottom.append('-').append(num(1 - z.pivotY())).append('*').append(q);
+            on.append(on.isEmpty() ? "" : "+").append("gte(t,").append(num(a / 1000 - 0.002)).append(")*lt(t,").append(num(b / 1000 + 0.002)).append(")");
+        }
+        if (on.isEmpty()) return "";
+        String x0 = "'W*(" + left + ")'", x1 = "'W*(" + right + ")'", y0 = "'H*(" + top + ")'", y1 = "'H*(" + bottom + ")'";
+        return ",perspective=x0=" + x0 + ":y0=" + y0 + ":x1=" + x1 + ":y1=" + y0 + ":x2=" + x0 + ":y2=" + y1 + ":x3=" + x1 + ":y3=" + y1
+                + ":sense=source:eval=frame:interpolation=" + ("ultrafast".equals(settings.preset()) ? "linear" : "cubic") + ":enable='" + on + "'"
+                + (zoomRoom(c, info, w, h) > 1 ? "," + fit(c, info, w, h, true) : "");
+    }
+
+    private static String num(double v) { return "(" + String.format(Locale.ROOT, "%.6f", v) + ")"; }
 
     interface CommandBuilder { List<String> build() throws IOException; }
 
@@ -1297,6 +1540,7 @@ public final class Exporter {
         if (stalled.get()) throw new StalledException("O ffmpeg ficou " + stallMs / 1000 + " s sem avançar e foi encerrado.");
         if (pipe[0] instanceof ExportException || pipe[0] instanceof StalledException) throw pipe[0];
         if (reading != null) throw reading;
+        if (code != 0 && outOfMemory(err.toString())) throw new MemoryException(err.toString().trim());
         if (code != 0) throw new ExportException("O ffmpeg falhou (código " + code + "):\n" + err.toString().trim());
         return err.toString();
     }
@@ -1308,15 +1552,18 @@ public final class Exporter {
         return t;
     }
 
-    /** Fade do som do trecho (v7): afade de entrada e de saída, contados do começo do trecho na timeline. Vazio sem fade. */
     /**
      * Tamanho, espelho e giro (v8) depois de a imagem caber no quadro; o fundo do giro fica transparente.
      * A ordem é a da prévia (JavaFX): escala e espelho, depois giro em volta do meio. Vazio sem transformação.
      */
-    public static String transformFilters(Project.Transform t) {
-        if (t == null || t.isIdentity()) return "";
+    public static String transformFilters(Project.Transform t) { return transformFilters(t, ""); }
+
+    /** Com os filtros do zoom no lugar deles: depois do recorte (a parte recortada se aproxima junto) e antes do tamanho e do giro. */
+    static String transformFilters(Project.Transform t, String zoom) {
+        if (t == null || t.isIdentity()) return zoom;
         StringBuilder sb = new StringBuilder(",format=rgba");
         if (t.hasCrop()) sb.append(cropFilters(t.crop));
+        sb.append(zoom);
         if (Math.abs(t.scale - 1) > 1e-6) sb.append(",scale=trunc(iw*").append(fmt(t.scale)).append("):trunc(ih*").append(fmt(t.scale)).append(")");
         if (t.hasCorners()) sb.append(cornerFilters(t.corners));
         if (t.flipH) sb.append(",hflip");
@@ -1377,6 +1624,7 @@ public final class Exporter {
         return sb.toString();
     }
 
+    /** Fade do som do trecho (v7): afade de entrada e de saída, contados do começo do trecho na timeline. Vazio sem fade. */
     public static String soundFades(Project.Clip c) {
         StringBuilder sb = new StringBuilder();
         long d = c.durationMs(), fi = Math.min(c.fadeIn(), d), fo = Math.min(c.fadeOut(), d);

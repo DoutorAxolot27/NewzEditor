@@ -101,7 +101,7 @@ public final class ClipEdit {
                 b.voice = c.voice == null ? null : c.voice.copy(); // e o mesmo efeito no som
                 b.label = c.label;
                 b.groupId = c.groupId; // as duas metades continuam no bloco
-                b.color = c.color == null ? null : c.color.copy(); // a 2ª metade continua com as cores ajustadas
+                b.copyLook(c); // a 2ª metade continua com as cores e os zooms (contados no original: cada metade fica com a sua parte)
                 b.transform = c.transform == null ? null : c.transform.copy(); // e na mesma posição e tamanho
                 b.unlinked = c.unlinked; // desvinculado do vídeo (v12) continua desvinculado
                 if (c.text != null) { // texto: a 2ª metade continua com o mesmo texto; a animação de saída vai com o fim
@@ -277,6 +277,7 @@ public final class ClipEdit {
             if (from.main && p.clips.indexOf(c) == j) return null;
             from.clips.remove(c);
             c.timelineStartMs = null;
+            c.duck = null; // na principal é ela que fala
             c.groupId = null; // a principal não tem blocos
             p.clips.add(j, c);
             return null;
@@ -409,6 +410,7 @@ public final class ClipEdit {
         for (Project.Clip c : mains) {
             c.id = fresh.apply(c);
             c.timelineStartMs = null;
+            c.duck = null; // na principal é ela que fala
             c.groupId = null;
             p.clips.add(at++, c);
             made.add(c.id);

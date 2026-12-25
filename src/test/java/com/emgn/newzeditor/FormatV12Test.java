@@ -52,7 +52,7 @@ class FormatV12Test {
         assertTrue(pr.stream().noneMatch(Problem::isError), pr.toString());
         assertEquals(Boolean.TRUE, p.clip("jg1").unlinked);
         String out = ProjectFile.toJson(p);
-        assertTrue(out.contains("\"unlinked\": true") && out.contains("\"formatVersion\": 14"), out);
+        assertTrue(out.contains("\"unlinked\": true") && out.contains("\"formatVersion\": 15"), out);
         assertEquals(out, ProjectFile.toJson(ProjectFile.parse(out, new ArrayList<>())));
         // só na v12
         String inV11 = FormatV2Test.problems(json.replace("\"formatVersion\":12", "\"formatVersion\":11")).toString();

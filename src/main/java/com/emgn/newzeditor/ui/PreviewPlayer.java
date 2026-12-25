@@ -277,14 +277,14 @@ public final class PreviewPlayer {
         Path f = fileOf(m);
         if (f == null) return null;
         lastReaderStartNs = System.nanoTime();
-        return new FrameReader(f, srcMs, c.speed(), MediaPaths.isImage(m.path), readWidth(), filtersFor(index));
+        return new FrameReader(f, srcMs, c.speed(), MediaPaths.isImage(m.path), readWidth(index), filtersFor(index));
     }
 
     /** Cores do trecho em filtros do ffmpeg (os quadros já chegam coloridos; nada de efeito do JavaFX na principal). */
     private String filtersFor(int index) {
         if (project == null || index < 0 || index >= project.clips.size()) return "";
-        return com.emgn.newzeditor.io.Exporter.previewColorFilters(project.clips.get(index).color,
-                (int) Math.round(Math.min(readWidth(), widest.getOrDefault("copia|" + project.clips.get(index).mediaId, MAX_SHARP)) * ratioOf(index)));
+        return com.emgn.newzeditor.io.Exporter.previewColorFilters(project.shownColor(project.clips.get(index)),
+                (int) Math.round(Math.min(readWidth(index), widest.getOrDefault("copia|" + project.clips.get(index).mediaId, MAX_SHARP)) * ratioOf(index)));
     }
 
     /** Altura dividida pela largura do vídeo de cada mídia (aprendida no primeiro quadro; antes disso, 16:9). */
@@ -310,6 +310,21 @@ public final class PreviewPlayer {
         if (w < 2) return readWidth; // ainda sem imagem na tela
         int max = com.emgn.newzeditor.io.PerfProfile.current() == com.emgn.newzeditor.io.PerfProfile.LEVE ? MAX_WIDTH_LIGHT : MAX_WIDTH;
         return readWidth = (int) Math.max(MIN_WIDTH, Math.min(max, Math.ceil(w / 160) * 160));
+    }
+
+    /** Num trecho com zoom, os quadros vêm maiores que o visor: a parte aproximada tem detalhe. */
+    private int readWidth(int index) {
+        int w = readWidth();
+        Project.Clip c = project.clips.get(index);
+        if (!c.hasZooms()) return w;
+        int max = com.emgn.newzeditor.io.PerfProfile.current() == com.emgn.newzeditor.io.PerfProfile.LEVE ? MAX_WIDTH_LIGHT : MAX_WIDTH;
+        return (int) Math.max(w, Math.min(max, Math.ceil(w * LayerPlayer.mostZoom(c) / 160) * 160));
+    }
+
+    /** Quantas vezes a imagem está aproximada no instante da agulha. */
+    private double zoomNow(int index) {
+        double[] z = project.clips.get(index).zoomAt(positionMs - timeline.clipStartMs(index));
+        return z == null ? 1 : z[0];
     }
 
     /** O visor mudou de tamanho de uma vez (tela cheia): os quadros passam a vir na largura nova. */
@@ -339,10 +354,10 @@ public final class PreviewPlayer {
         Project.Clip c = project.clips.get(idx);
         Project.Media m = project.media(c.mediaId);
         if (playing || m == null || shown == null || shownBy != reader || reader.image || colorStale) { restKey = ""; return; }
-        int want = (int) Math.min(widest.getOrDefault("original|" + m.id, MAX_SHARP), Math.max(MIN_WIDTH, Math.ceil(screenWidth() / 2) * 2));
+        int want = (int) Math.min(widest.getOrDefault("original|" + m.id, MAX_SHARP), Math.max(MIN_WIDTH, Math.ceil(screenWidth() * zoomNow(idx) / 2) * 2));
         if (Math.abs(want - restWidth) > 6) restWidth = want;
         int w = restWidth;
-        String color = com.emgn.newzeditor.io.Exporter.previewColorFilters(c.color, (int) Math.round(w * ratioOf(idx)));
+        String color = com.emgn.newzeditor.io.Exporter.previewColorFilters(project.shownColor(c), (int) Math.round(w * ratioOf(idx)));
         // acelerado, os quadros lidos pulam pedaços do original: o parado vai no instante exato da agulha
         long at = c.speed() > 1 ? src : shown.srcMs();
         String key = m.path + "|" + at + "|" + w + "|" + color;
@@ -505,7 +520,7 @@ public final class PreviewPlayer {
         Project.Clip c = readerClip >= 0 && readerClip < project.clips.size() ? project.clips.get(readerClip) : null;
         if (c != null) {
             ratios.put(c.mediaId, h / (double) w);
-            if (w < readWidth - 1) widest.put("copia|" + c.mediaId, w);
+            if (w < readWidth(readerClip) - 1) widest.put("copia|" + c.mediaId, w);
         }
         askedKey = sharpKey = ""; // a imagem na tela voltou a ser a da cópia leve
         image.getPixelWriter().setPixels(0, 0, w, h, PixelFormat.getByteBgraInstance(), f.bgra(), 0, w * 4);
@@ -564,7 +579,7 @@ public final class PreviewPlayer {
     private void applyColor() {
         Project.Clip c = project == null || clipIndex < 0 || clipIndex >= project.clips.size() ? null : project.clips.get(clipIndex);
         // na prévia só a transparência fica no nó (opacidade, sem efeito); o resto vem pintado nos quadros
-        ColorEffect.apply(view, c == null ? null : LayerPlayer.onlyTransparency(c.color));
+        ColorEffect.apply(view, c == null ? null : LayerPlayer.onlyTransparency(project.shownColor(c)));
         if (next != null && !next.filters.equals(filtersFor(nextClip))) { next.close(); next = null; nextClip = -1; }
         colorStale = reader != null && readerClip == clipIndex && !reader.filters.equals(filtersFor(clipIndex));
     }

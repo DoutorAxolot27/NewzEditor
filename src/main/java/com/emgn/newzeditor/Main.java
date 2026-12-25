@@ -37,10 +37,11 @@ public final class Main {
             System.exit(validate(args.length > 1 ? Path.of(args[1]) : null));
         }
         if (args.length >= 2 && (args[0].equals("exportar") || args[0].equals("export"))) {
-            // opções: --cpu (sem placa de vídeo), --teste (720p30 rápido), --sem-nivelar (som como está); o 3º argumento, se houver, é o MP4 de saída
+            // opções: --cpu (sem placa de vídeo), --teste (720p30 rápido), --sem-nivelar (som como está), --de=1:20 e --ate=1:25.5 (só esse pedaço);
+            // o 3º argumento, se houver, é o MP4 de saída
             java.util.List<String> exportArgs = java.util.Arrays.asList(args).subList(2, args.length);
             Path outArg = exportArgs.stream().filter(a -> !a.startsWith("--")).findFirst().map(Path::of).orElse(null);
-            System.exit(export(Path.of(args[1]), outArg, exportArgs.contains("--cpu"), exportArgs.contains("--teste"), !exportArgs.contains("--sem-nivelar")));
+            System.exit(export(Path.of(args[1]), outArg, exportArgs.contains("--cpu"), exportArgs.contains("--teste"), !exportArgs.contains("--sem-nivelar"), option(exportArgs, "--de="), option(exportArgs, "--ate=")));
         }
         if (args.length >= 2 && args[0].equals("autoteste")) {
             args = new String[] { "--autoteste", args[1], args.length > 2 ? args[2] : "testes" };
@@ -67,28 +68,46 @@ public final class Main {
         return loaded.hasErrors() ? 1 : 0;
     }
 
-    static int export(Path file, Path out) throws Exception { return export(file, out, false, false, false); }
+    private static String option(java.util.List<String> args, String name) {
+        return args.stream().filter(a -> a.startsWith(name)).findFirst().map(a -> a.substring(name.length())).orElse(null);
+    }
 
-    static int export(Path file, Path out, boolean cpu, boolean draft, boolean level) throws Exception {
+    static int export(Path file, Path out) throws Exception { return export(file, out, false, false, false, null, null); }
+
+    static int export(Path file, Path out, boolean cpu, boolean draft, boolean level, String fromText, String toText) throws Exception {
         PrintStream con = new PrintStream(System.out, true, StandardCharsets.UTF_8);
         ProjectFile.Loaded loaded = ProjectFile.read(file, MediaProbe.ffprobe());
         if (loaded.project() == null || loaded.hasErrors()) {
             loaded.problems().forEach(con::println);
             return 1;
         }
-        Path target = out != null ? out : com.emgn.newzeditor.io.Exporter.suggestedOutput(file, com.emgn.newzeditor.io.Exporter.exportFolderPref());
+        Project project = loaded.project();
+        long[] section = null;
+        if (fromText != null || toText != null) {
+            long total = new Timeline(project).mainTotalMs();
+            long from = fromText == null ? 0 : com.emgn.newzeditor.io.Exporter.parseTime(fromText), to = toText == null ? total : Math.min(total, com.emgn.newzeditor.io.Exporter.parseTime(toText));
+            if (from < 0 || to <= from) {
+                con.println("ERRO  Pedaço inválido: use --de=1:20 --ate=1:25.5 (minutos:segundos), dentro do vídeo, que tem " + fmt(total));
+                return 2;
+            }
+            section = new long[]{from, to};
+            project = com.emgn.newzeditor.io.Exporter.section(project, from, to);
+            con.println("Só o pedaço de " + fmt(from) + " a " + fmt(to));
+        }
+        Path target = out != null ? out : com.emgn.newzeditor.io.Exporter.suggestedOutput(file, com.emgn.newzeditor.io.Exporter.exportFolderPref(), draft, section);
         con.println("Exportando para " + target.toAbsolutePath());
         com.emgn.newzeditor.io.Exporter.Settings settings = com.emgn.newzeditor.io.Exporter.Settings.auto().withEncoder(cpu ? "cpu" : "auto");
         if (draft) settings = settings.draft();
         String low = com.emgn.newzeditor.io.Exporter.lowSpaceWarning(target,
-                com.emgn.newzeditor.io.Exporter.estimatedBytes(loaded.project(), settings));
+                com.emgn.newzeditor.io.Exporter.estimatedBytes(project, settings));
         if (low != null) con.println("AVISO  " + low);
         con.println("Codificador: " + (!cpu && com.emgn.newzeditor.io.Exporter.gpuAvailable() ? "placa de vídeo (h264_nvenc)" : "processador (x264)")
                 + (draft ? " · teste rápido 720p30" : "") + (level ? " · som nivelado (-16 LUFS)" : ""));
         long t0 = System.nanoTime();
         int[] last = {-1};
         try {
-            new com.emgn.newzeditor.io.Exporter(loaded.project(), loaded.dir(), settings)
+            new com.emgn.newzeditor.io.Exporter(project, loaded.dir(), settings)
+                    .onWait(() -> con.println("Esperando outra exportação acabar..."))
                     .withTextFrames(new com.emgn.newzeditor.ui.TextFramesFx())
                     .withLevelSound(level)
                     .export(target, MediaProbe.ffprobe(), f -> {

@@ -1,5 +1,49 @@
 # Resultados dos testes
 
+## 25/12/2026 (55): versão 0.4.0 para baixar
+
+- 237 testes automáticos, todos passaram.
+- `.zip` e instalador: sem dados pessoais dentro, Defender sem ameaças.
+- `.zip` extraído numa pasta vazia, com o PATH só do Windows: autoteste (cores, zoom, fala, projeto e exportar) no próprio `NewzEditor.exe`. Na 1ª rodada, com o PC ocupado (instalador rodando junto), 4 falhas de imagem que ainda não tinha aparecido na prévia (47 de 175 quadros sem imagem nos itens colados por cima). Repetido sozinho 3 vezes, do zero (cores e zoom): nenhuma falha, 0 quadros sem imagem. Fica anotado que, com o PC muito ocupado, a prévia ainda pode piscar.
+- Instalador: instalou numa pasta de teste, validou e exportou um projeto e desinstalou sem deixar nada.
+
+## 25/12/2026 (54): cor do vídeo todo, zoom de verdade, música que abaixa na fala e exportar só um pedaço (formato v15)
+
+Pedido: a lista escrita depois de editar um vídeo de verdade (15 itens). Feitos todos, menos a roda de cores, curvas e LUT (item 8), que ficou anotada.
+
+**Cores.** "Vídeo todo" no painel Cores (a cor própria do trecho vence); copiar e colar só a cor (Shift+C, Shift+V); "Minhas cores" com nome, para todos os projetos; vibração, sombras, realces, matiz, nitidez e vinheta; "Ver sem a cor" (segurar). `ColorParityTest`: cada régua nova sai igual na prévia e no MP4. `ExportZoomColorTest`: a cor do vídeo todo chega aos trechos e à cópia por cima, e não chega ao trecho que não a usa.
+
+**Zoom no trecho.** Painel Zoom (tecla Z): entra, fica e sai, com um quadrinho para escolher a parte. O tempo é o do arquivo original, então cortar não tira o zoom da cena. O MP4 segue a mesma conta da prévia: em 36 quadros conferidos, no máximo 4 níveis de brilho (de 255) de diferença.
+
+**Piscada entre dois itens colados por cima.** Causa: no MP4, o último quadro de cada item acabava antes da hora e deixava ver o vídeo de baixo (10 quadros, com 9 itens colados em 2,5 s). Agora são 0, com vídeo e com foto; na prévia, também 0.
+
+**Abaixar quando alguém fala.** A voz é achada pelo tom que desliza. Medido com 3 frases da voz do Windows e 15 sons (1 fundo feito para o teste e 14 músicas de estilos variados):
+
+| | Resultado |
+|---|---|
+| Só a música, sem ninguém falando | 0 % de engano em 10 dos 15; de 2 a 11 % em 4; 35 % em 1 |
+| Voz sobre a música bem baixa (jogo) | acha de 63 a 97 % da fala, quase sempre mais de 80 % |
+| Voz sobre a música alta | acha de 37 a 95 % |
+
+A primeira versão confundia nota de piano com fala; por isso o critério mudou. A descida e a subida saem iguais na prévia e no MP4 (diferença menor que 0,8 dB a cada 50 ms).
+
+**Exportar.** Só um pedaço (na janela e com `--de` e `--ate`); o teste vai para `exportado/` do projeto, com "-teste" no nome; uma exportação de cada vez no computador; falta de memória tenta de novo com menos trabalho ao mesmo tempo e, se não der, é dita com todas as letras.
+
+**Defeitos achados no caminho.**
+- Legenda presa a um item por cima sumia no MP4 de vídeo comprido (feito em pedaços). Já existia antes; consertado e com teste.
+- O painel Cores novo impedia o editor de abrir (usava os atalhos antes de eles existirem). Pego pelo autoteste, antes de sair daqui.
+- Mensagens da tela ainda mostravam o código do trecho em vez do nome.
+
+**Testes.** 237 automáticos, todos passaram. No terminal: `--teste --de=0:01 --ate=0:05.5` gravou 4,5 s em `exportado/`, com "-teste" no nome; pedaço de trás para a frente foi recusado; três exportações juntas saíram uma de cada vez.
+
+Autoteste completo na janela, duas vezes (600 conferências): cada rodada teve uma falha que não se repetiu.
+- Na 1ª, a janela não encolheu para os três tamanhos de "tela pequena". Passou nas 5 rodadas seguintes; causa não encontrada.
+- Na 2ª, uma parada de 444 ms arrastando um áudio com o vídeo tocando. O diário mostra a janela esperando a placa de vídeo desenhar. Repetido com o PC livre: 47 ms.
+
+Depois disso, só mudou uma coisa: se `cores-salvas.json` estiver com erro, o que estava lá vai para um `.bak` antes de salvar uma cor nova (com teste).
+
+Não provado: a detecção com a voz do usuário numa gravação de verdade; a falta de memória de verdade (só o texto do erro e o caminho no código); PC fraco.
+
 ## 23/12/2026 (53): exportar num arquivo só, valores diferentes, voltar um ajuste e distorcer na foto
 
 Pedido: avisar quando os itens escolhidos têm valores diferentes; um botão para voltar só um ajuste; ver a timeline além do fim do vídeo; achatar a foto nela mesma, sem cortar; a janela de exportar ilegível (print); e exportar sem criar pedaços nem som na pasta.

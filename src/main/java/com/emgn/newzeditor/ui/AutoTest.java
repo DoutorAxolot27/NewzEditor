@@ -52,7 +52,7 @@ final class AutoTest {
 
     /** As partes, na ordem em que rodam. */
     static final List<String> PARTS = List.of("tocar", "ia", "marcadores", "som", "posicao", "desfoque", "visual", "telacheia", "velocidade",
-            "faixas", "camadas", "biblioteca", "blocos", "diferente", "modelos", "texto", "audios", "projeto", "exportar", "janelas", "telapequena");
+            "faixas", "camadas", "biblioteca", "blocos", "diferente", "cores", "zoom", "fala", "modelos", "texto", "audios", "projeto", "exportar", "janelas", "telapequena");
     /** Pedidas em --partes= (vazio = todas). */
     static List<String> only = List.of();
     private final java.util.ArrayDeque<String> todo = new java.util.ArrayDeque<>();
@@ -92,6 +92,9 @@ final class AutoTest {
             case "biblioteca" -> () -> { testMusic(); namesTest(); linkedFoldersTest(() -> libraryDropTest(() -> gifTest(() -> previewBeforeTest(this::nextPart)))); };
             case "blocos" -> () -> blocksTest(() -> shiftVolumeTest(this::nextPart));
             case "diferente" -> this::differentTest;
+            case "cores" -> this::videoColorTest;
+            case "zoom" -> this::zoomTest;
+            case "fala" -> this::duckTest;
             case "modelos" -> () -> modelsTest(this::nextPart);
             case "texto" -> () -> textTrackTest(() -> textPreviewTest(this::nextPart));
             case "audios" -> this::splitAudioTest;
@@ -122,6 +125,8 @@ final class AutoTest {
             // pastas vinculadas: um arquivo só do teste (o seu pastas-vinculadas.json não é lido nem mudado)
             app.folders.linked.useFile(work.resolve(com.emgn.newzeditor.io.LinkedFolders.FILE));
             app.folders.refresh();
+            app.savedColors.useFile(work.resolve(com.emgn.newzeditor.io.SavedColors.FILE));
+            app.colorPanel.refreshSaved();
             // modelos: uma pasta só do teste (a sua pasta modelos/ não é lida nem mudada)
             Path models = outDir.resolve("autoteste-modelos");
             deleteTree(models);
@@ -846,6 +851,267 @@ final class AutoTest {
                     check(h.cornerMode() == TransformHandles.CornerMode.SIZE && h.barModeForTest(TransformHandles.CornerMode.SIZE).isSelected(), "o painel também muda a barrinha");
                     h.barAlways = false;
                     for (int i = 0; i < 6 && !ProjectFile.toJson(app.project).equals(start); i++) app.undo();
+                    check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z volta tudo");
+                    after(200, this::nextPart);
+                });
+            });
+        });
+    }
+
+    // ---------------------------------------------------------------- v15: cor do vídeo todo, zoom e abaixar na fala
+
+    /** O quanto a imagem da prévia tem de cor (0 = cinza), na média. */
+    private double colorOnScreen() {
+        WritableImage img = app.frame.node().snapshot(null, null);
+        javafx.scene.image.PixelReader r = img.getPixelReader();
+        double sum = 0; int n = 0;
+        for (int y = 4; y < img.getHeight() - 4; y += 7) for (int x = 4; x < img.getWidth() - 4; x += 7) { sum += r.getColor(x, y).getSaturation() * r.getColor(x, y).getBrightness(); n++; }
+        return n == 0 ? 0 : sum / n;
+    }
+
+    private static void drag(javafx.scene.control.Slider s, double to) {
+        s.setValueChanging(true);
+        s.setValue((s.getValue() + to) / 2);
+        s.setValue(to);
+        s.setValueChanging(false);
+    }
+
+    /** Cor do vídeo todo, trecho com cor própria, copiar e colar, minhas cores e "ver sem a cor". */
+    private void videoColorTest() {
+        line("");
+        line("COR DO VÍDEO TODO, COPIAR, SALVAR E VER SEM A COR");
+        ColorPanel cp = app.colorPanel;
+        app.player.pause();
+        String a = app.project.clips.get(0).id, b = app.project.clips.get(1).id, z = nextFreeId("z");
+        // um "zoom" feito com cópia do vídeo por cima, que era fácil de esquecer
+        app.edit("teste: cópia por cima", () -> com.emgn.newzeditor.model.ClipEdit.placeOnFreeTrack(app.project, layerClip(z, app.project.clip(a).mediaId, 1000, 1000, 2000), Project.TrackKind.VIDEO));
+        app.project.clip(z).transform = new Project.Transform();
+        app.project.clip(z).transform.scale = 0.4;
+        String start = ProjectFile.toJson(app.project);
+        app.selectClip(a);
+        app.showDetails(EditorApp.COLOR_TAB);
+        app.seekTo(1500);
+        after(900, () -> {
+            double plain = colorOnScreen();
+            check(plain > 0.02, "a imagem do teste tem cor (" + String.format(java.util.Locale.ROOT, "%.3f", plain) + ")");
+            check(cp.oneClip.isSelected() && !cp.inherit.isVisible(), "abre no trecho escolhido, sem a opção da cor do vídeo (ainda não há)");
+            cp.wholeVideo.fire();
+            check(cp.whole() && !cp.transparency.getParent().isVisible() && !cp.blur.getParent().isVisible(), "Vídeo todo: sem transparência nem desfoque, que são de cada trecho");
+            drag(cp.saturation, -100);
+            check(app.project.color != null && app.project.color.saturation == -100 && app.project.clip(a).color == null, "a saturação do vídeo todo foi para o projeto, e nenhum trecho ganhou cor própria");
+            after(900, () -> {
+                double gray = colorOnScreen();
+                check(gray < plain * 0.25, "na prévia tudo ficou cinza, com a cópia por cima (" + String.format(java.util.Locale.ROOT, "%.3f", gray) + ")");
+                shot("prova-cor-video-todo.png");
+                app.hideColors(true);
+                after(900, () -> {
+                    double without = colorOnScreen();
+                    check(Math.abs(without - plain) < plain * 0.15, "segurando Ver sem a cor, a cor original volta (" + String.format(java.util.Locale.ROOT, "%.3f", without) + ")");
+                    app.hideColors(false);
+                    app.selectClip(b);
+                    check(cp.oneClip.isSelected() && cp.inherit.isVisible() && cp.inherit.isSelected() && cp.saturation.getValue() == -100, "outro trecho: volta para Este trecho, mostrando a cor que ele herda");
+                    check(!Adjust.resetOf(cp.saturation).isVisible(), "igual à do vídeo não é ajuste para voltar");
+                    drag(cp.saturation, 20);
+                    Project.Clip cb = app.project.clip(b);
+                    check(cb.color != null && cb.color.saturation == 20 && !cp.inherit.isSelected() && app.project.color.saturation == -100, "mexer cria a cor própria do trecho; a do vídeo fica");
+                    Adjust.resetOf(cp.saturation).fire();
+                    check(cb == app.project.clip(b) && app.project.clip(b).color == null, "o ↺ volta para a cor do vídeo (o trecho segue ela de novo)");
+                    drag(cp.saturation, 0);
+                    check(app.project.clip(b).color == null && Boolean.TRUE.equals(app.project.clip(b).skipVideoColor), "zerar tudo num trecho = ele fica sem a cor do vídeo");
+                    cp.inherit.fire();
+                    check(app.project.clip(b).skipVideoColor == null && app.project.takesVideoColor(app.project.clip(b)), "marcar Usar a cor do vídeo todo volta a seguir");
+                    after(300, () -> {
+                        // copiar, colar e salvar
+                        drag(cp.vibrance, 40);
+                        drag(cp.saturation, 10);
+                        cp.copy.fire();
+                        app.selectClip(a);
+                        check(!cp.paste.isDisable(), "copiou: dá para colar");
+                        cp.paste.fire();
+                        check(app.project.clip(a).color != null && app.project.clip(a).color.vibrance == 40 && app.project.clip(a).color.saturation == 10, "colou só a cor no outro trecho");
+                        app.saveColor("Teste do canal", app.project.colorOf(app.project.clip(a)));
+                        check(app.savedColors.all().size() == 1 && cp.saved.getChildren().size() == 2, "Minhas cores: a cor salva virou botão");
+                        app.undo(); // a colada
+                        cp.wholeVideo.fire();
+                        ((javafx.scene.control.Button) ((javafx.scene.layout.HBox) cp.saved.getChildren().get(0)).getChildren().get(0)).fire();
+                        check(app.project.color.vibrance == 40 && app.project.color.saturation == 10, "um clique põe a cor salva no vídeo todo");
+                        // trechos com a mesma cor gravada um a um viram a do vídeo
+                        app.edit("teste: a mesma cor em cada trecho", () -> { app.project.color = null; for (Project.Clip c : app.project.clips) { c.color = new Project.ColorAdjust(); c.color.saturation = 15; c.color.contrast = 5; } });
+                        app.selectClip(a);
+                        cp.oneClip.fire();
+                        check(cp.spread.isVisible(), "trecho com cor: aparece Usar esta cor no vídeo todo");
+                        cp.spread.fire();
+                        check(app.project.color != null && app.project.color.saturation == 15 && app.project.clip(a).color == null && app.project.clip(b).color == null, "a cor repetida nos trechos virou uma só, a do vídeo");
+                        cp.wholeVideo.fire();
+                        cp.reset.fire();
+                        check(app.project.color == null, "Redefinir tudo no vídeo todo tira a cor");
+                        after(300, () -> {
+                            shot("prova-cores-painel.png");
+                            for (int i = 0; i < 40 && !ProjectFile.toJson(app.project).equals(start); i++) app.undo();
+                            check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z volta tudo");
+                            after(300, this::nextPart);
+                        });
+                    });
+                });
+            });
+        });
+    }
+
+    private javafx.geometry.Rectangle2D view(String clip) { return app.visualNodeFor(clip) instanceof javafx.scene.image.ImageView v ? v.getViewport() : null; }
+
+    /** A prévia mostra o pedaço que a conta manda agora? */
+    private boolean zoomedRight(String id) {
+        Project.Clip c = app.project.clip(id);
+        double[] z = c.zoomAt(app.player.positionMs() - new Timeline(app.project).clipStartMs(id));
+        javafx.geometry.Rectangle2D v = view(id);
+        if (z == null || v == null) return z == null && v == null;
+        javafx.scene.image.Image img = ((javafx.scene.image.ImageView) app.visualNodeFor(id)).getImage();
+        return Math.abs(v.getWidth() * z[0] - img.getWidth()) < 1 && Math.abs(v.getMinX() - z[1] * img.getWidth()) < 1 && Math.abs(v.getMinY() - z[2] * img.getHeight()) < 1;
+    }
+
+    /** Zoom no trecho: pôr, escolher onde, cortar sem ele sair do lugar, janelinha de desfoque junto, e a emenda por cima sem piscar. */
+    private void zoomTest() {
+        line("");
+        line("ZOOM NO TRECHO E EMENDA ENTRE DOIS VÍDEOS POR CIMA");
+        ZoomPanel zp = app.zoomPanel;
+        app.player.pause();
+        String a = app.project.clips.get(0).id;
+        String start = ProjectFile.toJson(app.project);
+        app.selectClip(a);
+        app.showDetails(EditorApp.ZOOM_TAB);
+        app.seekTo(1000);
+        after(800, () -> {
+            check(!app.zoomRailB.isDisable() && zp.current() == null, "painel Zoom aberto, sem zoom ainda");
+            zp.add.fire();
+            Project.Zoom z = zp.current();
+            check(z != null && z.fromMs == 1000 && z.toMs == 3000 && z.scale == 1.5, "zoom de 2 s a partir da agulha (" + z + ")");
+            after(800, () -> {
+                check(app.player.positionMs() >= 1400 && app.player.positionMs() < 2600, "a agulha foi para a parte já aproximada (" + app.player.positionMs() + " ms)");
+                check(view(a) != null && zoomedRight(a), "a prévia mostra o pedaço certo: " + view(a));
+                zp.dragForTest(0.8, 0.2);
+                drag(zp.scale, 2.5);
+                Project.Zoom now = zp.current();
+                check(now.scale == 2.5 && now.x > 0.6 && now.y < 0.4, "arrastar no quadrinho e a régua mudam onde e quanto (" + now.x + ", " + now.y + ")");
+                after(700, () -> {
+                    check(zoomedRight(a), "e a prévia acompanha");
+                    shot("prova-zoom.png");
+                    // o corte muda e o zoom continua no mesmo pedaço do vídeo
+                    app.dragEdit(new com.emgn.newzeditor.model.ClipEdit.Op(com.emgn.newzeditor.model.ClipEdit.Kind.TRIM_IN, a, 700, null, -1));
+                    Project.Clip ca = app.project.clip(a);
+                    check(ca.sourceInMs == 700 && ca.zooms.get(0).fromMs == 1000 && Math.round(ca.zoomStart(ca.zooms.get(0))) == 300, "cortar o começo em 0,7 s: o zoom continua na mesma cena, e agora começa em 0,3 s");
+                    app.undo();
+                    // janelinha de desfoque: anda junto com a imagem aproximada
+                    app.blurPart(a);
+                    Project.Clip r = com.emgn.newzeditor.model.BlurRegion.regionsOf(app.project, app.project.clip(a)).get(0);
+                    check(r.zooms != null && r.zooms.equals(app.project.clip(a).zooms), "a parte desfocada se aproxima junto");
+                    app.selectClip(a);
+                    app.showDetails(EditorApp.ZOOM_TAB);
+                    zp.remove.fire();
+                    check(app.project.clip(a).zooms == null && app.project.clip(r.id).zooms == null, "tirar o zoom tira dos dois");
+                    app.undo();
+                    app.seekTo(600);
+                    after(700, () -> {
+                        int[] frames = {0, 0};
+                        java.util.Set<Long> widths = new java.util.TreeSet<>();
+                        app.player.play();
+                        new javafx.animation.AnimationTimer() {
+                            @Override public void handle(long t) {
+                                if (app.player.positionMs() > 3300 || !app.player.isPlaying() && frames[0] > 30) {
+                                    stop();
+                                    app.player.pause();
+                                    check(frames[1] <= frames[0] / 20 && widths.size() > 10, "tocando, a imagem se aproxima e volta aos poucos (" + widths.size() + " tamanhos, " + frames[1] + " de " + frames[0] + " quadros fora da conta)");
+                                    for (int i = 0; i < 20 && !ProjectFile.toJson(app.project).equals(start); i++) app.undo();
+                                    check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z volta tudo");
+                                    after(300, () -> joinTest(AutoTest.this::nextPart));
+                                    return;
+                                }
+                                frames[0]++;
+                                if (view(a) != null) widths.add(Math.round(view(a).getWidth()));
+                                if (!zoomedRight(a)) frames[1]++;
+                            }
+                        }.start();
+                    });
+                });
+            });
+        });
+    }
+
+    /** Seis pedaços colados por cima da principal: em nenhum quadro ela aparece no meio. */
+    private void joinTest(Runnable then) {
+        String media = app.project.clips.get(0).mediaId, track = "emenda";
+        app.edit("teste: itens colados por cima", () -> {
+            Project.Track t = new Project.Track();
+            t.id = track; t.kind = Project.TrackKind.ANY;
+            long at = 500;
+            for (int i = 0; i < 6; i++) { t.clips.add(layerClip("j" + i, media, at, 7000 + 300 * i, 7000 + 300 * i + 431)); at += 431; }
+            app.project.tracks.add(t);
+        });
+        app.seekTo(0);
+        after(2500, () -> {
+            int[] n = {0, 0};
+            app.player.play();
+            new javafx.animation.AnimationTimer() {
+                @Override public void handle(long t) {
+                    long pos = app.player.positionMs();
+                    if (pos > 3300 || !app.player.isPlaying() && n[0] > 30) {
+                        stop();
+                        app.player.pause();
+                        check(n[0] > 60 && n[1] == 0, "itens colados por cima: nenhuma piscada na prévia (" + n[1] + " de " + n[0] + " quadros sem imagem)");
+                        app.undo();
+                        after(300, then);
+                        return;
+                    }
+                    if (pos < 700 || pos > 500 + 6 * 431 - 40) return;
+                    n[0]++;
+                    boolean seen = false;
+                    for (int i = 0; i < 6; i++) if (app.layers.nodeFor("j" + i) instanceof javafx.scene.image.ImageView v && v.getImage() != null && v.getOpacity() > 0.99) seen = true;
+                    if (!seen) n[1]++;
+                }
+            }.start();
+        });
+    }
+
+    /** A música abaixa sozinha quando alguém fala no vídeo. */
+    private void duckTest() {
+        line("");
+        line("ABAIXAR QUANDO ALGUÉM FALA");
+        Path mid = app.file.getParent().resolve("midia");
+        String voice = "(between(t,1,3)+between(t,6,7))*(0.35+0.65*pow(sin(PI*4*t),2))*(0.22*sin((2*PI*140*t+20*sin(2*PI*1.5*t)))+0.16*sin(2*(2*PI*140*t+20*sin(2*PI*1.5*t)))+0.12*sin(3*(2*PI*140*t+20*sin(2*PI*1.5*t))))+0.004*(random(0)-0.5)";
+        try {
+            ffmpegForTest("-f", "lavfi", "-i", "aevalsrc=" + voice.replace(",", "\\,") + ":s=48000:d=9", mid.resolve("narracao.wav").toString());
+            ffmpegForTest("-f", "lavfi", "-i", "sine=f=2000:d=12", mid.resolve("musica-teste.wav").toString());
+        } catch (IOException e) { fail("não consegui gerar os sons: " + e.getMessage()); nextPart(); return; }
+        app.edit("teste: narração e música", () -> {
+            for (String[] m : new String[][]{{"nar", "midia/narracao.wav"}, {"mus", "midia/musica-teste.wav"}}) {
+                Project.Media x = new Project.Media();
+                x.id = m[0]; x.path = m[1]; x.durationMs = m[0].equals("nar") ? 9000L : 12000L;
+                app.project.media.add(x);
+                Project.Track t = new Project.Track();
+                t.id = "faixa-" + m[0]; t.kind = Project.TrackKind.ANY;
+                t.clips.add(layerClip("som-" + m[0], m[0], 0, 0, 9000));
+                app.project.tracks.add(0, t);
+            }
+            app.project.main.muted = true; // só a narração fala
+        });
+        String start = ProjectFile.toJson(app.project);
+        app.selectClip("som-mus");
+        app.showDetails(EditorApp.AUDIO_TAB);
+        after(600, () -> {
+            AudioPanel ap = app.audioPanel;
+            check(ap.duck.isVisible() && !ap.duck.isSelected(), "no painel Áudio da música aparece Abaixar quando alguém fala");
+            ap.duck.fire();
+            check(app.project.clip("som-mus").duck != null && app.project.clip("som-mus").duck == 12, "ligar abaixa 12 dB");
+            drag(ap.duckBy, 18);
+            check(app.project.clip("som-mus").duck == 18, "a régua muda quanto abaixa");
+            waitFor(() -> !app.audio.listening() && app.audio.pendingCount() == 0, System.nanoTime(), 20, ok -> {
+                double talk = com.emgn.newzeditor.model.Decibels.of(app.audio.gainAt("som-mus", 2000)), pause = com.emgn.newzeditor.model.Decibels.of(app.audio.gainAt("som-mus", 4900)), voiceNow = com.emgn.newzeditor.model.Decibels.of(app.audio.gainAt("som-nar", 2000));
+                check(ok && Math.abs(talk + 18) < 0.1 && Math.abs(pause) < 0.1 && Math.abs(voiceNow) < 0.1,
+                        String.format(java.util.Locale.ROOT, "na fala a música fica %.1f dB, na pausa %.1f dB, e a voz não muda (%.1f dB)", talk, pause, voiceNow));
+                shot("prova-abaixar-na-fala.png");
+                after(400, () -> {
+                    app.selectClip(app.project.clips.get(0).id);
+                    check(!ap.duck.getParent().isVisible(), "no vídeo principal a opção não aparece (é ele que fala)");
+                    for (int i = 0; i < 10 && !ProjectFile.toJson(app.project).equals(start); i++) app.undo();
                     check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z volta tudo");
                     after(200, this::nextPart);
                 });
@@ -3955,8 +4221,39 @@ final class AutoTest {
                             check(Math.abs(got - expected) <= 80, "a duração do áudio é igual à da prévia");
                         } catch (IOException e) { check(false, "ler o .m4a: " + e.getMessage()); }
                     }
-                    after(300, () -> { app.exportStage.close(); nextPart(); });
+                    after(300, () -> { app.exportStage.close(); exportPartTest(); });
                 }, ExportDialog.settingsFor(q));
+            });
+        });
+    }
+
+    /** Só um pedaço do vídeo: a janela já vem com o item escolhido, recusa tempo errado, e o MP4 tem só aquilo. */
+    private void exportPartTest() {
+        app.selectClip(app.project.clips.get(1).id);
+        long from = new Timeline(app.project).clipStartMs(1);
+        ExportDialog.chooseAndExport(app);
+        after(400, () -> {
+            var sc = app.exportStage.getScene();
+            var box = (javafx.scene.control.CheckBox) sc.lookup("#exportar-pedaco");
+            var a = (javafx.scene.control.TextField) sc.lookup("#exportar-de");
+            javafx.scene.control.Button go = sc.getRoot().lookupAll(".button.primario").stream().map(n -> (javafx.scene.control.Button) n).findFirst().orElseThrow();
+            check(!box.isSelected() && a.getText().equals(Main.fmt(from)) && !go.isDisable(), "Só um pedaço vem desligado, já com o item escolhido (" + a.getText() + ")");
+            box.fire();
+            a.setText("abc");
+            boolean refused = go.isDisable();
+            a.setText("0:01");
+            check(refused && !go.isDisable(), "tempo errado não deixa exportar; certo, deixa");
+            shotOf(app.exportStage, "prova-exportar-pedaco.png");
+            after(400, () -> {
+                app.exportStage.close();
+                Path out = work.resolve("exportado").resolve("autoteste-pedaco.mp4");
+                var before = com.emgn.newzeditor.io.ProjectStatus.of(app.file);
+                ExportDialog.export(app, out, err -> {
+                    long got = err == null ? com.emgn.newzeditor.io.MediaProbe.ffprobe().durationMs(out).orElse(-1) : -1;
+                    check(err == null && Math.abs(got - 4500) <= 60, "exportou só de 0:01 a 0:05.5: " + got + " ms" + (err == null ? "" : " " + err));
+                    check(com.emgn.newzeditor.io.ProjectStatus.of(app.file) == before, "um pedaço não marca o projeto como Exportado");
+                    after(300, () -> { app.exportStage.close(); nextPart(); });
+                }, com.emgn.newzeditor.io.Exporter.Settings.auto().draft(), new long[]{1000, 5500});
             });
         });
     }

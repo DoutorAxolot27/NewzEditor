@@ -128,6 +128,14 @@ public final class ProjectValidator {
                     out.add(Problem.error(Kind.RANGE, w, "sourceOutMs (" + c.sourceOutMs
                             + ") passa da duração da mídia " + c.mediaId + " (" + dur + ")"));
                 checkColor(c.color, w, out);
+                checkZooms(c, m, w, out);
+                if (c.duck != null) {
+                    if (!(c.duck > 0 && c.duck <= Project.Clip.MAX_DUCK))
+                        out.add(Problem.error(Kind.RANGE, w, "duck precisa ficar acima de 0 e até 40 dB (veio " + c.duck + ")"));
+                    if (t.main) out.add(Problem.error(Kind.STRUCTURE, w, "\"duck\" (abaixar enquanto alguém fala) só vale nas faixas extras: na principal está a fala"));
+                    else if (m != null && MediaPaths.anyLength(m.path))
+                        out.add(Problem.error(Kind.STRUCTURE, w, "imagem não tem som: tire \"duck\""));
+                }
                 checkVolume(c.volume, com.emgn.newzeditor.model.Decibels.MAX_VOLUME, w, out);
                 if (c.voice != null) {
                     if (!Project.VoiceFx.EFFECTS.contains(c.voice.effect))
@@ -154,6 +162,10 @@ public final class ProjectValidator {
             }
             if (!t.main) checkOverlaps(t, tw, out);
         }
+
+        checkColor(p.color, "raiz", out);
+        if (p.color != null && (p.color.transparency != 0 || p.color.blur != 0))
+            out.add(Problem.error(Kind.STRUCTURE, "raiz.color", "a cor do vídeo todo não tem transparency nem blur: ponha nos trechos"));
 
         // Blocos
         Set<String> groupIds = new HashSet<>();
@@ -319,15 +331,40 @@ public final class ProjectValidator {
                     + ") passa da duração do trecho na timeline (" + c.durationMs() + ")"));
     }
 
+    /** Zooms do trecho (v15): dentro dos limites, na ordem e sem um em cima do outro. */
+    private static void checkZooms(Project.Clip c, Project.Media m, String w, List<Problem> out) {
+        if (!c.hasZooms()) return;
+        if (m != null && Project.isAudioPath(m.path))
+            out.add(Problem.error(Kind.STRUCTURE, w, "som não tem imagem: tire \"zooms\""));
+        Project.Zoom before = null;
+        for (int i = 0; i < c.zooms.size(); i++) {
+            Project.Zoom z = c.zooms.get(i);
+            String zw = w + ".zooms[" + i + "]";
+            if (z.fromMs < 0 || z.toMs <= z.fromMs)
+                out.add(Problem.error(Kind.RANGE, zw, "toMs (" + z.toMs + ") precisa ser maior que fromMs (" + z.fromMs + "), contados no arquivo original como sourceInMs"));
+            if (!(z.scale > 1 && z.scale <= Project.Zoom.MAX_SCALE))
+                out.add(Problem.error(Kind.RANGE, zw, "scale precisa ser maior que 1 e até 8 (veio " + z.scale + ")"));
+            if (!(z.x >= 0 && z.x <= 1 && z.y >= 0 && z.y <= 1))
+                out.add(Problem.error(Kind.RANGE, zw, "x e y precisam ficar entre 0 e 1 (0.5 = meio da imagem)"));
+            if ((z.inMs != null && z.inMs < 0) || (z.outMs != null && z.outMs < 0))
+                out.add(Problem.error(Kind.RANGE, zw, "inMs e outMs não podem ser negativos"));
+            if (before != null && z.fromMs < before.toMs)
+                out.add(Problem.error(Kind.RANGE, zw, "começa em " + z.fromMs + " ms, antes de o zoom anterior acabar (" + before.toMs + " ms)"));
+            before = z;
+        }
+    }
+
     private static void checkColor(Project.ColorAdjust c, String w, List<Problem> out) {
         if (c == null) return;
-        double[] v = {c.exposure, c.contrast, c.saturation, c.temperature};
-        String[] n = {"exposure", "contrast", "saturation", "temperature"};
+        double[] v = {c.exposure, c.contrast, c.saturation, c.temperature, c.vibrance, c.shadows, c.highlights, c.tint};
+        String[] n = {"exposure", "contrast", "saturation", "temperature", "vibrance", "shadows", "highlights", "tint"};
         for (int i = 0; i < v.length; i++)
             if (!(v[i] >= -100 && v[i] <= 100)) out.add(Problem.error(Kind.RANGE, w + ".color", n[i] + " precisa ficar entre -100 e 100 (veio " + v[i] + ")"));
         if (!(c.transparency >= 0 && c.transparency <= 100))
             out.add(Problem.error(Kind.RANGE, w + ".color", "transparency precisa ficar entre 0 e 100 (veio " + c.transparency + ")"));
         if (!(c.blur >= 0 && c.blur <= 100)) out.add(Problem.error(Kind.RANGE, w + ".color", "blur precisa ficar entre 0 e 100 (veio " + c.blur + ")"));
+        if (!(c.sharpness >= 0 && c.sharpness <= 100)) out.add(Problem.error(Kind.RANGE, w + ".color", "sharpness precisa ficar entre 0 e 100 (veio " + c.sharpness + ")"));
+        if (!(c.vignette >= 0 && c.vignette <= 100)) out.add(Problem.error(Kind.RANGE, w + ".color", "vignette precisa ficar entre 0 e 100 (veio " + c.vignette + ")"));
         if (!(c.sepia >= 0 && c.sepia <= 100)) out.add(Problem.error(Kind.RANGE, w + ".color", "sepia precisa ficar entre 0 e 100 (veio " + c.sepia + ")"));
         if (!(c.hue >= -180 && c.hue <= 180)) out.add(Problem.error(Kind.RANGE, w + ".color", "hue precisa ficar entre -180 e 180 (veio " + c.hue + ")"));
     }

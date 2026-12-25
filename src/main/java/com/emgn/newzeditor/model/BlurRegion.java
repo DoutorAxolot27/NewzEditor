@@ -199,6 +199,7 @@ public final class BlurRegion {
                 if (!moved && (s == null || !carry(p, c, s))) { t.clips.remove(c); changed++; continue; } // o pedaço que ela borrava foi apagado
             } else if (fits(before, c0)) trim(p, c);
             if (fresh || sameImage(c0.tf(), s0.tf())) c.transform = onto(s.tf(), c.tf().crop);
+            zoomWith(p, c, s);
             Project.Track now = p.trackOf(c);
             boolean under = p.tracks.indexOf(now) <= p.tracks.indexOf(p.trackOf(s)); // o original subiu de faixa: ela sobe junto
             if (state(c).equals(was) && !under) continue;
@@ -213,7 +214,24 @@ public final class BlurRegion {
     private static String state(Project.Clip c) {
         Project.Transform t = c.tf();
         return c.mediaId + "|" + c.timelineStartMs + "|" + c.sourceInMs + "|" + c.sourceOutMs + "|" + c.speed + "|" + t.x + "|" + t.y + "|" + t.scale + "|"
-                + t.rotation + "|" + t.flipH + t.flipV + "|" + Arrays.toString(t.hasCorners() ? t.corners : null) + "|" + Arrays.toString(t.crop);
+                + t.rotation + "|" + t.flipH + t.flipV + "|" + Arrays.toString(t.hasCorners() ? t.corners : null) + "|" + Arrays.toString(t.crop) + "|" + zooms(c);
+    }
+
+    private static String zooms(Project.Clip c) {
+        StringBuilder s = new StringBuilder();
+        if (c.hasZooms()) for (Project.Zoom z : c.zooms) s.append(z).append(z.x).append(',').append(z.y).append(',').append(z.in()).append(',').append(z.out()).append(';');
+        return s.toString();
+    }
+
+    /** A janelinha se aproxima junto com a imagem que ela borra (os mesmos zooms, nos mesmos instantes). */
+    private static void zoomWith(Project p, Project.Clip c, Project.Clip s) {
+        if (!c.hasZooms() && !s.hasZooms()) return;
+        if (s.hasZooms() && isImage(p, s)) { // imagem parada: o tempo dela é inventado, então passa a contar igual ao do original
+            long len = c.sourceOutMs - c.sourceInMs;
+            c.sourceInMs = Math.max(0, s.sourceInMs + c.timelineStartMs - new Timeline(p).clipStartMs(s.id));
+            c.sourceOutMs = c.sourceInMs + len;
+        }
+        c.zooms = Project.Zoom.copy(s.zooms);
     }
 
     /** A janelinha de antes que deu origem a esta (mesma mídia e mesmo recorte, com um pedaço em comum do original). */

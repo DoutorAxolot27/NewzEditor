@@ -99,7 +99,10 @@ Com o cursor numa caixa de texto, as teclas sem Ctrl escrevem normalmente; só o
 
 | Mais | O que faz |
 | --- | --- |
-| Exportar MP4 (Ctrl+E) | Gera um MP4 igual à prévia, com todas as faixas (vídeo e imagem por cima, música, texto animado) e as legendas no vídeo, em `exportado\`. Mostra o progresso; no fim, "Abrir vídeo" ou "Mostrar na pasta". Exporta o que está na prévia, mesmo sem salvar. |
+| Exportar MP4 (Ctrl+E) | Gera um MP4 igual à prévia, com todas as faixas (vídeo e imagem por cima, música, texto animado) e as legendas no vídeo, em `exportado\`. Mostra o progresso; no fim, "Abrir vídeo" ou "Mostrar na pasta". Exporta o que está na prévia, mesmo sem salvar. "Só um pedaço" exporta de um tempo até outro; o teste rápido fica sempre em `exportado\`, com "-teste" no nome. |
+| Cor do vídeo todo | No painel Cores, "Vídeo todo" vale para todos os trechos; o trecho que tem cor própria usa a dele. "Minhas cores" guarda uma cor com nome para usar em qualquer projeto. |
+| Zoom | No painel Zoom, "Pôr zoom na agulha": a imagem se aproxima, fica e volta. Cortar o trecho não tira o zoom da cena. |
+| Abaixar quando alguém fala | No painel Áudio de uma música: ela desce sozinha nas falas e volta depois. |
 | Salvar | Valida antes. Se um corte ou legenda estiver errado, não grava e aponta o item. |
 | Rodapé | "Sem problemas" ou a contagem de erros e avisos. Clique para abrir a lista. |
 | Copiar pedido para IA | Copia regras, mídias com duração e o JSON atual para colar no Claude ou no GPT. |

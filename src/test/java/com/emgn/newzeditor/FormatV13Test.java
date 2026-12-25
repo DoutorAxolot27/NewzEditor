@@ -37,9 +37,9 @@ class FormatV13Test {
         assertTrue(pr.stream().noneMatch(Problem::isError), pr.toString());
         assertArrayEquals(new double[]{0.7, 0.05, 0.05, 0.8}, p.clip("b1").transform.crop, 1e-9);
         String out = ProjectFile.toJson(p);
-        assertTrue(out.contains("\"crop\"") && out.contains("\"formatVersion\": 14"), out);
+        assertTrue(out.contains("\"crop\"") && out.contains("\"formatVersion\": 15"), out);
         assertEquals(out, ProjectFile.toJson(ProjectFile.parse(out, new ArrayList<>())));
-        assertTrue(FormatV2Test.schema(FormatV14Test.SCHEMA).validate(new ObjectMapper().readTree(out)).isEmpty(), "o que o editor grava segue o esquema v14");
+        assertTrue(FormatV2Test.schema(FormatV15Test.SCHEMA).validate(new ObjectMapper().readTree(out)).isEmpty(), "o que o editor grava segue o esquema v14");
         // só na v13
         String inV12 = FormatV2Test.problems(json.replace("\"formatVersion\":13", "\"formatVersion\":12")).toString();
         assertTrue(inV12.contains("crop"), inV12);

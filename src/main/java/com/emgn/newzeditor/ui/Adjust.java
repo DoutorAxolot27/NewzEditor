@@ -106,6 +106,27 @@ final class Adjust {
         return b;
     }
 
+    /** O mesmo, com o normal que muda (no painel Cores, o ↺ volta para a cor do vídeo todo, se ele tem uma). Depois de mudar o normal: {@link #look}. */
+    static Button reset(Slider s, java.util.function.DoubleSupplier normal, DoubleFunction<String> fmt, Runnable r) {
+        Button b = reset("", r);
+        Runnable look = () -> {
+            double to = normal.getAsDouble();
+            b.setVisible(isDifferent(s) || Math.abs(s.getValue() - to) > 1e-3);
+            String tip = t("Voltar só este ajuste para {0}", fmt.apply(to));
+            b.getTooltip().setText(tip);
+            b.setAccessibleText(tip);
+        };
+        s.valueProperty().addListener((o, x, y) -> look.run());
+        s.getProperties().addListener((MapChangeListener<Object, Object>) c -> look.run());
+        s.getProperties().put("newz-zerar", b);
+        s.setUserData(look);
+        look.run();
+        return b;
+    }
+
+    /** Confere de novo se o ↺ desta régua aparece. */
+    static void look(Slider s) { if (s.getUserData() instanceof Runnable r) r.run(); }
+
     /** O ↺ desta régua (para o autoteste). */
     static Button resetOf(Slider s) { return (Button) s.getProperties().get("newz-zerar"); }
 

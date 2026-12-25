@@ -140,7 +140,7 @@ final class LayerPlayer {
     // ---------- projeto ----------
 
     void setProject(Project p, Path dir, Set<String> solo) {
-        if (!Objects.equals(dir, this.dir)) { closeAll(); images.clear(); }
+        if (!Objects.equals(dir, this.dir)) { closeAll(); images.clear(); painted.clear(); }
         this.project = p;
         this.dir = dir;
         this.solo = solo;
@@ -270,7 +270,7 @@ final class LayerPlayer {
     private boolean continues(Project.Clip a, Project.Clip b) {
         return a.mediaId.equals(b.mediaId) && a.speed() == b.speed() && Math.abs(a.sourceOutMs - b.sourceInMs) <= 2
                 && Math.abs(a.timelineStartMs + a.durationMs() - b.timelineStartMs) <= 2
-                && Exporter.previewColorFilters(a.color, 720).equals(Exporter.previewColorFilters(b.color, 720));
+                && Exporter.previewColorFilters(project.shownColor(a), 720).equals(Exporter.previewColorFilters(project.shownColor(b), 720));
     }
 
     /** Mostra o quadro do instante na camada. Devolve true se, parado, ainda falta chegar alguma coisa. */
@@ -321,7 +321,7 @@ final class LayerPlayer {
         ColorEffect.apply(layer.image, effect);
         layer.box.setOpacity(c.fadeGain(in)); // some e deixa ver o que está embaixo
         layer.activeId = c.id;
-        if (frame != null) frame.apply(layer.image, c.transform);
+        if (frame != null) frame.apply(layer.image, c.transform, c.zoomAt(in));
         layer.box.setVisible(true);
     }
 
@@ -331,7 +331,25 @@ final class LayerPlayer {
         Image img = f == null ? null : MediaPaths.fxShows(f.toString()) ? images.computeIfAbsent(f, this::openStill)
                 : animatedFor(c, f).at(c.sourceInMs + c.toSource(in));
         if (img == null) { layer.hide(); return; } // sem arquivo, ou os quadros do GIF ainda estão chegando
-        show(layer, c, img, c.color, in);
+        Project.ColorAdjust color = project.shownColor(c);
+        if (ColorPixels.needed(color)) { show(layer, c, painted(c, img, color), new Project.ColorAdjust().withBlurAndOpacity(color), in); return; }
+        show(layer, c, img, color, in);
+    }
+
+    /** Quadros de imagem e GIF já pintados (cores da v15, que o JavaFX não faz sozinho). */
+    private record Painted(Image from, Project.ColorAdjust color, Image to) {}
+    private final Map<String, java.util.List<Painted>> painted = new HashMap<>();
+    private static final int PAINTED_FRAMES = 40;
+
+    private Image painted(Project.Clip c, Image img, Project.ColorAdjust color) {
+        if (img.getProgress() < 1 || img.isError()) return img; // ainda abrindo
+        java.util.List<Painted> all = painted.computeIfAbsent(c.id, k -> new java.util.ArrayList<>());
+        if (!all.isEmpty() && !all.get(0).color.equals(color)) all.clear();
+        for (Painted p : all) if (p.from == img) return p.to;
+        Image to = ColorPixels.render(img, color);
+        if (all.size() >= PAINTED_FRAMES) all.remove(0);
+        all.add(new Painted(img, color.copy(), to));
+        return to;
     }
 
     private Image openStill(Path f) {
@@ -482,8 +500,11 @@ final class LayerPlayer {
     /** Largura do vídeo do trecho na tela agora, em pontos do monitor. */
     private double screenWidth(Project.Clip c, Path original) {
         javafx.stage.Window win = host.getScene() == null ? null : host.getScene().getWindow();
-        return fitWidth(original) * (c.transform == null ? 1 : Math.abs(c.transform.scale)) * (win == null ? 1 : win.getOutputScaleX());
+        return fitWidth(original) * (c.transform == null ? 1 : Math.abs(c.transform.scale)) * mostZoom(c) * (win == null ? 1 : win.getOutputScaleX());
     }
+
+    /** O maior zoom do trecho: os quadros já vêm com detalhe para ele. */
+    static double mostZoom(Project.Clip c) { return c.hasZooms() ? c.zooms.stream().mapToDouble(z -> z.scale).max().orElse(1) : 1; }
 
     /** Largura dos quadros a ler: a do trecho na tela, de 160 em 160 (vídeo pequeno no canto custa pouco). */
     private int readWidth(Project.Clip c, Path original) {
@@ -498,8 +519,9 @@ final class LayerPlayer {
 
     /** Cores do trecho em filtros do ffmpeg. O desfoque é medido na altura do quadro do vídeo final, como no MP4. */
     private String colorsFor(Project.Clip c, Path original, int width) {
-        if (c.color == null) return "";
-        return Exporter.previewColorFilters(c.color, (int) Math.round(frameHeight() * width / fitWidth(original) / 4) * 4);
+        Project.ColorAdjust color = project.shownColor(c);
+        if (color == null) return "";
+        return Exporter.previewColorFilters(color, (int) Math.round(frameHeight() * width / fitWidth(original) / 4) * 4);
     }
 
     // ---------- arquivos ----------
