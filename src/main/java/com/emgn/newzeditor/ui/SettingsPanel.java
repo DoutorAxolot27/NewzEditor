@@ -68,6 +68,8 @@ final class SettingsPanel {
         syncing = false;
     }
 
+    StoragePanel storage;
+
     private void build() {
         root.getChildren().clear();
         Label title = new Label(t("CONFIGURAÇÕES"));
@@ -132,32 +134,9 @@ final class SettingsPanel {
         root.getChildren().add(group(t("Ao importar"),
                 row(t("Vídeo com vários áudios"), audios), row(t("Arquivo de outra pasta"), importing), importHint, app.audioFollowsBox()));
 
-        // ---- pasta dos vídeos exportados (vazia = exportado/ dentro de cada projeto)
-        Label exportPath = new Label();
-        exportPath.setId("config-pasta-exportados");
-        exportPath.setWrapText(true);
-        Runnable showExport = () -> {
-            java.nio.file.Path f = com.emgn.newzeditor.io.Exporter.exportFolderPref();
-            exportPath.setText(f == null ? t("Padrão: a última pasta em que você salvou um vídeo (na primeira vez, a pasta Vídeos)") : f.toString());
-        };
-        showExport.run();
-        Button pick = new Button(t("Escolher pasta…"));
-        pick.setOnAction(e -> {
-            javafx.stage.DirectoryChooser dc = new javafx.stage.DirectoryChooser();
-            dc.setTitle(t("Pasta dos vídeos exportados"));
-            java.nio.file.Path cur = com.emgn.newzeditor.io.Exporter.exportFolderPref();
-            dc.setInitialDirectory(com.emgn.newzeditor.io.StartFolder.pick(cur == null ? "" : cur.toString(), null, com.emgn.newzeditor.io.StartFolder.videos()).toFile());
-            java.io.File f = dc.showDialog(app.stage);
-            if (f == null) return;
-            EditorApp.PREFS.put(com.emgn.newzeditor.io.Exporter.PREF_FOLDER, f.getAbsolutePath());
-            showExport.run();
-        });
-        Button byProject = new Button(t("Padrão"));
-        byProject.setOnAction(e -> { EditorApp.PREFS.remove(com.emgn.newzeditor.io.Exporter.PREF_FOLDER); showExport.run(); });
-        Label exportHint = new Label(t("Só o vídeo pronto vai para esta pasta; o teste rápido fica em exportado/, na pasta do projeto. Os arquivos de trabalho também ficam no projeto e são apagados no fim."));
-        exportHint.setWrapText(true);
-        exportHint.getStyleClass().add("dica");
-        root.getChildren().add(group(t("Pasta dos vídeos exportados"), exportPath, new HBox(6, pick, byProject), exportHint));
+        // ---- onde ficam os arquivos: cada coisa no disco que você escolher
+        storage = new StoragePanel(app);
+        root.getChildren().add(group(t("Onde ficam os arquivos"), storage.node()));
 
         // ---- desempenho (PC fraco ou forte)
         String[] perfCodes = {"auto", "leve", "normal", "maximo"};
@@ -215,14 +194,11 @@ final class SettingsPanel {
         liveHint.getStyleClass().add("dica");
         root.getChildren().add(group(t("IA"), live, liveHint));
 
-        // ---- atalhos e pastas
+        // ---- atalhos
         Button keys = new Button(t("Ver e trocar atalhos do teclado"));
         keys.setOnAction(e -> app.toggleHelp());
         keys.setMaxWidth(Double.MAX_VALUE);
-        Label folder = new Label(t("Novos projetos ficam em {0}", app.projectsFolder()));
-        folder.setWrapText(true);
-        folder.getStyleClass().add("dica");
-        root.getChildren().add(group(t("Teclado e pastas"), keys, folder));
+        root.getChildren().add(group(t("Teclado"), keys));
 
         root.getChildren().add(credit());
     }

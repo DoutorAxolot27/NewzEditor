@@ -3,6 +3,7 @@ package com.emgn.newzeditor.ui;
 import com.emgn.newzeditor.Main;
 import com.emgn.newzeditor.model.Timeline;
 import javafx.animation.AnimationTimer;
+import javafx.animation.PauseTransition;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Cursor;
@@ -24,6 +25,7 @@ import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
 import javafx.stage.Screen;
 import javafx.stage.Stage;
+import javafx.util.Duration;
 
 import static com.emgn.newzeditor.Idioma.t;
 
@@ -43,6 +45,7 @@ final class FullScreen {
     private final Canvas bar = new Canvas(400, 22);
     private VBox controls;
     private Stage stage;
+    private javafx.geometry.Rectangle2D monitor;
     private boolean closed, draggingBar, started;
     private long lastMoveNs = System.nanoTime();
 
@@ -118,17 +121,30 @@ final class FullScreen {
         stage.setTitle(t("Ver em tela cheia"));
         Screen at = Screen.getScreensForRectangle(app.stage.getX(), app.stage.getY(), Math.max(1, app.stage.getWidth()), Math.max(1, app.stage.getHeight()))
                 .stream().findFirst().orElse(Screen.getPrimary());
-        stage.setX(at.getVisualBounds().getMinX() + 40);
-        stage.setY(at.getVisualBounds().getMinY() + 40);
-        Scene sc = new Scene(root, 960, 620, Color.BLACK);
+        // uma janela comum, sem bordas, do tamanho do monitor. A tela cheia do JavaFX fica "sempre no topo" no Windows:
+        // com ela, o Alt+Tab não trazia nenhum outro programa para a frente
+        stage.initStyle(javafx.stage.StageStyle.UNDECORATED);
+        javafx.geometry.Rectangle2D all = monitor = at.getBounds();
+        stage.setX(all.getMinX());
+        stage.setY(all.getMinY());
+        stage.setWidth(all.getWidth());
+        stage.setHeight(all.getHeight());
+        Scene sc = new Scene(root, all.getWidth(), all.getHeight(), Color.BLACK);
         sc.getStylesheets().add(EditorApp.class.getResource("/newzeditor.css").toExternalForm());
         sc.addEventFilter(KeyEvent.KEY_PRESSED, this::handleKey);
         stage.setScene(sc);
-        stage.setFullScreenExitHint(t("Esc ou F para sair da tela cheia"));
-        stage.setFullScreenExitKeyCombination(javafx.scene.input.KeyCombination.NO_MATCH);
-        stage.setFullScreen(true);
+        stage.getIcons().setAll(app.stage.getIcons());
         stage.setOnCloseRequest(e -> { e.consume(); close(); });
         stage.show();
+        Label hint = new Label(t("Esc ou F para sair da tela cheia"));
+        hint.setMouseTransparent(true);
+        hint.setStyle("-fx-background-color: rgba(12,12,16,0.78); -fx-background-radius: 8; -fx-padding: 10 18; -fx-text-fill: white; -fx-font-size: 16px;");
+        StackPane.setAlignment(hint, Pos.TOP_CENTER);
+        StackPane.setMargin(hint, new Insets(40, 0, 0, 0));
+        root.getChildren().add(hint);
+        PauseTransition gone = new PauseTransition(Duration.seconds(3));
+        gone.setOnFinished(e -> root.getChildren().remove(hint));
+        gone.play();
     }
 
     /** Teclas da tela cheia (o editor pergunta aqui antes dos atalhos dele). true = era daqui. */
@@ -215,7 +231,7 @@ final class FullScreen {
 
     /** Só para o autoteste. */
     Stage stageForTest() { return stage; }
-    boolean fullScreenForTest() { return stage != null && stage.isShowing() && stage.isFullScreen(); }
+    boolean fullScreenForTest() { return stage != null && stage.isShowing() && stage.getWidth() >= monitor.getWidth() - 1 && stage.getHeight() >= monitor.getHeight() - 1; }
     boolean controlsForTest() { return controls.isVisible(); }
     void mouseIdleForTest() { lastMoveNs = System.nanoTime() - HIDE_NANOS; }
 }

@@ -261,7 +261,7 @@ No NewzEditor (Java):
       `row(...)`: o ≠ e o ↺ já vêm juntos.
     - **Tradução** (ideia do usuário em 23/12/2026): a tela já tem português, inglês e espanhol. Falta decidir se é traduzir a
       legenda do vídeo; antes disso o editor precisaria escrever a legenda sozinho a partir da fala.
-    - **Escolher o disco de cada coisa** (pedido em 24/12/2026; em 25/12 ele pediu para só anotar). Exemplo dele: não encher o C,
+    - **Escolher o disco de cada coisa** (pedido em 24/12/2026; FEITO em 28/12, item 15, 1.2). Exemplo dele: não encher o C,
       arquivos no disco Z e vídeos exportados no G.
       - Já existe: Configurações > Pasta dos vídeos exportados (`Exporter.PREF_FOLDER`); o instalador deixa escolher a pasta do
         programa; ao importar, "Usar de onde está" não copia a mídia.
@@ -281,6 +281,89 @@ No NewzEditor (Java):
     - Zoom no trecho (painel Zoom, tecla Z), preso ao arquivo original: acompanha o corte. Emenda de itens por cima sem piscar.
     - A música abaixa sozinha quando alguém fala.
     - Exportar só um pedaço, teste fora da pasta dos vídeos prontos, uma exportação de cada vez e aviso de falta de memória.
+
+15. **Lista de 28/12/2026 (etapa 1 FEITA em 28/12, (56); faltam as etapas 2 a 6, nesta ordem).** Pedidos do usuário editando na 0.4.0. Ele pediu para anotar e
+    organizar primeiro. "Causa" = visto no código ou nos diários; "a conferir" = palpite, reproduzir antes de mexer.
+
+    **Etapa 1 — Disco cheio e travadas (é o que impede de trabalhar): FEITA**
+    - [x] **1.1 O editor enche o disco.** Medido em 28/12: 34 GB na pasta de projetos, 28 GB são arquivos de trabalho que o editor
+      refaz sozinho: cópias leves da prévia 19,2 GB (`.newz-cache/previa`) e som pronto 8,7 GB (`.newz-cache/pcm`, sem compressão:
+      uns 11,5 MB por minuto de cada som; um vídeo de 80 min com 2 áudios passa de 1,8 GB). Fazer: limpeza sozinha (projeto já
+      exportado ou parado há dias, com um limite total), botão "Liberar espaço" nas Configurações mostrando quantos GB, e som
+      menor. Nunca apagar `recuperar-*` (o que não foi salvo).
+      Em 28/12, com o ok dele, `previa` e `pcm` foram esvaziadas à mão (27,9 GB). Isso não resolve: cada projeto aberto refaz as
+      cópias dele e o disco volta a encher até esta parte ficar pronta.
+      Feito: limpeza sozinha (exportado e parado há 2 dias, qualquer um parado há 14, e o limite, 10 GB de fábrica), botão "Liberar
+      espaço" e som pronto comprimido sem perda (`io/WorkFiles.java`, `io/PackedSound.java`).
+    - [x] **1.2 Escolher o disco de cada coisa:** é o pedido do item 13, que agora ficou urgente. Os arquivos de trabalho também
+      precisam poder ficar em outro disco.
+      Em 28/12 ele disse que queria mudar tudo para o disco Z. Sem os arquivos de trabalho, a pasta de projetos tem 5,4 GB.
+      Feito: grupo "Onde ficam os arquivos" nas Configurações. Quem leva os projetos para o Z é ele, por lá. O lugar de cada coisa
+      fica também em `onde-ficam.json`, na raiz do editor, para a IA achar os projetos.
+    - [x] **1.3 Aviso de disco cheio.** Apareceram "No space left on device" (texto do ffmpeg, ao separar os áudios, uma janela por
+      vídeo) e "Espaço insuficiente no disco" (ao salvar). Fazer: conferir o espaço antes, um aviso só, em português, com o disco,
+      quanto falta e o botão "Liberar espaço". Salvar o projeto tem que ter prioridade sobre os arquivos de trabalho.
+    - [x] **1.4 Janela parada 15 s** (`travadas.log`, 27/12 às 17:03). Causa: `Recovery.generation()` divide a mesma trava com
+      `Recovery.write`, que grava no disco; com o disco lento ou cheio, a janela espera (`EditorApp.guardSoon`). Usar um número
+      atômico, sem trava. É uma parte das "travadinhas"; olhar as outras do diário.
+      Feito; a outra do diário era o menu inicial lendo a lista de projetos (1,4 s ao abrir), que agora é lida fora da janela.
+    - [x] **1.5 Vídeo de 80 min sem onda e sem miniaturas, e miniatura que falta com muitos arquivos.** Causa provável, o disco cheio:
+      em `MediaCache.loadWave` a onda já pronta é jogada fora se não der para gravar, e `loadThumbs` guarda lista vazia. A falha
+      nunca é tentada de novo até reabrir. Fazer: usar o que ficou pronto mesmo sem gravar, tentar de novo, mostrar "preparando".
+      Provar com um vídeo de 80 min de verdade (gerado), com e sem espaço no disco.
+    - [x] **1.6 "Não consegui mandar para a Lixeira… feche programas que estejam usando".** Quem segura é o próprio editor. Causa: o som
+      pronto fica mapeado na memória (`AudioEngine`, `ch.map`), e no Windows isso prende o arquivo; `showHome` não solta o som nem os
+      leitores da prévia. Fazer: soltar tudo ao voltar ao início (som, `FrameReader`, ffmpeg de fundo) e só então mandar.
+
+    **Etapa 2 — Cortar, arrastar e inserir na timeline**
+    - [ ] **2.1 Cortar só o escolhido.** Com algo selecionado, a tesoura (S) corta só a seleção e o que está vinculado a ela (vídeo e o
+      áudio dele), nada mais. Sem seleção, corta tudo, como hoje. Causa: `splitAtCursor` chama `split(null)` e ignora a seleção; só o
+      Alt+S olha para ela. Vale para vários itens escolhidos.
+    - [ ] **2.2 A timeline volta sozinha para a agulha.** Com a agulha parada, ele quer andar por qualquer lugar da timeline sem a tela
+      pular. Causa: `TimelineView.setPosition` puxa a tela até a agulha sempre que ela está fora da vista, mesmo com o vídeo parado
+      (o comentário diz "tocando", mas o código não confere). A conferir: se é este o "acaba bugando e o vídeo volta".
+    - [ ] **2.3 Mover entre camadas sem criar camada nova no caminho.** Ele tentou pôr uma música no lugar e ela ficava indo para cima e
+      para baixo. Causa: em `ClipEdit` (MOVE), cair em cima de outro item cria uma faixa nova já durante o arrasto. Fazer: marcar a
+      camada debaixo do mouse e deixar escolher; se estiver ocupada, encaixar no espaço livre mais perto dela; camada nova só se soltar
+      fora das que existem.
+    - [ ] **2.4 Inserir na principal empurra o que vem depois.** Vídeo posto na principal: tudo depois dele anda junto, nas camadas de
+      cima e de baixo (músicas, textos, efeitos, legendas, marcadores). Item posto em outra camada (um título, por exemplo) não
+      empurra nada. Hoje só andam a principal, as legendas dela e o áudio vinculado. Perguntar: apagar da principal também deve puxar
+      tudo? (hoje isso é o Shift+Delete). Item que atravessa o ponto da inserção: decidir se fica ou se divide.
+    - [ ] **2.5 Som ou vídeo que passa do fim do arquivo: cortar sozinho.** Hoje dá "ERRO … sourceOutMs (162158) passa da duração da
+      mídia (133759)" e o item fica vermelho. Fazer: ao abrir, trocar de mídia ou recarregar, encurtar até onde o arquivo vai e avisar.
+
+    **Etapa 3 — Tamanho e zoom da timeline**
+    - [ ] **3.1 Ctrl+rodinha afasta mais que "tudo na tela".** O vídeo pode ficar menor que a largura da timeline. Causa: `zoomAt` não
+      deixa passar de `fitPx()`.
+    - [ ] **3.2 A área da timeline cresce e não volta.** Causa: `rowScaleChanged` sobe a divisória quando as faixas crescem e nunca
+      desce; `applyDividers` mexe de novo quando a janela muda de tamanho. Fazer: o tamanho que ele escolheu manda; se crescer
+      sozinha, volta sozinha.
+    - [ ] **3.3 Lugar de puxar muito fino.** A divisória entre a prévia e a timeline (e as dos lados) precisa de uma área maior para
+      pegar, uns 10 a 12 px, com o cursor certo e uma marquinha, nos três temas.
+
+    **Etapa 4 — Biblioteca**
+    - [ ] **4.1 Escolher vários arquivos e arrastar todos de uma vez** para a timeline (Ctrl, Shift e Ctrl+A), entrando um depois do
+      outro na ordem da lista. Hoje a lista só escolhe um. Vale para Mídias e Pastas.
+    - [ ] **4.2 Áudio separado não aparece na biblioteca,** só na timeline (foi uma das duas opções dele; a outra era apagar junto).
+      Fazer as duas: esconder, e ao tirar o vídeo da biblioteca tirar também os áudios separados dele. Já existe `LinkedAudio.splitsOf`.
+      Precisa de um jeito de pôr o áudio de volta se ele for apagado da timeline.
+    - [ ] **4.3 Bagunça com muitos arquivos:** vídeos e áudios misturados fora da ordem (cada áudio entra quando fica pronto) e um vídeo
+      cujo áudio nunca apareceu (a conferir: disco cheio). Ordem fixa, a da importação.
+
+    **Etapa 5 — Desfoque de uma parte**
+    - [ ] **5.1 Dá para esticar e encurtar o desfoque na timeline.** A conferir: `BlurRegion.follow` acaba com ele no fim do trecho que
+      borra e pode desfazer o ajuste das bordas.
+    - [ ] **5.2 Desfoque fácil de reconhecer na timeline:** azul, escrito "Desfoque", em vez da miniatura e do nome do vídeo.
+
+    **Etapa 6 — Velocidade até 100x.** Hoje o máximo é 4x (`Project.Clip.MAX_SPEED`, `ProjectValidator`, `SpeedPanel.PRESETS`). Régua que
+    continue boa de usar perto de 1x. Muda o formato (versão nova, porque o editor antigo recusa). Conferir a prévia pulando quadros,
+    o som (`atempo` em cadeia; talvez mudo acima de certa velocidade) e o MP4.
+
+    **Depois da versão 1.0 (nesta ordem):** vídeo de apresentação; Mac e Linux; celular. Ele quer os ports junto com a 1.0 ou logo
+    depois. Hoje presos ao Windows: `ajudantes/SomDoPC.cs`, `WindowChrome`, fontes e emoji do Windows, o instalador e o ffmpeg que vai junto.
+
+    **Não é defeito:** "3 horas de vídeo" era 3 min 20 s (`3:20.316`); ele mesmo disse para ignorar.
 
 ## Decisões tomadas
 

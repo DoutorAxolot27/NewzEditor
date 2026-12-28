@@ -1,7 +1,6 @@
 package com.emgn.newzeditor.io;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -29,6 +28,8 @@ public final class PreviewCopies {
     public interface Listener {
         void started(Path original);
         void finished(Path original, boolean ok);
+        /** A cópia não cabe no disco: a prévia usa o original, e ela é tentada de novo depois. */
+        default void noRoom(Path original, DiskSpace.FullException why) { }
     }
 
     private final Consumer<Runnable> fx;
@@ -38,6 +39,11 @@ public final class PreviewCopies {
     private final Map<Path, Path> old = new ConcurrentHashMap<>();
     private final Set<Path> pending = ConcurrentHashMap.newKeySet();
     private final Set<Path> failed = ConcurrentHashMap.newKeySet();
+    /** As que não couberam no disco, e quando. */
+    private final Map<Path, Long> noRoom = new ConcurrentHashMap<>();
+    private static final long TRY_AGAIN_NANOS = 60_000_000_000L;
+    /** Sobe quando o projeto fecha: uma cópia que estava sendo feita para ele não conta mais. */
+    private volatile int session;
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "copias-previa");
         t.setDaemon(true);
@@ -52,12 +58,32 @@ public final class PreviewCopies {
 
     /** Pasta do projeto aberto (o cache fica em {@code .newz-cache/previa/} dentro dela). */
     public void setProjectDir(Path projectDir) {
-        Path c = projectDir == null ? null : projectDir.resolve(".newz-cache").resolve("previa");
-        if (c != null && c.equals(cacheDir)) return;
+        Path c = projectDir == null ? null : WorkFolder.of(projectDir).resolve("previa");
+        if (java.util.Objects.equals(c, cacheDir)) return;
+        session++;
         cacheDir = c;
         ready.clear();
         old.clear();
         failed.clear();
+        noRoom.clear();
+        pending.clear();
+    }
+
+    /** O projeto fechou: esquece as cópias dele e o que ainda ia ser feito (quem para o ffmpeg é {@link Background#stopAll}). */
+    public void release() { setProjectDir(null); }
+
+    /** Abriu espaço no disco: as que não couberam podem ser pedidas de novo já. */
+    public void retryFull() { noRoom.clear(); }
+
+    /** Apaga (por fora) as cópias de mídias que o projeto não usa mais há dias. {@code originals} = as mídias dele. */
+    public void dropUnused(List<Path> originals) {
+        Path dir = cacheDir;
+        if (dir == null) return;
+        worker.submit(() -> {
+            Set<String> keys = new java.util.HashSet<>();
+            for (Path f : originals) try { keys.add(MediaCache.key(f)); } catch (IOException e) { return; } // disco da mídia desligado: não mexe
+            WorkFiles.dropUnused(dir.getParent(), "previa", keys);
+        });
     }
 
     public static boolean isAudio(Path original) {
@@ -122,16 +148,36 @@ public final class PreviewCopies {
 
     /** Pede a cópia (uma vez por arquivo). Ao terminar, avisa a tela. */
     public void request(Path original) {
+        Long full = original == null ? null : noRoom.get(original);
+        if (full != null && System.nanoTime() - full < TRY_AGAIN_NANOS) return;
         if (original == null || failed.contains(original) || pending.contains(original) || hasCopy(original) || !pending.add(original)) return;
         Path plain = target(original);
         if (plain == null) { pending.remove(original); return; }
+        int now = session;
         fx.accept(() -> listener.started(original));
         worker.submit(() -> {
+            if (now != session) return;
             Path out = !isAudio(original) && VideoTraits.of(original).alpha() ? withAlpha(plain) : plain;
-            boolean ok = make(original, out);
+            boolean ok;
+            DiskSpace.FullException full0 = null;
+            try {
+                ok = make(original, out, () -> now != session);
+            } catch (DiskSpace.FullException e) {
+                ok = false;
+                full0 = e;
+            }
+            if (now != session) return;
             pending.remove(original);
+            noRoom.remove(original);
+            if (full0 != null) {
+                noRoom.put(original, System.nanoTime());
+                DiskSpace.FullException why = full0;
+                fx.accept(() -> listener.noRoom(original, why));
+                return;
+            }
+            boolean done = ok;
             if (ok) ready.put(original, out); else failed.add(original);
-            fx.accept(() -> listener.finished(original, ok));
+            fx.accept(() -> listener.finished(original, done));
             if (ok) dropOld(original);
         });
     }
@@ -198,27 +244,24 @@ public final class PreviewCopies {
         return cmd;
     }
 
-    /** Roda em prioridade baixa: quem está tocando o vídeo vem primeiro. */
-    private static boolean run(List<String> cmd, Path part) throws IOException, InterruptedException {
-        Process p = Background.start(new ProcessBuilder(cmd).redirectErrorStream(true));
-        try (InputStream in = p.getInputStream()) {
-            in.transferTo(java.io.OutputStream.nullOutputStream());
-            return p.waitFor() == 0 && Files.isRegularFile(part) && Files.size(part) > 0;
-        } finally {
-            p.destroyForcibly(); // o editor fechou no meio
-        }
+    /** Roda em prioridade baixa: quem está tocando o vídeo vem primeiro. Para sozinho antes de encher o disco. */
+    private static boolean run(List<String> cmd, Path part, java.util.function.BooleanSupplier stop) throws IOException, InterruptedException {
+        return Background.run(cmd, part, WorkFolder.KEEP_FREE / 2, 5 * Background.STALL_MS, stop) && Files.isRegularFile(part) && Files.size(part) > 0;
     }
 
-    private static boolean make(Path original, Path out) {
+    /** @param stop o projeto fechou no meio: não tenta de novo do outro jeito */
+    private static boolean make(Path original, Path out, java.util.function.BooleanSupplier stop) throws DiskSpace.FullException {
         Path part = out.resolveSibling(out.getFileName() + ".part");
         try {
-            Files.createDirectories(out.getParent());
             // disco quase cheio: a prévia fica com o original (a cópia de 20 min ocupa uns 1,5 GB)
-            if (Files.getFileStore(out.getParent()).getUsableSpace() < 4L << 30) return false;
+            long size = Math.min(4L << 30, Files.size(original));
+            if (!WorkFolder.room(out, size, WorkFolder.KEEP_FREE)) throw new DiskSpace.FullException(out, size + WorkFolder.KEEP_FREE, DiskSpace.free(out));
+            Files.createDirectories(out.getParent());
             Background.awaitQuick(60_000); // primeiro o som e as miniaturas: a cópia pode levar minutos
             boolean gpu = !isAudio(original) && Exporter.gpuAvailable();
             VideoTraits traits = isAudio(original) ? VideoTraits.NONE : VideoTraits.of(original);
-            if (!run(command(original, part, gpu, traits, true), part) && !run(command(original, part, gpu, traits, false), part)) {
+            if (stop.getAsBoolean()) return false;
+            if (!run(command(original, part, gpu, traits, true), part, stop) && (stop.getAsBoolean() || !run(command(original, part, gpu, traits, false), part, stop))) {
                 Files.deleteIfExists(part);
                 return false;
             }
@@ -226,6 +269,7 @@ public final class PreviewCopies {
             return true;
         } catch (IOException e) {
             try { Files.deleteIfExists(part); } catch (IOException ignored) { }
+            if (DiskSpace.explain(e, out, 0) instanceof DiskSpace.FullException full) throw full;
             return false;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

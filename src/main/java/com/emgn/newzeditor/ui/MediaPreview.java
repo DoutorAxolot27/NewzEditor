@@ -193,7 +193,7 @@ final class MediaPreview {
         Bounds at = anchor.localToScreen(anchor.getLayoutBounds()), list = app.libraryBounds();
         double x = (list != null ? list.getMaxX() : at.getMaxX()) + 10, y = at.getMinY() - 60;
         popup.show(app.stage, x, y);
-        if (System.getenv("NEWZ_AUTOTESTE_QUIETO") == null) {
+        if (!AutoTest.HIDDEN) {
             Rectangle2D a = Fit.area(at.getMinX(), at.getMinY());
             popup.setX(Math.max(a.getMinX(), Math.min(x, a.getMaxX() - popup.getWidth())));
             popup.setY(Math.max(a.getMinY(), Math.min(y, a.getMaxY() - popup.getHeight())));
@@ -301,8 +301,7 @@ final class MediaPreview {
 
     /** A onda do arquivo inteiro, com o que já tocou na cor de destaque. */
     private void drawWave(long ms) {
-        Path dir = app.file == null ? null : app.file.getParent().resolve(".newz-cache");
-        byte[] w = dir == null ? null : app.mediaCache.wave(dir, file);
+        byte[] w = app.file == null ? null : app.mediaCache.wave(com.emgn.newzeditor.io.WorkFolder.of(app.file.getParent()), file);
         if (w == null) return;
         waiting.setVisible(false);
         waveDrawn = true;

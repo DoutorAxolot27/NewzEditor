@@ -718,13 +718,22 @@ Project.Anim a) {
         if (blocking) return problems;
 
         String json = toJson(project);
-        backupOldVersion(file);
-        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-        Files.writeString(tmp, json, StandardCharsets.UTF_8);
         try {
-            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (AtomicMoveNotSupportedException e) {
-            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+            backupOldVersion(file);
+        } catch (IOException e) {
+            throw DiskSpace.explain(e, dir, json.length());
+        }
+        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
+        try {
+            Files.writeString(tmp, json, StandardCharsets.UTF_8);
+            try {
+                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException e) { // o projeto do disco continua inteiro; a metade nova sai
+            try { Files.deleteIfExists(tmp); } catch (IOException ignored) { }
+            throw DiskSpace.explain(e, dir, json.length());
         }
         return problems;
     }
@@ -735,7 +744,13 @@ Project.Anim a) {
         int v = versionOf(Files.readString(file, StandardCharsets.UTF_8));
         if (v < 1 || v >= Project.FORMAT_VERSION) return;
         Path bak = backupPath(file, v);
-        if (!Files.exists(bak)) Files.copy(file, bak);
+        if (Files.exists(bak)) return;
+        try {
+            Files.copy(file, bak);
+        } catch (IOException e) { // pela metade não serve de volta, e impediria a certa
+            try { Files.deleteIfExists(bak); } catch (IOException ignored) { }
+            throw e;
+        }
     }
 
     public static Path backupPath(Path file, int version) {

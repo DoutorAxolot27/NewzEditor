@@ -40,6 +40,7 @@ tasks.named('test') {
     useJUnitPlatform()
     systemProperty 'newz.root', rootDir.absolutePath
     systemProperty 'newz.idioma', 'pt'
+    systemProperty 'newz.semPreferencias', 'true' // as pastas que você escolheu nas Configurações não entram nos testes
     environment 'NEWZ_SEM_FILA', '1' // os testes não esperam uma exportação de verdade que esteja rodando no computador
     dependsOn 'somDoPC'
     systemProperty 'newz.somDoPC', layout.buildDirectory.file('ajudantes/SomDoPC.exe').get().asFile.absolutePath

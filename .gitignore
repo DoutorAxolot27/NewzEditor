@@ -36,6 +36,9 @@ testes/autoteste-resultado-*.txt
 pastas-vinculadas.json
 pastas-vinculadas.json.tmp
 
+# onde ficam os projetos, modelos e arquivos de trabalho (caminhos deste computador)
+onde-ficam.json
+
 # cores salvas com nome (do usuário)
 cores-salvas.json
 cores-salvas.json.*

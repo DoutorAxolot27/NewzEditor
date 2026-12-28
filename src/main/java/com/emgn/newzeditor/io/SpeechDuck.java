@@ -160,7 +160,9 @@ public final class SpeechDuck {
         try (InputStream in = pr.getInputStream()) {
             byte[] buf = new byte[HOP * 2 * 50];
             for (int n; (n = in.readNBytes(buf, 0, buf.length)) > 0; ) f.push(buf, n / 2);
-            if (pr.waitFor() != 0 && f.count == 0) return List.of(); // sem som
+            boolean ok = pr.waitFor() == 0;
+            if (Background.stopped(pr)) throw new IOException("interrompido"); // só leu um pedaço
+            if (!ok && f.count == 0) return List.of(); // sem som
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IOException("interrompido");
@@ -168,13 +170,16 @@ public final class SpeechDuck {
             pr.destroy();
         }
         List<long[]> out = Project.isAudioPath(media.toString()) && f.count * (long) HOP_MS < EFFECT_MS ? List.of() : f.spans();
-        Path to = cacheOf(media, cacheDir);
-        Files.createDirectories(to.getParent());
         StringBuilder s = new StringBuilder();
         for (long[] x : out) s.append(x[0]).append(' ').append(x[1]).append('\n');
-        Path part = to.resolveSibling(to.getFileName() + "." + Thread.currentThread().getId() + ".part");
-        Files.writeString(part, s, StandardCharsets.UTF_8);
-        Files.move(part, to, StandardCopyOption.REPLACE_EXISTING);
+        Path to = cacheOf(media, cacheDir), part = to.resolveSibling(to.getFileName() + "." + Thread.currentThread().getId() + ".part");
+        try {
+            Files.createDirectories(to.getParent());
+            Files.writeString(part, s, StandardCharsets.UTF_8);
+            Files.move(part, to, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) { // disco cheio: o que foi achado vale agora, só não fica guardado
+            try { Files.deleteIfExists(part); } catch (IOException ignored) { }
+        }
         return out;
     }
 

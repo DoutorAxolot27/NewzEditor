@@ -34,9 +34,9 @@ public final class FileSound implements AutoCloseable {
 
     private void run(Path file) {
         try {
-            Process p = new ProcessBuilder(List.of(Exporter.ffmpeg(), "-hide_banner", "-loglevel", "error", "-nostdin",
+            Process p = Background.open(new ProcessBuilder(List.of(Exporter.ffmpeg(), "-hide_banner", "-loglevel", "error", "-nostdin",
                     "-ss", String.format(Locale.ROOT, "%.3f", startMs / 1000.0), "-i", file.toString(), "-map", "0:a:0", "-vn",
-                    "-ac", "2", "-ar", String.valueOf(AudioEngine.RATE), "-f", "s16le", "-")).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+                    "-ac", "2", "-ar", String.valueOf(AudioEngine.RATE), "-f", "s16le", "-")).redirectError(ProcessBuilder.Redirect.DISCARD));
             proc = p;
             if (closed) { p.destroyForcibly(); return; }
             byte[] buf = new byte[9600]; // 50 ms

@@ -8,13 +8,9 @@ import javax.sound.sampled.AudioSystem;
 import javax.sound.sampled.SourceDataLine;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.ByteOrder;
-import java.nio.ShortBuffer;
-import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -31,9 +27,8 @@ import java.util.concurrent.Executors;
  * corriam atrás do vídeo principal buscando de novo quando passavam de 0,25 s: o som e a imagem "voltavam para trás".
  * Agora:
  * <ul>
- *   <li>cada arquivo com som é lido uma vez pelo ffmpeg para som cru (PCM, 48 kHz, estéreo, 16 bits) em
- *       {@code .newz-cache/pcm/}, e o arquivo é mapeado na memória (um projeto reaberto não paga nada). Trecho com
- *       velocidade ganha o seu pedaço já com o {@code atempo} do MP4 (o tom não muda);</li>
+ *   <li>cada arquivo com som é lido uma vez pelo ffmpeg (48 kHz, estéreo, 16 bits) e guardado sem perda, menor, em
+ *       {@code .newz-cache/pcm/} ({@link PackedSound}; um projeto reaberto não paga nada). Trecho com velocidade ganha o seu pedaço já com o {@code atempo} do MP4 (o tom não muda);</li>
  *   <li>uma única saída de som soma todos os trechos amostra por amostra, com o volume da faixa e do trecho, o fade e o
  *       mudo/solo na hora da soma (mexer no volume não lê nada de novo);</li>
  *   <li>o relógio da prévia é o contador de amostras da placa de som: a imagem segue o som, e o som nunca volta.</li>
@@ -54,14 +49,18 @@ public final class AudioEngine implements AutoCloseable {
      */
     private record Voice(Project.Track track, Project.Clip clip, long startFrame, long frames, String pcm, long srcFrame, String plain, long plainFrame) {}
 
-    /** Som cru de um arquivo (ou de um pedaço com velocidade), pronto para ler. */
-    private record Pcm(ShortBuffer samples, long frames) {}
-
-    private final Map<String, Pcm> ready = new ConcurrentHashMap<>();
+    /** O som de um arquivo (ou de um pedaço com velocidade), pronto para ler. */
+    private final Map<String, PackedSound> ready = new ConcurrentHashMap<>();
     private final Set<String> queued = ConcurrentHashMap.newKeySet();
     private final Set<String> failed = ConcurrentHashMap.newKeySet();
+    /** Sons que não couberam no disco, e quando: tentados de novo depois de um tempo, ou assim que houver espaço. */
+    private final Map<String, Long> noRoom = new ConcurrentHashMap<>();
+    private static final long TRY_AGAIN_NANOS = 30_000_000_000L;
+    /** Sobe a cada {@link #release}: um som que ficou pronto depois disso é de um projeto que já fechou. */
+    private volatile int session;
+    private volatile java.util.function.Consumer<DiskSpace.FullException> onFull = e -> { };
     private final ExecutorService decoder = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "som-da-previa-pcm");
+        Thread t = new Thread(r, DECODER);
         t.setDaemon(true);
         t.setPriority(Thread.MIN_PRIORITY + 1);
         return t;
@@ -116,7 +115,32 @@ public final class AudioEngine implements AutoCloseable {
     /** Chamado (na thread da janela) quando um som fica pronto: a prévia pode mostrar o aviso. */
     public void setOnReady(Runnable r) { onReady = r; }
 
+    /** Chamado (fora da janela) quando um som não coube no disco. */
+    public void setOnFull(java.util.function.Consumer<DiskSpace.FullException> c) { onFull = c; }
+
+    /** Abriu espaço no disco: o que não coube é pedido de novo no próximo {@link #setProject}. */
+    public void retryFull() { noRoom.clear(); }
+
     // ---------------------------------------------------------------- projeto
+
+    /** O projeto fechou: larga todos os arquivos dele (o Windows não exclui uma pasta com arquivo aberto). */
+    public void release() {
+        pause();
+        session++;
+        voices = List.of();
+        ducks = Map.of();
+        plan = new SpeechDuck.Plan(List.of(), List.of());
+        pending.clear();
+        failed.clear();
+        noRoom.clear();
+        cleaned = null;
+        for (String k : List.copyOf(ready.keySet())) drop(k);
+    }
+
+    private void drop(String key) {
+        PackedSound s = ready.remove(key);
+        if (s != null) s.close();
+    }
 
     /** Monta a lista de trechos que soam. Chame a cada mudança do projeto (e do solo). */
     public void setProject(Project p, Path dir, Set<String> soloTracks) {
@@ -133,9 +157,13 @@ public final class AudioEngine implements AutoCloseable {
         // lê primeiro o que está perto da agulha
         long here = positionMs() * RATE / 1000;
         out.sort(Comparator.comparingLong(v -> Math.abs(v.startFrame - here)));
-        for (Voice v : out) request(v, p, dir);
-        dropOldEffects();
-        duckPlan(SpeechDuck.plan(p, dir), dir.resolve(ProjectStore.CACHE_DIR));
+        cache = WorkFolder.of(dir);
+        for (Voice v : out) request(v);
+        Set<String> used = new java.util.HashSet<>();
+        for (Voice v : out) { used.add(v.pcm); used.add(v.plain); }
+        for (String k : List.copyOf(ready.keySet())) if (!used.contains(k)) drop(k); // arquivo aberto à toa
+        dropUnused();
+        duckPlan(SpeechDuck.plan(p, dir), cache);
     }
 
     // ---------------------------------------------------------------- abaixar quando alguém fala (v15)
@@ -154,16 +182,17 @@ public final class AudioEngine implements AutoCloseable {
             List<long[]> done = SpeechDuck.cached(f, cache);
             if (done != null) { speech.put(f, done); continue; }
             if (!listening.add(f)) continue;
+            int now0 = session;
             Background.quickStarted();
             decoder.execute(() -> {
                 try {
-                    if (closed) return;
+                    if (closed || now0 != session) return;
                     speech.put(f, SpeechDuck.spans(f, cache, true));
                     ducks = SpeechDuck.envelopes(plan, speech::get);
                     Runnable r = onReady;
                     if (r != null) r.run();
                 } catch (IOException | RuntimeException e) {
-                    speech.put(f, List.of()); // não deu para ler: conta como sem fala
+                    if (now0 == session) speech.put(f, List.of()); // não deu para ler: conta como sem fala
                 } finally {
                     listening.remove(f);
                     Background.quickDone();
@@ -213,22 +242,21 @@ public final class AudioEngine implements AutoCloseable {
 
     private Path cleaned;
 
-    /** Uma vez por projeto aberto: apaga os sons com efeito que nenhum trecho usa mais (cada força testada deixou um). */
-    private void dropOldEffects() {
-        Path dir = cacheDir;
+    /** Uma vez por projeto aberto: apaga os sons que nenhum trecho usa mais (cada velocidade ou efeito testado deixou um). */
+    private void dropUnused() {
+        Path dir = cache;
         if (dir == null || dir.equals(cleaned)) return;
         cleaned = dir;
         Set<String> used = new java.util.HashSet<>();
-        for (Voice v : voices) used.add(v.pcm + ".pcm");
+        for (Voice v : voices) { used.add(v.pcm + EXT); used.add(v.plain + EXT); }
         decoder.execute(() -> {
-            try (java.util.stream.Stream<Path> s = Files.list(dir)) {
-                for (Path f : (Iterable<Path>) s::iterator) {
-                    String n = f.getFileName().toString();
-                    if (n.contains(FX) && n.endsWith(".pcm") && !used.contains(n)) Files.deleteIfExists(f);
-                }
-            } catch (IOException ignored) { /* fica para a próxima */ }
+            WorkFiles.dropUnused(dir, "pcm", used);
+            WorkFiles.dropUnused(WorkFolder.spare(dir), "pcm", used);
         });
     }
+
+    private static final String EXT = ".som";
+    static final String DECODER = "som-da-previa-pcm";
 
     private final Map<Path, String> keys = new java.util.HashMap<>();
 
@@ -244,28 +272,41 @@ public final class AudioEngine implements AutoCloseable {
 
     private final Map<String, Source> pending = new ConcurrentHashMap<>();
 
-    private Path cacheDir;
+    private volatile Path cache;
 
-    private void request(Voice v, Project p, Path dir) {
-        cacheDir = dir.resolve(ProjectStore.CACHE_DIR).resolve("pcm");
+    private void request(Voice v) {
         String key = v.pcm;
+        Long full = noRoom.get(key);
+        if (full != null && System.nanoTime() - full < TRY_AGAIN_NANOS) return;
         if (ready.containsKey(key) || failed.contains(key) || !queued.add(key)) return;
         Source s = pending.get(key);
-        Path out = cacheDir.resolve(key + ".pcm");
+        Path dir = cache;
+        int now = session;
         Background.quickStarted();
         decoder.execute(() -> {
             try {
-                if (closed || !wanted(key)) return; // mexeu de novo antes de chegar a vez deste
-                if (!Files.isRegularFile(out) || Files.size(out) == 0) decode(s, out);
-                if (Files.isRegularFile(out) && Files.size(out) > 0) {
-                    ready.put(key, map(out));
+                if (closed || now != session || !wanted(key)) return; // mexeu de novo antes de chegar a vez deste
+                PackedSound sound = openOld(WorkFolder.find(dir, "pcm/" + key + EXT));
+                if (sound == null) {
+                    Path out = WorkFolder.forWriting(dir, "pcm/" + key + EXT, 64L << 20, WorkFolder.KEEP_FREE);
+                    if (decode(s, out, dir, () -> closed || now != session)) sound = PackedSound.open(out);
+                }
+                if (now != session) { if (sound != null) sound.close(); return; }
+                if (sound != null) {
+                    ready.put(key, sound);
+                    noRoom.remove(key);
+                    if (now != session) { drop(key); return; }
                     Runnable r = onReady;
                     if (r != null) r.run();
                 } else {
                     failed.add(key); // sem som (ex.: vídeo mudo)
                 }
             } catch (Exception e) {
-                failed.add(key);
+                if (now != session) return;
+                if (DiskSpace.isFull(e)) {
+                    noRoom.put(key, System.nanoTime());
+                    onFull.accept(DiskSpace.full(e, dir));
+                } else failed.add(key);
             } finally {
                 queued.remove(key);
                 Background.quickDone();
@@ -278,8 +319,17 @@ public final class AudioEngine implements AutoCloseable {
         return false;
     }
 
-    /** ffmpeg → som cru. Arquivo sem som falha e fica mudo. */
-    private static void decode(Source s, Path out) throws IOException, InterruptedException {
+    /** O som já pronto de outra vez; estragado (ou sem arquivo) = null, e é feito de novo. */
+    private static PackedSound openOld(Path f) {
+        try {
+            return Files.isRegularFile(f) ? PackedSound.open(f) : null;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    /** ffmpeg → som pronto. Devolve false se o arquivo não tem som (fica mudo). */
+    private static boolean decode(Source s, Path out, Path cache, java.util.function.BooleanSupplier stop) throws IOException, InterruptedException {
         Files.createDirectories(out.getParent());
         Path part = out.resolveSibling(out.getFileName() + ".part");
         List<String> cmd = new ArrayList<>(List.of(Exporter.ffmpeg(), "-hide_banner", "-loglevel", "error", "-nostdin", "-y"));
@@ -288,25 +338,40 @@ public final class AudioEngine implements AutoCloseable {
         cmd.addAll(List.of("-i", s.file().toString(), "-map", "0:a:0", "-vn"));
         // os mesmos filtros do MP4, na mesma ordem
         if (c != null) cmd.addAll(List.of("-af", "aresample=" + RATE + ",aformat=sample_fmts=fltp:channel_layouts=stereo"
-                + Exporter.speedAudio(c) + VoiceFilters.of(c, s.file(), out.getParent().getParent())));
-        cmd.addAll(List.of("-ac", "2", "-ar", String.valueOf(RATE), "-f", "s16le", part.toString()));
-        Process pr = Background.start(new ProcessBuilder(cmd).redirectErrorStream(true));
-        try (InputStream in = pr.getInputStream()) { in.transferTo(java.io.OutputStream.nullOutputStream()); }
-        if (pr.waitFor() == 0 && Files.isRegularFile(part) && Files.size(part) > 0)
-            Files.move(part, out, StandardCopyOption.REPLACE_EXISTING);
-        else
-            Files.deleteIfExists(part);
+                + Exporter.speedAudio(c) + VoiceFilters.of(c, s.file(), cache)));
+        cmd.addAll(List.of("-ac", "2", "-ar", String.valueOf(RATE), "-f", "s16le", "-"));
+        Process pr = Background.start(new ProcessBuilder(cmd).redirectError(ProcessBuilder.Redirect.DISCARD), stop);
+        boolean ok = false;
+        try (InputStream in = new Watched(pr.getInputStream(), out)) {
+            long frames = PackedSound.write(in, part);
+            ok = pr.waitFor() == 0 && frames > 0;
+            if (ok) Files.move(part, out, StandardCopyOption.REPLACE_EXISTING);
+            return ok;
+        } finally {
+            pr.destroyForcibly();
+            if (!ok) Files.deleteIfExists(part);
+        }
+    }
+
+    /** O som cru chegando, de olho no disco: para antes de enchê-lo. */
+    private static final class Watched extends java.io.FilterInputStream {
+        private final Path out;
+        private long read, next = 32L << 20;
+
+        Watched(InputStream in, Path out) { super(in); this.out = out; }
+
+        @Override public int read(byte[] b, int off, int len) throws IOException {
+            int n = super.read(b, off, len);
+            if (n > 0 && (read += n) > next) {
+                next = read + (32L << 20);
+                long free = DiskSpace.free(out);
+                if (free >= 0 && free < WorkFolder.KEEP_FREE / 2) throw new DiskSpace.FullException(out, 0, free);
+            }
+            return n;
+        }
     }
 
     private static String sec(long ms) { return String.format(java.util.Locale.ROOT, "%.3f", ms / 1000.0); }
-
-    private static Pcm map(Path f) throws IOException {
-        try (FileChannel ch = FileChannel.open(f, StandardOpenOption.READ)) {
-            long size = Math.min(ch.size(), (long) Integer.MAX_VALUE / FRAME_BYTES * FRAME_BYTES); // até ~3 h
-            ShortBuffer sb = ch.map(FileChannel.MapMode.READ_ONLY, 0, size).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer();
-            return new Pcm(sb, size / FRAME_BYTES);
-        }
-    }
 
     /** Quantos sons do projeto ainda estão sendo lidos (para o aviso e o autoteste). */
     public int pendingCount() {
@@ -445,12 +510,13 @@ public final class AudioEngine implements AutoCloseable {
         java.util.Arrays.fill(acc, 0);
         long to = from + acc.length / 2;
         Set<String> sol = solo;
+        short[] s = null;
         for (Voice v : voices) {
             long vs = v.startFrame, ve = vs + v.frames;
             if (ve <= from || vs >= to) continue;
             Project.Track t = v.track;
             if (t.muted || (!sol.isEmpty() && !sol.contains(t.id))) continue;
-            Pcm pcm = ready.get(v.pcm);
+            PackedSound pcm = ready.get(v.pcm);
             long srcFrame = v.srcFrame;
             if (pcm == null) { pcm = ready.get(v.plain); srcFrame = v.plainFrame; }
             if (pcm == null) continue;
@@ -462,33 +528,34 @@ public final class AudioEngine implements AutoCloseable {
             SpeechDuck.Envelope duck = ducks.get(v.clip.id);
             if (duck != null) { g0 *= duck.gain((a - vs) * 1000.0 / RATE); g1 *= duck.gain((b - vs) * 1000.0 / RATE); }
             long n = b - a;
-            ShortBuffer s = pcm.samples;
             if (vol > 1) { boosted(acc, from, v, pcm, srcFrame, vol, a, b, g0, g1); continue; }
             g0 *= vol;
             g1 *= vol;
+            if (s == null) s = new short[acc.length];
+            pcm.read(srcFrame + (a - vs), (int) n, s);
             for (long f = a; f < b; f++) {
-                long src = srcFrame + (f - vs);
-                if (src < 0 || src >= pcm.frames) continue;
                 double g = n <= 1 ? g0 : g0 + (g1 - g0) * (f - a) / (double) n;
                 int i = (int) (f - from) * 2;
-                int j = (int) (src * 2);
-                acc[i] += (float) (s.get(j) * g);
-                acc[i + 1] += (float) (s.get(j + 1) * g);
+                int j = (int) (f - a) * 2;
+                acc[i] += (float) (s[j] * g);
+                acc[i + 1] += (float) (s[j + 1] * g);
             }
         }
     }
 
     /** Trecho acima do volume original: passa pelo limitador dele (os picos param em −1 dB, como no MP4) e depois pelo fade. */
-    private void boosted(float[] acc, long from, Voice v, Pcm pcm, long srcFrame, double vol, long a, long b, double g0, double g1) {
+    private void boosted(float[] acc, long from, Voice v, PackedSound pcm, long srcFrame, double vol, long a, long b, double g0, double g1) {
         Boost k = boosts.computeIfAbsent(v.clip.id, x -> new Boost());
         long ahead = Limiter.DELAY, f = a;
         if (k.next != a) { k.limiter.reset(); f = a - ahead; }
-        ShortBuffer s = pcm.samples;
+        long first = f;
+        short[] s = new short[(int) (b - f) * 2];
+        pcm.read(srcFrame + f + ahead - v.startFrame, (int) (b - f), s); // fora do som vem silêncio
         for (; f < b; f++) {
-            long at = f + ahead - v.startFrame, src = srcFrame + at;
-            boolean in = at >= 0 && at < v.frames && src >= 0 && src < pcm.frames;
-            int j = (int) (src * 2);
-            k.limiter.push(in ? (float) (s.get(j) * vol) : 0, in ? (float) (s.get(j + 1) * vol) : 0);
+            long at = f + ahead - v.startFrame;
+            boolean in = at >= 0 && at < v.frames;
+            int j = (int) (f - first) * 2;
+            k.limiter.push(in ? (float) (s[j] * vol) : 0, in ? (float) (s[j + 1] * vol) : 0);
             if (f < a) continue;
             double g = b - a <= 1 ? g0 : g0 + (g1 - g0) * (f - a) / (double) (b - a);
             int i = (int) (f - from) * 2;
@@ -563,7 +630,9 @@ public final class AudioEngine implements AutoCloseable {
     public void close() {
         closed = true;
         synchronized (lock) { playing = false; lock.notifyAll(); }
+        session++;
         decoder.shutdownNow();
+        for (String k : List.copyOf(ready.keySet())) drop(k);
         if (line != null) { line.stop(); line.flush(); line.close(); }
     }
 }

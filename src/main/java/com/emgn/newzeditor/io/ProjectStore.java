@@ -31,7 +31,7 @@ public final class ProjectStore {
      * tela cheia de hoje não usa nenhum, e um projeto comprido chegava a guardar meio GB. Só os arquivos que ela fazia.
      */
     public static void dropOldMontage(Path projectDir) {
-        Path dir = projectDir.resolve(CACHE_DIR).resolve("previa").resolve("montagem");
+        Path dir = WorkFolder.inside(projectDir).resolve("previa").resolve("montagem");
         if (!Files.isDirectory(dir)) return;
         Thread th = new Thread(() -> {
             try (Stream<Path> s = Files.list(dir)) {
@@ -68,12 +68,17 @@ public final class ProjectStore {
         String base = slug(name);
         Path dir = parentFolder.resolve(base);
         for (int n = 2; Files.exists(dir); n++) dir = parentFolder.resolve(base + "-" + n);
-        Files.createDirectories(dir.resolve(MEDIA_DIR));
         Project p = new Project();
         p.title = name.isBlank() ? base : name.trim();
         p.createdBy = "editor";
         Path file = dir.resolve(PROJECT_FILE);
-        Files.writeString(file, ProjectFile.toJson(p), StandardCharsets.UTF_8);
+        try {
+            Files.createDirectories(dir.resolve(MEDIA_DIR));
+            Files.writeString(file, ProjectFile.toJson(p), StandardCharsets.UTF_8);
+        } catch (IOException e) { // disco cheio: não deixa um projeto pela metade na lista
+            for (Path x : List.of(file, dir.resolve(MEDIA_DIR), dir)) try { Files.deleteIfExists(x); } catch (IOException ignored) { }
+            throw DiskSpace.explain(e, parentFolder, 0);
+        }
         return file;
     }
 
@@ -177,14 +182,17 @@ public final class ProjectStore {
     // ---------- capa ----------
 
     /**
-     * Capa do projeto (um quadro do 1º trecho), guardada em .newz-cache/capa.jpg e refeita quando o projeto muda.
+     * Capa do projeto (um quadro do 1º trecho), guardada na pasta de trabalho (capa.jpg) e refeita quando o projeto muda.
      * Devolve null se não houver vídeo. Chame fora da thread da tela.
      */
-    public static Path cover(Path projectFile) {
+    public static Path cover(Path projectFile) { return cover(projectFile, () -> false); }
+
+    /** @param stop alguém vai mexer nas pastas (excluir, levar): não abre o vídeo */
+    public static Path cover(Path projectFile, java.util.function.BooleanSupplier stop) {
         try {
             Path dir = projectFile.toAbsolutePath().getParent();
-            Path out = dir.resolve(CACHE_DIR).resolve("capa.jpg");
-            if (Files.isRegularFile(out) && Files.getLastModifiedTime(out).compareTo(Files.getLastModifiedTime(projectFile)) >= 0) return out;
+            Path cache = WorkFolder.of(dir), out = WorkFolder.find(cache, "capa.jpg");
+            if (Files.isRegularFile(out) && Files.size(out) > 0 && Files.getLastModifiedTime(out).compareTo(Files.getLastModifiedTime(projectFile)) >= 0) return out;
             Project p = ProjectFile.parse(Files.readString(projectFile, StandardCharsets.UTF_8).replace("﻿", ""), new ArrayList<>());
             if (p == null || p.clips.isEmpty()) return null;
             Project.Clip c = p.clips.get(0);
@@ -192,15 +200,19 @@ public final class ProjectStore {
             if (m == null || MediaPaths.portabilityIssue(m.path) != null) return null;
             Path media = MediaPaths.resolve(dir, m.path);
             if (!Files.isRegularFile(media)) return null;
+            out = WorkFolder.forWriting(cache, "capa.jpg", 1L << 20, WorkFolder.KEEP_FREE_SMALL);
             Files.createDirectories(out.getParent());
+            Path part = out.resolveSibling("capa.parte.jpg");
             long at = c.sourceInMs + Math.min(500, c.durationMs() / 2);
-            Process proc = new ProcessBuilder(Exporter.ffmpeg(), "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+            Process proc = Background.open(new ProcessBuilder(Exporter.ffmpeg(), "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
                     "-ss", String.format(Locale.ROOT, "%.3f", at / 1000.0), "-i", media.toString(),
-                    "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "4", out.toString())
-                    .redirectErrorStream(true).start();
+                    "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "4", part.toString())
+                    .redirectErrorStream(true), stop);
             try (InputStream in = proc.getInputStream()) { in.readAllBytes(); }
             if (!proc.waitFor(20, TimeUnit.SECONDS)) { proc.destroyForcibly(); return null; }
-            return proc.exitValue() == 0 && Files.isRegularFile(out) ? out : null;
+            if (proc.exitValue() != 0 || !Files.isRegularFile(part) || Files.size(part) == 0) { Files.deleteIfExists(part); return null; }
+            Files.move(part, out, StandardCopyOption.REPLACE_EXISTING);
+            return out;
         } catch (IOException e) {
             return null;
         } catch (InterruptedException e) {
@@ -239,9 +251,15 @@ public final class ProjectStore {
             if (Files.size(target) == size) return MEDIA_DIR + "/" + target.getFileName(); // já foi copiado antes
             target = mediaDir.resolve(stem + "-" + n + ext);
         }
+        DiskSpace.need(mediaDir, size);
         Path tmp = mediaDir.resolve(target.getFileName() + ".copiando");
-        Files.copy(file, tmp, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
-        Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+        try {
+            Files.copy(file, tmp, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
+            Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) {
+            Files.deleteIfExists(tmp); // a metade que coube só ocuparia o disco
+            throw DiskSpace.explain(e, mediaDir, size);
+        }
         return MEDIA_DIR + "/" + target.getFileName();
     }
 }

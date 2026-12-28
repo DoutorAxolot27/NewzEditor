@@ -42,8 +42,14 @@ public final class Models {
 
     public Models(Path dir) { this.dir = dir; }
 
-    /** A pasta ao lado do editor (pasta onde ele roda). */
-    public static Path defaultDir() { return AppFolder.resolve(DIR); }
+    /** Preferência: a pasta escolhida nas Configurações (vazia = ao lado do editor). */
+    public static final String PREF = "pastaModelos";
+
+    /** A pasta escolhida ou, sem escolha, a que fica ao lado do editor (pasta onde ele roda). */
+    public static Path defaultDir() {
+        Path p = WorkFolder.pref(PREF);
+        return p == null ? AppFolder.resolve(DIR) : p;
+    }
 
     public Path dir() { return dir; }
 

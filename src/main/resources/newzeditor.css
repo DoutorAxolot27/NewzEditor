@@ -94,6 +94,7 @@
 
 .button.secundario { -fx-background-color: -superficie-2; }
 .button.secundario:hover { -fx-background-color: -borda; }
+.nome-pasta { -fx-font-weight: bold; -fx-padding: 6 0 0 0; }
 
 .button.tocar {
     -fx-background-color: -destaque;

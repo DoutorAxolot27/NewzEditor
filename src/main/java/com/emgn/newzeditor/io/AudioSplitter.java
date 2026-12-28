@@ -19,7 +19,7 @@ public final class AudioSplitter {
     private AudioSplitter() {}
 
     /** Um arquivo por faixa de áudio extra: [0] = 2ª faixa, [1] = 3ª… Reaproveita o que já foi tirado antes. */
-    public static List<Path> extract(Path video, Path outDir, MediaInfo info) throws IOException {
+    public static List<Path> extract(Path video, Path outDir, MediaInfo info, long durationMs) throws IOException {
         Files.createDirectories(outDir);
         String base = video.getFileName().toString().replaceFirst("\\.[^.]+$", "");
         List<Path> out = new ArrayList<>();
@@ -27,6 +27,7 @@ public final class AudioSplitter {
             Path target = outDir.resolve(base + " (áudio " + (n + 1) + ").m4a");
             out.add(target);
             if (Files.isRegularFile(target) && Files.size(target) > 0) continue;
+            DiskSpace.need(outDir, Math.max(5_000_000L, Math.max(0, durationMs) * 24)); // uns 192 kbit/s
             Path tmp = outDir.resolve(base + " (áudio " + (n + 1) + ").tmp.m4a");
             boolean aac = "aac".equalsIgnoreCase(info.audioCodecs().get(n));
             List<String> cmd = new ArrayList<>(List.of(Exporter.ffmpegCommand(), "-y", "-v", "error",
@@ -34,14 +35,19 @@ public final class AudioSplitter {
             if (aac) cmd.addAll(List.of("-c:a", "copy"));
             else cmd.addAll(List.of("-c:a", "aac", "-b:a", "192k"));
             cmd.add(tmp.toAbsolutePath().toString());
-            run(cmd);
-            Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+            try {
+                run(cmd);
+                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException e) {
+                Files.deleteIfExists(tmp);
+                throw DiskSpace.explain(e, outDir, 0);
+            }
         }
         return out;
     }
 
     private static void run(List<String> cmd) throws IOException {
-        Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+        Process p = Background.open(new ProcessBuilder(cmd).redirectErrorStream(true));
         String log;
         try (InputStream in = p.getInputStream()) { log = new String(in.readAllBytes(), StandardCharsets.UTF_8); }
         try {

@@ -8,6 +8,7 @@ import com.emgn.newzeditor.Main;
 import com.emgn.newzeditor.io.MediaCache;
 import com.emgn.newzeditor.io.MediaPaths;
 import com.emgn.newzeditor.io.ProjectFile;
+import com.emgn.newzeditor.io.WorkFolder;
 import com.emgn.newzeditor.model.ClipEdit;
 import com.emgn.newzeditor.model.Project;
 import com.emgn.newzeditor.model.Timeline;
@@ -664,7 +665,7 @@ public final class TimelineView extends Pane {
             g.setGlobalAlpha(0.7);
             if (dropKind == Project.TrackKind.VIDEO) drawThumbs(g, c, dropFile, dropImage, x + 1, x + len - 1, top + 1, hh - 2);
             else {
-                byte[] wave = cache.wave(projectDir.resolve(".newz-cache"), dropFile);
+                byte[] wave = cache.wave(WorkFolder.of(projectDir), dropFile);
                 if (wave != null && wave.length > 0) drawWave(g, c, wave, x + 1, x + len - 1, top + 16, hh - 17, theme.dark());
             }
             g.setGlobalAlpha(1);
@@ -1613,6 +1614,7 @@ public final class TimelineView extends Pane {
     long drawNsForTest, drawsForTest;
 
     private void draw() {
+        preparingForTest = 0;
         long t0 = System.nanoTime();
         openGap();
         try { drawAll(); } finally { gapAt = Double.MAX_VALUE; gapH = 0; drawNsForTest += System.nanoTime() - t0; drawsForTest++; }
@@ -1994,12 +1996,11 @@ public final class TimelineView extends Pane {
         }
         // forma de onda: áudio na faixa toda, vídeo na faixa de baixo
         if (file != null && cache != null && !image) {
-            byte[] wave = cache.wave(projectDir.resolve(".newz-cache"), file);
-            if (wave != null && wave.length > 0) {
-                double wy = thumbH > 0 ? top + thumbH : top + 16;
-                double wh = top + hgt - wy;
-                drawWave(g, c, wave, x0 + 1, x1 - 1, wy, wh, onFilm || theme.dark());
-            }
+            byte[] wave = cache.waveSoFar(WorkFolder.of(projectDir), file);
+            double wy = thumbH > 0 ? top + thumbH : top + 16;
+            double wh = top + hgt - wy;
+            if (wave != null && wave.length > 0) drawWave(g, c, wave, x0 + 1, x1 - 1, wy, wh, onFilm || theme.dark());
+            else if (wave == null) drawPreparing(g, x0, x1, wy, wh, onFilm || theme.dark());
         }
         // nome por cima
         g.setFont(theme.font(11));
@@ -2199,9 +2200,10 @@ public final class TimelineView extends Pane {
         } else {
             Project.Media m = project.media(c.mediaId);
             long dur = m != null && m.durationMs != null ? m.durationMs : c.sourceOutMs;
-            MediaCache.Thumbs th = cache.thumbs(projectDir.resolve(".newz-cache"), file, dur);
+            MediaCache.Thumbs th = cache.thumbs(WorkFolder.of(projectDir), file, dur);
             // vídeo longo: as comuns demoram a sair; com zoom as exatas já podem aparecer antes delas
             frames = th == null ? List.of() : th.frames();
+            if (th == null) drawPreparing(g, x0, x1, top, h, theme.dark());
             interval = th == null || frames.isEmpty() ? MediaCache.intervalFor(dur) : th.intervalMs();
         }
         double tw = h * 16 / 9.0;
@@ -2220,7 +2222,7 @@ public final class TimelineView extends Pane {
             double srcMs = c.sourceInMs + (mid - x0) / pxPerMs * c.speed();
             if (loopMs > 0) srcMs %= loopMs;
             int idx = image && loopMs == 0 ? 0 : (int) Math.max(0, Math.min(frames.size() - 1, Math.round(srcMs / interval)));
-            Path exact = exactOnes ? cache.exactThumb(projectDir.resolve(".newz-cache"), file, Math.round(srcMs)) : null;
+            Path exact = exactOnes ? cache.exactThumb(WorkFolder.of(projectDir), file, Math.round(srcMs)) : null;
             Image img = exact == null ? null : image(exact, h);
             if ((img == null || img.getProgress() < 1 || img.isError()) && !frames.isEmpty()) img = image(frames.get(idx), h); // a exata ainda carregando
             if (img == null || img.getProgress() < 1 || img.isError()) continue;
@@ -2231,6 +2233,21 @@ public final class TimelineView extends Pane {
                 g.drawImage(img, 0, 0, img.getWidth() * part, img.getHeight(), x, top, x1 - x, h);
             }
         }
+    }
+
+    /** Trechos com "preparando…" no último desenho (autoteste). */
+    int preparingForTest;
+
+    /** "preparando…" onde a miniatura ou a onda ainda não chegou: o trecho vazio parecia defeito. */
+    private void drawPreparing(GraphicsContext g, double x0, double x1, double top, double h, boolean light) {
+        double left = Math.max(x0, HEAD_W), right = Math.min(x1, canvas.getWidth());
+        if (h < 12 || right - left < 90) return;
+        preparingForTest++;
+        g.setFont(theme.font(11));
+        g.setTextBaseline(VPos.CENTER);
+        g.setTextAlign(TextAlignment.CENTER);
+        g.setFill(light ? Color.color(1, 1, 1, 0.6) : Color.color(0, 0, 0, 0.55));
+        g.fillText(t("preparando…"), (left + right) / 2, top + h / 2);
     }
 
     /**
@@ -2248,6 +2265,12 @@ public final class TimelineView extends Pane {
             Image fresh = new Image(p.toUri().toString(), 0, req, true, true, true);
             fresh.progressProperty().addListener((o, a, b) -> {
                 if (b.doubleValue() >= 1 && !fresh.isError()) { readyImages.put(p, fresh); drawSoon(); }
+            });
+            if (thumb) fresh.errorProperty().addListener((o, a, bad) -> { // estava sendo gravada, por exemplo: lê de novo daqui a pouco
+                if (!bad) return;
+                javafx.animation.PauseTransition later = new javafx.animation.PauseTransition(javafx.util.Duration.seconds(3));
+                later.setOnFinished(e -> { if (images.remove(key, fresh)) drawSoon(); });
+                later.play();
             });
             if (!thumb) fresh.errorProperty().addListener((o, a, bad) -> { if (bad && MediaPaths.fxFailed(p)) drawSoon(); }); // WebP com nome de .png: usa a miniatura do ffmpeg
             images.put(key, fresh);

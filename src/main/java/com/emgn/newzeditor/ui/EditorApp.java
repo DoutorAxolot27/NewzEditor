@@ -74,6 +74,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.OptionalLong;
 import java.util.Set;
@@ -111,6 +112,8 @@ public final class EditorApp extends Application {
 
     // estado do projeto
     Path file;
+    /** A pasta do projeto aberto (null = menu inicial), para quem trabalha fora da janela. */
+    volatile Path openDir;
     Project project;
     String diskText;          // texto que está no disco (para ignorar o eco das nossas gravações)
     boolean dirty;
@@ -157,6 +160,7 @@ public final class EditorApp extends Application {
                 @Override public void started(Path original) {
                     setStatus(t("Preparando uma cópia leve de {0} para a prévia tocar liso…", original.getFileName()));
                 }
+                @Override public void noRoom(Path original, com.emgn.newzeditor.io.DiskSpace.FullException why) { room.background(why); }
                 @Override public void finished(Path original, boolean ok) {
                     setStatus(ok ? t("{0} pronto na prévia", original.getFileName())
                             : t("Não deu para fazer a cópia leve de {0}: a prévia usa o arquivo original", original.getFileName()));
@@ -164,6 +168,8 @@ public final class EditorApp extends Application {
                     if (ok && !player.isPlaying()) reloadPlayers();
                 }
             });
+    /** Disco cheio (um aviso só), liberar espaço e a limpeza sozinha. */
+    final DiskRoom room = new DiskRoom(this);
     /** Pastas vinculadas (ex.: Músicas): as mesmas em todos os projetos; o Claude lê o mesmo arquivo. */
     final FolderBrowser folders = new FolderBrowser(this,
             new com.emgn.newzeditor.io.LinkedFolders(com.emgn.newzeditor.io.LinkedFolders.defaultFile()), this::useFromFolder, this::setStatus);
@@ -240,6 +246,8 @@ public final class EditorApp extends Application {
         player.setVolumeFor(c -> mainVolume(c));
         timelineView.setTheme(theme);
         timelineView.setCache(mediaCache);
+        mediaCache.setOnFull(room::background);
+        audio.setOnFull(room::background);
         timelineView.setRowScale(PREFS.getDouble("alturaFaixas", 1.0));
         timelineView.setOnRowScale(this::rowScaleChanged);
         timelineView.setOnAddAudio(() -> addMedia(2)); // faixa "+ Adicionar áudio": música entra no cursor
@@ -326,8 +334,7 @@ public final class EditorApp extends Application {
         // primeira vez, ou tela menor que a janela padrão: ocupa a tela toda, como os outros editores
         boolean roomy = area.getWidth() >= 1280 && area.getHeight() >= 780;
         chrome.setMaximized(PREFS.getBoolean("janelaMax", !roomy || PREFS.get("janelaL", null) == null) || autotest);
-        // autoteste quieto: a janela fica fora da tela, para não cobrir o que você está fazendo
-        if (autotest && System.getenv("NEWZ_AUTOTESTE_QUIETO") != null) stage.setX(-20000);
+        if (autotest && AutoTest.HIDDEN) AutoTest.keepWindowsAway(); // para não cobrir o que você está fazendo
         stage.show();
         // a barra de tarefas pede o ícone na hora em que a janela aparece; se o editor ainda está ocupado abrindo,
         // ela fica com o ícone padrão do Windows. Mandar o ícone de novo depois de abrir faz ela redesenhar o botão.
@@ -353,6 +360,7 @@ public final class EditorApp extends Application {
         if (!raw.isEmpty() && Files.isRegularFile(Path.of(raw.get(0)))) open(Path.of(raw.get(0)));
         else showHome();
         checkTools();
+        room.tidySoon();
     }
 
     /** Sem o ffmpeg nada importa, toca ou exporta: avisa já na abertura e diz como resolver, em vez de falhar lá na frente. */
@@ -387,9 +395,10 @@ public final class EditorApp extends Application {
         player.pause();
         if (fullScreen != null) fullScreen.close();
         rememberZoom();
-        if (layers != null) layers.clear();
         if (watcher != null) { watcher.close(); watcher = null; }
+        releaseFiles();
         file = null;
+        openDir = null;
         claude.setProject(null);
         project = null;
         dirty = false;
@@ -397,16 +406,129 @@ public final class EditorApp extends Application {
         redo.clear();
         shell.getChildren().setAll(home.refresh());
         stage.setTitle(t("NewzEditor"));
+        room.tidySoon();
+    }
+
+    /**
+     * Larga tudo o que o editor tem aberto do projeto: som, imagem, cópias e o ffmpeg de fundo. O Windows não exclui, não
+     * renomeia nem leva para outro disco uma pasta com um arquivo aberto (era o próprio editor que segurava).
+     */
+    void releaseFiles() {
+        MediaPreview.stop();
+        player.release();
+        if (layers != null) layers.clear();
+        audio.release();
+        copies.release();
+        mediaCache.release();
+        mediaThumbs.clear();
+        libraryWaiting.clear();
+        com.emgn.newzeditor.io.Background.stopAll(0);
+    }
+
+    /** Depois de {@link #releaseFiles} com um projeto aberto: tudo de novo, na mesma posição. */
+    void reopenAfterRelease() {
+        if (project == null || file == null) return;
+        long at = player.positionMs();
+        com.emgn.newzeditor.io.WorkFolder.touch(file.getParent());
+        refreshAll(lastParse);
+        player.seek(at);
+    }
+
+    /** Há espaço no disco de novo: som, cópias, ondas e miniaturas que não couberam são pedidas já. */
+    void retryWork() {
+        audio.retryFull();
+        copies.retryFull();
+        mediaCache.retryFull();
+        if (project != null && !player.isPlaying()) reloadPlayers();
     }
 
     void showEditor() {
         if (!shell.getChildren().contains(editorRoot)) shell.getChildren().setAll(editorRoot);
     }
 
-    /** Onde ficam os projetos novos: pasta "projetos" na pasta do editor (dá para trocar depois). */
+    /** Onde ficam os projetos novos: a pasta escolhida nas Configurações ou "projetos", na pasta do editor. */
     Path projectsFolder() {
         if (projectsFolderOverride != null) return projectsFolderOverride;
-        return Path.of(PREFS.get("pastaProjetos", com.emgn.newzeditor.io.AppFolder.resolve("projetos").toString()));
+        Path p = com.emgn.newzeditor.io.WorkFolder.pref("pastaProjetos");
+        return p == null ? defaultProjectsFolder() : p;
+    }
+
+    Path defaultProjectsFolder() { return com.emgn.newzeditor.io.AppFolder.resolve("projetos"); }
+
+    /** Pastas de onde os projetos não vieram todos ("Só os novos"): os que ficaram continuam no menu inicial. */
+    private List<Path> olderProjectsFolders() {
+        if (AutoTest.running) return List.of();
+        List<Path> out = new ArrayList<>();
+        for (String s : PREFS.get("pastasProjetosAntes", "").split("\n")) if (!s.isBlank()) out.add(Path.of(s));
+        return out;
+    }
+
+    /** Todas as pastas com projetos: a dos novos e as de antes. */
+    List<Path> projectRoots() {
+        if (AutoTest.running && projectsFolderOverride == null) return List.of(); // o autoteste não olha os seus projetos
+        List<Path> out = new ArrayList<>(List.of(projectsFolder()));
+        for (Path p : olderProjectsFolders()) if (!out.contains(p)) out.add(p);
+        return out;
+    }
+
+    /** A pasta de projetos em que este está (renomear e excluir levam a pasta dele inteira só dentro de uma delas). */
+    Path rootOf(Path project) {
+        Path p = project.toAbsolutePath().normalize();
+        return projectRoots().stream().filter(r -> p.startsWith(r.toAbsolutePath().normalize())).findFirst().orElse(projectsFolder());
+    }
+
+    void useProjectsFolder(Path to) {
+        Path before = projectsFolder();
+        if (AutoTest.running) { projectsFolderOverride = to; return; }
+        List<Path> older = new ArrayList<>(olderProjectsFolders());
+        older.add(before);
+        older.removeIf(p -> p.equals(to) || com.emgn.newzeditor.io.DiskSpace.diskThere(p) && com.emgn.newzeditor.io.MoveFolder.inside(p).isEmpty());
+        PREFS.put("pastasProjetosAntes", String.join("\n", older.stream().map(Path::toString).distinct().toList()));
+        if (to.equals(defaultProjectsFolder())) PREFS.remove("pastaProjetos"); else PREFS.put("pastaProjetos", to.toString());
+        StoragePanel.saveWhere(this);
+    }
+
+    void useModelsFolder(Path to) {
+        modelBrowser.models.useDir(to);
+        modelBrowser.refresh();
+        if (AutoTest.running) return;
+        if (to.equals(com.emgn.newzeditor.io.AppFolder.resolve(com.emgn.newzeditor.io.Models.DIR))) PREFS.remove(com.emgn.newzeditor.io.Models.PREF);
+        else PREFS.put(com.emgn.newzeditor.io.Models.PREF, to.toString());
+        StoragePanel.saveWhere(this);
+    }
+
+    /** Pastas de projeto foram para outro lugar: recentes, onde a agulha estava, zoom e mídias que um usava do outro vão junto. */
+    void projectsMoved(Map<Path, Path> moved) {
+        if (moved.isEmpty()) return;
+        java.util.function.UnaryOperator<Path> now = p -> {
+            for (Map.Entry<Path, Path> e : moved.entrySet()) if (p.startsWith(e.getKey())) return e.getValue().resolve(e.getKey().relativize(p));
+            return p;
+        };
+        for (Path p : recentProjects()) if (!now.apply(p).equals(p)) replaceRecent(p, now.apply(p));
+        List<Path> all = new ArrayList<>();
+        for (Path r : projectRoots()) all.addAll(ProjectStore.scan(r));
+        for (Path p : recentProjects()) if (Files.isRegularFile(p) && !all.contains(p)) all.add(p);
+        for (Map.Entry<Path, Path> e : moved.entrySet()) for (Path f : ProjectStore.scan(e.getValue())) {
+            String was = zoomKey(e.getKey().resolve(e.getValue().relativize(f))), is = zoomKey(f);
+            long at = positions().getLong(was, 0);
+            if (at > 0) positions().putLong(is, at);
+            String z = AutoTest.running ? null : PREFS.node("zoom").get(was, null);
+            if (z != null) PREFS.node("zoom").put(is, z);
+        }
+        if (Files.isRegularFile(folders.linked.file())) all.add(folders.linked.file());
+        com.emgn.newzeditor.io.MoveFolder.relink(all, moved);
+        folders.refresh();
+        com.emgn.newzeditor.io.WorkFolder.recheck();
+    }
+
+    /** Pastas de todos os projetos conhecidos (chame fora da janela: olha o disco). */
+    List<Path> projectDirs() {
+        java.util.LinkedHashSet<Path> out = new java.util.LinkedHashSet<>();
+        for (Path r : projectRoots()) for (Path f : ProjectStore.scan(r)) out.add(f.getParent());
+        for (Path f : recentProjects()) if (f.getParent() != null) out.add(f.toAbsolutePath().normalize().getParent());
+        Path open = openDir;
+        if (open != null) out.add(open);
+        return List.copyOf(out);
     }
 
     List<Path> recentProjects() {
@@ -471,9 +593,23 @@ public final class EditorApp extends Application {
             try {
                 open(com.emgn.newzeditor.io.ProjectStore.create(projectsFolder(), name));
             } catch (IOException e) {
-                alert(Alert.AlertType.ERROR, t("Não consegui criar o projeto"), e.getMessage());
+                createFailed(e, name, f -> open(f));
             }
         });
+    }
+
+    private void createFailed(IOException e, String name, java.util.function.Consumer<Path> then) {
+        if (e instanceof com.emgn.newzeditor.io.DiskSpace.FullException full) {
+            room.failed(full, t("criar o projeto {0}", name), () -> {
+                try { then.accept(ProjectStore.create(projectsFolder(), name)); } catch (IOException again) { createFailed(again, name, then); }
+            });
+        } else alert(Alert.AlertType.ERROR, t("Não consegui criar o projeto"), why(e, projectsFolder()));
+    }
+
+    /** O motivo de um erro de disco em palavras: o disco desligado é o mais comum com os projetos em outro disco. */
+    static String why(IOException e, Path where) {
+        return com.emgn.newzeditor.io.DiskSpace.diskThere(where) ? String.valueOf(e.getMessage())
+                : t("O disco {0} não está ligado. Ligue ele e tente de novo.", com.emgn.newzeditor.io.DiskSpace.diskName(where));
     }
 
     /** Pede o arquivo de vídeo e já cria um projeto com ele. Usado ao arrastar um vídeo no menu inicial. */
@@ -484,7 +620,7 @@ public final class EditorApp extends Application {
             open(f);
             addMediaFiles(media, true); // projeto criado a partir do vídeo: ele já entra na timeline
         } catch (IOException e) {
-            alert(Alert.AlertType.ERROR, t("Não consegui criar o projeto"), e.getMessage());
+            createFailed(e, name, f -> { open(f); addMediaFiles(media, true); });
         }
     }
 
@@ -1610,7 +1746,10 @@ public final class EditorApp extends Application {
      * dentro do editor (as dos projetos) não vale como última: quem procura mídia quer a pasta dos vídeos, não a do projeto.
      */
     static File startFolder(String pref, boolean outsideOnly) {
-        return com.emgn.newzeditor.io.StartFolder.pick(PREFS.get(pref, ""), outsideOnly ? com.emgn.newzeditor.io.AppFolder.dir() : null,
+        String last = PREFS.get(pref, "");
+        Path projects = com.emgn.newzeditor.io.WorkFolder.pref("pastaProjetos"); // em outro disco, também é "de dentro do editor"
+        if (outsideOnly && projects != null && !last.isBlank() && new File(last).toPath().startsWith(projects)) last = "";
+        return com.emgn.newzeditor.io.StartFolder.pick(last, outsideOnly ? com.emgn.newzeditor.io.AppFolder.dir() : null,
                 com.emgn.newzeditor.io.StartFolder.videos()).toFile();
     }
 
@@ -1625,7 +1764,7 @@ public final class EditorApp extends Application {
         try {
             text = readText(f);
         } catch (IOException e) {
-            alert(Alert.AlertType.ERROR, t("Não consegui ler o arquivo"), e.getMessage());
+            alert(Alert.AlertType.ERROR, t("Não consegui ler o arquivo"), why(e, f));
             return;
         }
         List<Problem> parse = new ArrayList<>();
@@ -1640,7 +1779,13 @@ public final class EditorApp extends Application {
         if (!sameFile && fullScreen != null) fullScreen.close(); // era do projeto que estava aberto
         if (!sameFile) rememberZoom();
         Project before = sameFile ? project : null;
+        if (!sameFile) {
+            releaseFiles(); // o que era do projeto anterior
+            com.emgn.newzeditor.io.WorkFolder.recheck();
+            com.emgn.newzeditor.io.WorkFolder.touch(f.getParent());
+        }
         file = f;
+        openDir = f.getParent();
         diskText = text;
         liveTextBefore = null;
         project = p;
@@ -1658,7 +1803,13 @@ public final class EditorApp extends Application {
         if (!sameFile) player.seek(positions().getLong(zoomKey(file), 0)); // onde você parou
         if (!sameFile) restoreZoomSoon();
         offerMissingMediaSearch();
-        if (!sameFile) com.emgn.newzeditor.io.ProjectStore.dropOldMontage(f.getParent());
+        if (!sameFile) {
+            com.emgn.newzeditor.io.ProjectStore.dropOldMontage(f.getParent());
+            Path dir = f.getParent();
+            copies.dropUnused(project.media.stream().filter(m -> MediaPaths.portabilityIssue(m.path) == null).map(m -> MediaPaths.resolve(dir, m.path)).toList());
+            room.warnIfWorkDiskOff();
+            room.tidySoon();
+        }
         if (sameFile) com.emgn.newzeditor.io.Recovery.clear(file); // recarregou por cima das mudanças: elas foram descartadas
         else offerRecovery();
     }
@@ -3239,7 +3390,13 @@ public final class EditorApp extends Application {
             }
             return;
         }
-        Path projectAtStart = file;
+        copyIn(f, done);
+    }
+
+    /** Copia para midia/ em segundo plano; sem espaço, entra no aviso único e tenta de novo depois de liberar. */
+    private void copyIn(Path f, java.util.function.BiConsumer<String, Path> done) {
+        Path projectAtStart = file, dir = file.getParent();
+        ProjectStore.ImportMode mode = ProjectStore.ImportMode.COPY;
         setStatus(t("Copiando {0} para midia/…", f.getFileName()));
         Thread t = new Thread(() -> {
             try {
@@ -3252,7 +3409,11 @@ public final class EditorApp extends Application {
                     done.accept(path, copied);
                 });
             } catch (IOException e) {
-                javafx.application.Platform.runLater(() -> alert(Alert.AlertType.ERROR, t("Não consegui copiar o arquivo"), e.getMessage()));
+                javafx.application.Platform.runLater(() -> {
+                    if (e instanceof com.emgn.newzeditor.io.DiskSpace.FullException full)
+                        room.failed(full, t("copiar {0}", f.getFileName()), () -> { if (projectAtStart.equals(file)) copyIn(f, done); });
+                    else alert(Alert.AlertType.ERROR, t("Não consegui copiar o arquivo"), e.getMessage());
+                });
             }
         }, "newz-copia");
         t.setDaemon(true);
@@ -3790,11 +3951,16 @@ public final class EditorApp extends Application {
         }
         if (!split) { setStatus(t("{0} tem {1} áudios; só o 1º toca (não separado)", video.getFileName(), n)); return; }
 
+        splitAudio(video, info);
+    }
+
+    private void splitAudio(Path video, com.emgn.newzeditor.io.MediaInfo info) {
+        int n = info.audioStreams();
         Path dir = file.getParent(), projectAtStart = file;
         setStatus(t("Separando {0} áudio(s) de {1}…", n - 1, video.getFileName()));
         Thread t = new Thread(() -> {
             try {
-                List<Path> files = com.emgn.newzeditor.io.AudioSplitter.extract(video, dir.resolve(ProjectStore.MEDIA_DIR), info);
+                List<Path> files = com.emgn.newzeditor.io.AudioSplitter.extract(video, dir.resolve(ProjectStore.MEDIA_DIR), info, probe.durationMs(video).orElse(0));
                 List<Long> durs = new ArrayList<>();
                 for (Path f : files) durs.add(probe.durationMs(f).orElse(-1));
                 javafx.application.Platform.runLater(() -> {
@@ -3802,7 +3968,12 @@ public final class EditorApp extends Application {
                     addSplitAudio(video, files, durs);
                 });
             } catch (IOException e) {
-                javafx.application.Platform.runLater(() -> alert(Alert.AlertType.ERROR, t("Não consegui separar os áudios"), e.getMessage()));
+                javafx.application.Platform.runLater(() -> {
+                    if (!projectAtStart.equals(file)) return; // fechou o projeto no meio
+                    if (e instanceof com.emgn.newzeditor.io.DiskSpace.FullException full)
+                        room.failed(full, t("separar os áudios de {0}", video.getFileName()), () -> { if (projectAtStart.equals(file)) splitAudio(video, info); });
+                    else alert(Alert.AlertType.ERROR, t("Não consegui separar os áudios"), e.getMessage());
+                });
             }
         }, "newz-audios");
         t.setDaemon(true);
@@ -3848,7 +4019,7 @@ public final class EditorApp extends Application {
         String prevAuthor = project.createdBy;
         project.createdBy = "editor";
         try {
-            List<Problem> result = ProjectFile.save(project, file, probe);
+            List<Problem> result = saveFirst();
             boolean blocked = result.stream().anyMatch(Problem::blocksSave);
             if (blocked) {
                 project.createdBy = prevAuthor;
@@ -3870,8 +4041,22 @@ public final class EditorApp extends Application {
             return true;
         } catch (IOException e) {
             project.createdBy = prevAuthor;
-            alert(Alert.AlertType.ERROR, t("Erro ao salvar"), e.getMessage());
+            if (e instanceof com.emgn.newzeditor.io.DiskSpace.FullException full) {
+                Path f = file;
+                room.failed(full, t("salvar o projeto"), () -> { if (f.equals(file)) save(); });
+            } else alert(Alert.AlertType.ERROR, t("Erro ao salvar"), why(e, file));
             return false;
+        }
+    }
+
+    /** Salvar vem antes dos arquivos de trabalho: com o disco cheio, eles saem (os dos outros projetos primeiro) até o projeto caber. */
+    private List<Problem> saveFirst() throws IOException {
+        try {
+            return ProjectFile.save(project, file, probe);
+        } catch (com.emgn.newzeditor.io.DiskSpace.FullException e) {
+            if (!com.emgn.newzeditor.io.WorkFiles.makeRoom(projectDirs(), file, 100L << 20)) throw e;
+            log(t("O disco estava cheio: apaguei arquivos de trabalho para o projeto salvar"), List.of());
+            return ProjectFile.save(project, file, probe);
         }
     }
 
@@ -4002,7 +4187,7 @@ public final class EditorApp extends Application {
     void redrawTimeline() {
         timelineView.redrawSoon();
         if (libraryWaiting.isEmpty() || project == null || file == null) return;
-        Path cache = file.getParent().resolve(".newz-cache");
+        Path cache = com.emgn.newzeditor.io.WorkFolder.of(file.getParent());
         boolean got = libraryWaiting.removeIf(f -> mediaCache.thumbs(cache, f, 0) != null);
         if (got) mediaList.refresh();
     }
@@ -4750,7 +4935,7 @@ public final class EditorApp extends Application {
         else if (isAudioOnly(m.path)) return null;
         else {
             long dur = m.durationMs != null ? m.durationMs : 0;
-            com.emgn.newzeditor.io.MediaCache.Thumbs t = mediaCache.thumbs(file.getParent().resolve(".newz-cache"), f, dur);
+            com.emgn.newzeditor.io.MediaCache.Thumbs t = mediaCache.thumbs(com.emgn.newzeditor.io.WorkFolder.of(file.getParent()), f, dur);
             if (t == null || t.frames().isEmpty()) { if (t == null) libraryWaiting.add(f); return null; } // fica pronto daqui a pouco (a lista se atualiza)
             src = t.frames().get(Math.min(t.frames().size() - 1, t.frames().size() / 10));
         }

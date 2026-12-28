@@ -57,6 +57,85 @@ class MediaCacheTest {
         assertEquals(sizeBefore, Files.size(CLIP), "a mídia não muda");
     }
 
+    /** Vídeo de 80 min: o ffmpeg emenda o clipe de 12 s sem recodificar, na hora. */
+    private static Path long80(Path tmp) throws Exception {
+        Path v = tmp.resolve("oitenta.mp4");
+        Process p = new ProcessBuilder(AppFolder.ffmpeg(), "-v", "error", "-nostdin", "-y", "-stream_loop", "399", "-i", CLIP.toString(), "-c", "copy", v.toString())
+                .redirectErrorStream(true).start();
+        String said = new String(p.getInputStream().readAllBytes());
+        assertEquals(0, p.waitFor(), said);
+        return v;
+    }
+
+    @Test
+    void videoDe80MinTemOndaEMiniaturas(@TempDir Path tmp) throws Exception {
+        Path v = long80(tmp);
+        MediaCache cache = new MediaCache(() -> { });
+        long dur = 400 * 12_000;
+        cache.wave(tmp, v);
+        cache.thumbs(tmp, v, dur);
+        assertTrue(cache.awaitIdle(120_000));
+        byte[] w = cache.wave(tmp, v);
+        assertNotNull(w);
+        assertTrue(Math.abs(w.length - 480_000) < 3000, "80 min de onda: " + w.length);
+        int end = 0;
+        for (int i = w.length - 1200; i < w.length; i++) end = Math.max(end, w[i] & 0xff);
+        assertTrue(end > 20, "até o fim: " + end);
+        assertTrue(cache.thumbs(tmp, v, dur).frames().size() >= 470, "uma a cada 10 s: " + cache.thumbs(tmp, v, dur).frames().size());
+        cache.close();
+    }
+
+    /** Antes, a primeira falha valia para sempre: a onda e as miniaturas só voltavam fechando o editor. */
+    @Test
+    void discoCheioMostraAOndaETentaDeNovo(@TempDir Path tmp) throws Exception {
+        java.util.concurrent.atomic.AtomicLong free = new java.util.concurrent.atomic.AtomicLong(10_000_000);
+        AtomicInteger full = new AtomicInteger();
+        DiskSpace.pretendForTest(p -> free.get());
+        Path v = long80(tmp);
+        try {
+            MediaCache cache = new MediaCache(() -> { });
+            cache.setOnFull(e -> full.incrementAndGet());
+            cache.wave(tmp, v);
+            cache.thumbs(tmp, v, 4_800_000);
+            assertTrue(cache.awaitIdle(120_000));
+            byte[] w = cache.wave(tmp, v);
+            assertTrue(w != null && w.length > 470_000, "a onda aparece mesmo sem poder guardar");
+            assertFalse(Files.exists(tmp.resolve("onda")), "e não ocupa o disco cheio");
+            assertNull(cache.thumbs(tmp, v, 4_800_000), "miniaturas esperando");
+            assertTrue(cache.preparing(v, true));
+            assertEquals(1, full.get(), "avisou uma vez");
+            free.set(100L << 30); // liberou espaço
+            cache.retryFull();
+            assertNull(cache.thumbs(tmp, v, 4_800_000));
+            assertTrue(cache.awaitIdle(120_000));
+            assertTrue(cache.thumbs(tmp, v, 4_800_000).frames().size() >= 470);
+            assertFalse(cache.preparing(v, true));
+            cache.close();
+        } finally { DiskSpace.pretendForTest(null); }
+    }
+
+    @Test
+    void fecharOProjetoSoltaAMidia(@TempDir Path tmp) throws Exception {
+        Path v = long80(tmp);
+        MediaCache cache = new MediaCache(() -> { });
+        cache.wave(tmp, v);
+        cache.thumbs(tmp, v, 4_800_000);
+        Thread.sleep(250); // no meio da leitura
+        cache.release();
+        Background.stopAll(5000);
+        // o Windows não deixa apagar com o ffmpeg lendo; o antivírus ainda pode olhar um instante o arquivo que acabou de nascer
+        long t0 = System.nanoTime(), ms;
+        while (true) {
+            try { Files.delete(v); break; } catch (java.nio.file.FileSystemException e) {
+                ms = (System.nanoTime() - t0) / 1_000_000;
+                assertTrue(ms < 2500, "preso por " + ms + " ms; ffmpeg abertos: " + Background.openForTest());
+                Thread.sleep(20);
+            }
+        }
+        assertTrue(cache.awaitIdle(10_000));
+        cache.close();
+    }
+
     @Test
     void intervaloDasMiniaturas() {
         assertEquals(500, MediaCache.intervalFor(12_000));

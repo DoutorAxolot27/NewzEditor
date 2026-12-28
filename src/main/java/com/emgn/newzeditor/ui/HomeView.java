@@ -5,6 +5,9 @@ import static com.emgn.newzeditor.Idioma.n;
 import static com.emgn.newzeditor.Idioma.t;
 
 import com.emgn.newzeditor.Main;
+import com.emgn.newzeditor.io.Background;
+import com.emgn.newzeditor.io.DiskSpace;
+import com.emgn.newzeditor.io.WorkFiles;
 import com.emgn.newzeditor.io.ProjectStatus;
 import com.emgn.newzeditor.io.ProjectStore;
 import javafx.application.Platform;
@@ -104,6 +107,7 @@ final class HomeView extends BorderPane {
         grid.setPrefWrapLength(CARD_W * 4 + 16 * 3);
         empty.getStyleClass().add("dica");
         doneGrid.setPrefWrapLength(CARD_W * 4 + 16 * 3);
+        for (Node x : List.of(empty, toEditTitle, doneTitle, doneGrid)) { x.setVisible(false); x.setManaged(false); } // até a lista chegar
         toEditTitle.getStyleClass().add("secao-inicio");
         doneTitle.getStyleClass().add("secao-inicio");
         VBox body = new VBox(16, title, actions, empty, toEditTitle, grid, doneTitle, doneGrid);
@@ -113,24 +117,65 @@ final class HomeView extends BorderPane {
         setCenter(scroll);
     }
 
-    /** Lista: recentes primeiro, depois os da pasta de projetos. */
+    /** Um projeto pronto para virar cartão. */
+    private record Item(ProjectStore.Entry entry, ProjectStatus status) {}
+
+    /** O resumo de cada projeto, guardado enquanto o arquivo não muda: ler dezenas de projetos leva mais de 1 s. */
+    private record Known(java.nio.file.attribute.FileTime modified, long size, ProjectStore.Entry entry) {}
+    private static final Map<Path, Known> KNOWN = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static final ExecutorService LIST = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "newz-lista-de-projetos");
+        t.setDaemon(true);
+        return t;
+    });
+    private int asked;
+
+    /** Lista: recentes primeiro, depois os das pastas de projetos. Lida fora da janela (com muitos projetos ela parava ao abrir). */
     HomeView refresh() {
+        int mine = ++asked;
+        List<Path> recent = app.recentProjects(), roots = app.projectRoots();
+        if (AutoTest.running) { fill(load(recent, roots)); return this; } // o autoteste confere logo em seguida
+        LIST.execute(() -> {
+            List<Item> items = load(recent, roots);
+            Platform.runLater(() -> { if (mine == asked) fill(items); });
+        });
+        return this;
+    }
+
+    private static List<Item> load(List<Path> recent, List<Path> roots) {
         Map<Path, Boolean> files = new LinkedHashMap<>();
-        for (Path p : app.recentProjects()) files.put(p, true);
-        for (Path p : ProjectStore.scan(app.projectsFolder())) files.putIfAbsent(p, true);
+        for (Path p : recent) files.put(p, true);
+        for (Path r : roots) for (Path p : ProjectStore.scan(r)) files.putIfAbsent(p, true);
         List<ProjectStore.Entry> entries = new ArrayList<>();
-        for (Path p : files.keySet()) if (Files.isRegularFile(p)) entries.add(ProjectStore.describe(p));
+        for (Path p : files.keySet()) if (Files.isRegularFile(p)) entries.add(describe(p));
         // recentes na ordem de uso; o resto do mais novo para o mais velho
-        List<Path> recent = app.recentProjects();
         entries.sort(Comparator.comparingInt((ProjectStore.Entry e) -> {
             int i = recent.indexOf(e.file());
             return i < 0 ? Integer.MAX_VALUE : i;
         }).thenComparing(ProjectStore.Entry::modified, Comparator.reverseOrder()));
+        return entries.stream().map(e -> new Item(e, ProjectStatus.of(e.file()))).toList();
+    }
 
+    private static ProjectStore.Entry describe(Path p) {
+        try {
+            var when = Files.getLastModifiedTime(p);
+            long size = Files.size(p);
+            Known k = KNOWN.get(p);
+            if (k != null && k.modified.equals(when) && k.size == size) return k.entry;
+            ProjectStore.Entry e = ProjectStore.describe(p);
+            KNOWN.put(p, new Known(when, size, e));
+            return e;
+        } catch (java.io.IOException e) {
+            return ProjectStore.describe(p);
+        }
+    }
+
+    private void fill(List<Item> entries) {
         List<Node> toEdit = new ArrayList<>(), edited = new ArrayList<>(), exported = new ArrayList<>();
-        for (ProjectStore.Entry e : entries) {
-            ProjectStatus s = ProjectStatus.of(e.file());
-            (s == ProjectStatus.TO_EDIT ? toEdit : s == ProjectStatus.EDITED ? edited : exported).add(card(e, s));
+        for (Item i : entries) {
+            ProjectStatus s = i.status;
+            (s == ProjectStatus.TO_EDIT ? toEdit : s == ProjectStatus.EDITED ? edited : exported).add(card(i.entry, s));
         }
         int done = edited.size() + exported.size();
         edited.addAll(exported); // primeiro os que ainda falta exportar
@@ -142,8 +187,9 @@ final class HomeView extends BorderPane {
         for (Node x : List.of(toEditTitle, doneTitle, doneGrid)) { x.setVisible(done > 0); x.setManaged(done > 0); }
         empty.setVisible(entries.isEmpty());
         empty.setManaged(entries.isEmpty());
-        folderLabel.setText(t("Novos projetos ficam em {0}", app.projectsFolder()));
-        return this;
+        Path folder = app.projectsFolder();
+        folderLabel.setText(DiskSpace.diskThere(folder) ? t("Novos projetos ficam em {0}", folder)
+                : t("O disco {0} não está ligado: os projetos de {1} voltam a aparecer com ele", DiskSpace.diskName(folder), folder));
     }
 
     int cardCount() { return grid.getChildren().size() + doneGrid.getChildren().size(); }
@@ -267,7 +313,7 @@ final class HomeView extends BorderPane {
     /** Renomeia (nome e, se der, a pasta) e atualiza a lista. Devolve o arquivo do projeto depois (null se falhou). */
     Path renameProject(Path file, String name) {
         try {
-            Path now = ProjectStore.rename(file, name, app.projectsFolder(), app.probe);
+            Path now = ProjectStore.rename(file, name, app.rootOf(file), app.probe);
             if (!now.equals(file)) app.replaceRecent(file, now);
             refresh();
             return now;
@@ -278,8 +324,8 @@ final class HomeView extends BorderPane {
     }
 
     private void askDelete(ProjectStore.Entry e) {
-        boolean whole = ProjectStore.ownFolder(e.file(), app.projectsFolder());
-        Path target = ProjectStore.deleteTarget(e.file(), app.projectsFolder());
+        boolean whole = ProjectStore.ownFolder(e.file(), app.rootOf(e.file()));
+        Path target = ProjectStore.deleteTarget(e.file(), app.rootOf(e.file()));
         long[] media = whole ? ProjectStore.mediaFolderSize(e.file()) : new long[]{0, 0};
         String what = whole
                 ? t("A pasta inteira do projeto vai para a Lixeira:") + "\n" + target
@@ -292,8 +338,19 @@ final class HomeView extends BorderPane {
 
     /** Manda o projeto para a Lixeira (nunca apaga de vez) e tira dos recentes. */
     boolean deleteProject(Path file) {
-        Path target = ProjectStore.deleteTarget(file, app.projectsFolder());
-        if (!EditorApp.trash.test(target)) {
+        Path target = ProjectStore.deleteTarget(file, app.rootOf(file));
+        boolean gone;
+        // capas e o que mais estivesse sendo lido da pasta: o Windows só manda para a Lixeira o que ninguém tem aberto
+        handsOff();
+        try {
+            if (Files.isDirectory(target)) WorkFiles.clearAll(target); // o editor refaz: não precisa encher a Lixeira
+            gone = EditorApp.trash.test(target);
+            for (int i = 0; i < 4 && !gone && Files.exists(target); i++) { // um antivírus ou o Explorer olhando: solta logo
+                try { Thread.sleep(200); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+                gone = EditorApp.trash.test(target);
+            }
+        } finally { coversAgain(); }
+        if (!gone) {
             app.alert(javafx.scene.control.Alert.AlertType.ERROR, t("Não consegui mandar para a Lixeira"),
                     t("Feche programas que estejam usando arquivos dessa pasta e tente de novo.") + "\n" + target);
             return false;
@@ -314,9 +371,25 @@ final class HomeView extends BorderPane {
         return d.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
     }
 
+    /** Quantos estão mexendo nas pastas dos projetos: enquanto isso, nenhuma capa abre um vídeo. */
+    private static final java.util.concurrent.atomic.AtomicInteger HANDS_OFF = new java.util.concurrent.atomic.AtomicInteger();
+
+    /** Vai excluir ou levar projetos: fecha o que estava lendo as pastas e segura as capas até {@link #coversAgain}. */
+    static void handsOff() {
+        HANDS_OFF.incrementAndGet();
+        Background.stopAll(3000);
+    }
+
+    static void coversAgain() { HANDS_OFF.decrementAndGet(); }
+
     private static void loadCover(Path file, Consumer<Image> onImage) {
         COVERS.submit(() -> {
-            Path cover = ProjectStore.cover(file);
+            Path cover = null;
+            for (boolean done = false; !done; ) {
+                try { while (HANDS_OFF.get() > 0) Thread.sleep(50); } catch (InterruptedException e) { return; }
+                cover = ProjectStore.cover(file, () -> HANDS_OFF.get() > 0);
+                done = cover != null || HANDS_OFF.get() == 0;
+            }
             if (cover == null) return;
             try (java.io.InputStream in = Files.newInputStream(cover)) {
                 Image img = new Image(in, CARD_W, THUMB_H, true, true);

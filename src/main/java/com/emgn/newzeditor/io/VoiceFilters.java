@@ -106,10 +106,12 @@ public final class VoiceFilters {
         String key;
         try { key = MediaCache.key(file); } catch (IOException e) { return Double.NaN; }
         // uma medida por arquivo: a prévia, os pedaços da exportação e a medida do volume perguntam ao mesmo tempo
-        return measured.computeIfAbsent(key, k -> savedOrMeasured(file, cacheDir == null ? null : cacheDir.resolve("pcm").resolve(k + ".lufs")));
+        Double v = measured.computeIfAbsent(key, k -> savedOrMeasured(file, cacheDir == null ? null : cacheDir.resolve("pcm").resolve(k + ".lufs")));
+        return v == null ? Double.NaN : v;
     }
 
-    private static double savedOrMeasured(Path file, Path saved) {
+    /** null = a medida foi interrompida (o projeto fechou): não vale para a próxima. */
+    private static Double savedOrMeasured(Path file, Path saved) {
         try {
             if (saved != null && Files.isRegularFile(saved)) return Double.parseDouble(Files.readString(saved).trim());
         } catch (IOException | NumberFormatException ignored) { /* pela metade ou estragada: mede de novo */ }
@@ -117,6 +119,8 @@ public final class VoiceFilters {
         try {
             v = measure(file);
             if (saved != null && !Double.isNaN(v)) { Files.createDirectories(saved.getParent()); Files.writeString(saved, String.valueOf(v)); }
+        } catch (java.io.InterruptedIOException e) {
+            return null;
         } catch (IOException ignored) { /* sem medir: o efeito vale no nível que vier */ }
         return v;
     }
@@ -124,8 +128,10 @@ public final class VoiceFilters {
     private static double measure(Path file) throws IOException {
         List<String> cmd = List.of(Exporter.ffmpeg(), "-hide_banner", "-nostdin", "-nostats",
                 "-i", file.toString(), "-map", "0:a:0", "-vn", "-af", "ebur128=framelog=quiet", "-f", "null", "-");
-        Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+        ProcessBuilder b = new ProcessBuilder(cmd).redirectErrorStream(true);
+        Process p = Thread.currentThread().getName().equals(AudioEngine.DECODER) ? Background.open(b) : b.start(); // pedido pela prévia (o da exportação segue até o fim)
         String out = new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        if (Background.stopped(p)) throw new java.io.InterruptedIOException();
         int at = out.lastIndexOf("Integrated loudness");
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("I:\\s+(-?[\\d.]+) LUFS").matcher(at < 0 ? "" : out.substring(at));
         double v = m.find() ? Double.parseDouble(m.group(1)) : Double.NaN;

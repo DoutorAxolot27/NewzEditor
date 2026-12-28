@@ -263,6 +263,7 @@ final class ExportDialog {
                 err = e.getMessage() == null ? e.toString() : e.getMessage();
             }
             String finalErr = err;
+            boolean full = err != null && com.emgn.newzeditor.io.DiskSpace.isFull(new IOException(err));
             double secs = (System.nanoTime() - t0) / 1e9;
             Platform.runLater(() -> {
                 cancel.setVisible(false);
@@ -282,6 +283,16 @@ final class ExportDialog {
                     title.setText(finalErr.startsWith("Exportação cancelada") ? t("Cancelado") : t("Não deu para exportar"));
                     pct.setText("");
                     error.setText(finalErr);
+                    if (full) {
+                        Button free = new Button(t("Liberar espaço"));
+                        free.getStyleClass().add("primario");
+                        free.setTooltip(new javafx.scene.control.Tooltip(t("Apaga os arquivos de trabalho dos outros projetos neste disco; o editor refaz eles quando precisar")));
+                        free.setOnAction(e -> {
+                            free.setDisable(true);
+                            app.room.free(out, freed -> pct.setText(t("{0} liberados: exporte de novo", com.emgn.newzeditor.io.DiskSpace.size(freed))));
+                        });
+                        buttons.getChildren().add(free);
+                    }
                     error.setVisible(true);
                     error.setManaged(true);
                     st.sizeToScene();

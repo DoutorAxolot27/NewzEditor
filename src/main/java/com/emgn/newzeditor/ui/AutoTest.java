@@ -52,7 +52,7 @@ final class AutoTest {
 
     /** As partes, na ordem em que rodam. */
     static final List<String> PARTS = List.of("tocar", "ia", "marcadores", "som", "posicao", "desfoque", "visual", "telacheia", "velocidade",
-            "faixas", "camadas", "biblioteca", "blocos", "diferente", "cores", "zoom", "fala", "modelos", "texto", "audios", "projeto", "exportar", "janelas", "telapequena");
+            "faixas", "camadas", "biblioteca", "blocos", "diferente", "cores", "zoom", "fala", "modelos", "texto", "audios", "projeto", "espaco", "exportar", "janelas", "telapequena");
     /** Pedidas em --partes= (vazio = todas). */
     static List<String> only = List.of();
     private final java.util.ArrayDeque<String> todo = new java.util.ArrayDeque<>();
@@ -99,11 +99,31 @@ final class AutoTest {
             case "texto" -> () -> textTrackTest(() -> textPreviewTest(this::nextPart));
             case "audios" -> this::splitAudioTest;
             case "projeto" -> this::phaseH;
+            case "espaco" -> this::spaceTest;
             case "exportar" -> this::phaseD;
             case "janelas" -> () -> readableTest(0, app.theme.look(), app.theme.dark());
             case "telapequena" -> () -> smallScreenTest(this::nextPart);
             default -> throw new IllegalArgumentException(p);
         };
+    }
+
+    /** Autoteste quieto (NEWZ_AUTOTESTE_QUIETO=1): fora da tela e sem som, e o seu mouse não mexe no teste. */
+    static final boolean HIDDEN = System.getenv("NEWZ_AUTOTESTE_QUIETO") != null;
+    private static final double AWAY = -20000;
+
+    /** Toda janela que abrir (o editor, tela cheia, avisos, menus, dicas) nasce fora da tela e não sai de lá. */
+    static void keepWindowsAway() {
+        javafx.collections.ListChangeListener<javafx.stage.Window> each = c -> { while (c.next()) c.getAddedSubList().forEach(AutoTest::sendAway); };
+        javafx.stage.Window.getWindows().addListener(each);
+        javafx.stage.Window.getWindows().forEach(AutoTest::sendAway);
+    }
+
+    private static void sendAway(javafx.stage.Window w) {
+        if (w.getProperties().putIfAbsent("newz.fora", true) == null) {
+            if (w instanceof javafx.stage.PopupWindow p) p.setAutoFix(false); // senão o menu volta sozinho para dentro da tela
+            w.xProperty().addListener((o, a, b) -> { if (b.doubleValue() > AWAY / 2) w.setX(AWAY); });
+        }
+        if (!(w.getX() < AWAY / 2)) w.setX(AWAY);
     }
 
     AutoTest(EditorApp app, Path project, Path outDir) {
@@ -118,6 +138,7 @@ final class AutoTest {
         // mesmas condições em toda execução: faixas na altura normal e janela maximizada (sem gravar nas suas preferências)
         app.timelineView.setRowScale(1.0);
         app.chrome.setMaximized(true);
+        com.emgn.newzeditor.io.WorkFolder.useForTest(null); // a pasta de trabalho que você escolheu não entra no teste
         try {
             Files.createDirectories(outDir);
             work = outDir.resolve("autoteste-trabalho");
@@ -1219,7 +1240,6 @@ final class AutoTest {
         line("");
         line("TELA PEQUENA");
         app.chrome.setMaximized(false);
-        keepQuiet();
         app.selectClip(app.project.clips.get(0).id);
         java.util.ArrayDeque<double[]> sizes = new java.util.ArrayDeque<>(List.of(new double[]{1366, 720}, new double[]{1093, 566}, new double[]{900, 520}));
         smallScreen(sizes, () -> {
@@ -1230,14 +1250,10 @@ final class AutoTest {
                 for (javafx.scene.Node n : app.stage.getScene().getRoot().lookupAll(".button")) if (shown(n) && !inside(n, ".scroll-pane") && !inWindow(n)) out.add(tip(n));
                 check(out.isEmpty(), "menu inicial em 900x520: os botões de cima cabem" + (out.isEmpty() ? "" : " — " + out));
                 app.chrome.setMaximized(true);
-                keepQuiet();
                 after(600, then);
             });
         });
     }
-
-    /** Autoteste quieto: a janela continua fora da tela. */
-    private void keepQuiet() { if (System.getenv("NEWZ_AUTOTESTE_QUIETO") != null) app.stage.setX(-20000); }
 
     private void smallScreen(java.util.ArrayDeque<double[]> sizes, Runnable then) {
         double[] s = sizes.poll();
@@ -1694,6 +1710,7 @@ final class AutoTest {
             check(w.fullScreenForTest() && app.screen.getScene() == w.stageForTest().getScene(), "abre direto em tela cheia, com o visor do editor");
             check(app.screen.getWidth() >= w.stageForTest().getWidth() - 2 && app.screen.getHeight() >= w.stageForTest().getHeight() - 2 && app.screen.getWidth() > small,
                     String.format(java.util.Locale.ROOT, "o vídeo ocupa a tela toda (%.0f × %.0f; no editor, %.0f de largura)", app.screen.getWidth(), app.screen.getHeight(), small));
+            check(!w.stageForTest().isFullScreen() && !w.stageForTest().isAlwaysOnTop(), "e deixa outro programa passar na frente (Alt+Tab)");
             check(!app.handles.pane.isVisible(), "as alças de edição não aparecem");
             check(Math.abs(app.captionOverlay.getFont().getSize() - app.frame.height() * 0.05) < 1, String.format(java.util.Locale.ROOT, "a legenda cresce junto, do tamanho que sai no MP4 (letra de %.0f px)", app.captionOverlay.getFont().getSize()));
             long from = app.player.positionMs(), at = System.nanoTime();
@@ -4019,6 +4036,157 @@ final class AutoTest {
                 check(gone && sent.size() == 1 && sent.get(0).equals(renamed.getParent()) && !Files.exists(renamed.getParent()),
                         "excluir manda a pasta inteira do projeto para a Lixeira");
                 check(app.home.cardCount() == cards - 1, "o cartão some da lista (" + app.home.cardCount() + ")");
+                next.run();
+            });
+        });
+    }
+
+    // ---------------- espaço no disco
+
+    private Path spaceProject(Path folder, String name) throws IOException {
+        Path d = folder.resolve(name);
+        copyDir(source.getParent(), d);
+        Files.move(d.resolve(source.getFileName()), d.resolve("projeto.newz.json"), StandardCopyOption.REPLACE_EXISTING);
+        Path cache = d.resolve(".newz-cache");
+        for (String x : List.of("previa/velha-p5.mp4", "pcm/velho.som", "recuperar-outro.newz.json")) {
+            Files.createDirectories(cache.resolve(x).getParent());
+            Files.write(cache.resolve(x), new byte[3_000_000]);
+        }
+        return d.resolve("projeto.newz.json");
+    }
+
+    private static javafx.stage.Window diskWindow() {
+        return javafx.stage.Window.getWindows().stream().filter(w -> w.getScene() != null && w.getScene().getRoot().getStyleClass().contains("disco-cheio")).findFirst().orElse(null);
+    }
+
+    /** Disco cheio (imitado), liberar espaço, pasta de trabalho em outro lugar, levar os projetos e excluir logo depois de tocar. */
+    private void spaceTest() {
+        line("");
+        line("ESPAÇO NO DISCO: onde ficam os arquivos, liberar espaço, um aviso só e excluir sem travar");
+        Path folder = work.resolve("projetos-espaco"), other = work.resolve("outro-disco"), outside, a, b;
+        try {
+            deleteTree(folder);
+            deleteTree(other);
+            a = spaceProject(folder, "projeto-a");
+            b = spaceProject(folder, "projeto-b");
+            outside = Files.createDirectories(work.resolve("fora do projeto")).resolve("de fora.mp4");
+            Files.deleteIfExists(outside);
+            Files.copy(source.getParent().resolve("midia/clipe-teste.mp4"), outside);
+        } catch (IOException e) { fail("não consegui preparar: " + e.getMessage()); nextPart(); return; }
+        Path before = app.projectsFolderOverride;
+        app.projectsFolderOverride = folder;
+        app.dirty = false;
+        app.open(a);
+        app.showDetails(EditorApp.SETTINGS_TAB);
+        StoragePanel panel = app.settings.storage;
+        panel.refresh();
+        after(1800, () -> {
+            javafx.scene.control.Label size = (javafx.scene.control.Label) panel.node().lookup("#config-tamanho-trabalho");
+            javafx.scene.control.Button free = (javafx.scene.control.Button) panel.node().lookup("#config-liberar-espaco");
+            for (String id : List.of("projetos", "trabalho", "modelos", "exportados"))
+                check(panel.node().lookup("#config-pasta-" + id) instanceof javafx.scene.control.Label l && !l.getText().isBlank(), "Configurações mostra onde ficam: " + id);
+            check(size != null && size.getText().contains("MB") && !free.isDisabled(), "e quanto ocupam os arquivos de trabalho (" + (size == null ? "?" : size.getText()) + ")");
+            showInScroll(panel.node());
+            after(300, () -> shot("prova-onde-ficam.png"));
+            after(700, () -> free.fire());
+            after(2200, () -> {
+                Path ca = a.resolveSibling(".newz-cache"), cb = b.resolveSibling(".newz-cache");
+                check(!Files.exists(cb.resolve("previa/velha-p5.mp4")) && !Files.exists(cb.resolve("pcm/velho.som")), "Liberar espaço apaga os de outro projeto");
+                check(Files.exists(cb.resolve("recuperar-outro.newz.json")) && Files.exists(b) && Files.exists(b.resolveSibling("midia/clipe-teste.mp4")), "e não toca no que não foi salvo, no projeto nem nas mídias");
+                check(Files.exists(ca.resolve("previa/velha-p5.mp4")), "o projeto aberto fica de fora");
+                fullDiskTest(outside, () -> workFolderTest(a, other, () -> moveProjectsTest(a, folder, other, () -> {
+                    app.projectsFolderOverride = before;
+                    com.emgn.newzeditor.io.WorkFolder.useForTest(null);
+                    nextPart();
+                })));
+            });
+        });
+    }
+
+    private void showInScroll(javafx.scene.Node n) {
+        javafx.scene.Parent p = n.getParent();
+        while (p != null && !(p instanceof javafx.scene.control.ScrollPane)) p = p.getParent();
+        if (!(p instanceof javafx.scene.control.ScrollPane sp)) return;
+        double y = sp.getContent().sceneToLocal(n.localToScene(0, 0)).getY(), h = sp.getContent().getBoundsInLocal().getHeight() - sp.getViewportBounds().getHeight();
+        sp.setVvalue(h <= 0 ? 0 : Math.max(0, Math.min(1, (y - 40) / h)));
+    }
+
+    /** Três coisas não cabem ao mesmo tempo: uma janela só; liberou, as três são feitas. */
+    private void fullDiskTest(Path outside, Runnable next) {
+        int shown = app.room.shownForTest, media = app.project.media.size();
+        List<String> again = new ArrayList<>();
+        com.emgn.newzeditor.io.DiskSpace.pretendForTest(p -> 50_000_000);
+        app.addMediaFiles(List.of(outside));
+        for (String s : List.of("separar os áudios de x.mp4", "separar os áudios de y.mp4"))
+            app.room.failed(new com.emgn.newzeditor.io.DiskSpace.FullException(work, 200_000_000, 50_000_000), s, () -> again.add(s));
+        after(1500, () -> {
+            javafx.stage.Window w = diskWindow();
+            String text = w == null ? "" : ((javafx.scene.control.DialogPane) w.getScene().getRoot()).getContentText();
+            check(w != null && app.room.shownForTest == shown + 1, "disco cheio: uma janela só (" + (app.room.shownForTest - shown) + ")");
+            check(text.contains("de fora.mp4") && text.contains("x.mp4") && text.contains("y.mp4"), "ela conta tudo o que não coube");
+            check(app.project.media.size() == media && !Files.exists(app.file.resolveSibling("midia/de fora.mp4")) && !Files.exists(app.file.resolveSibling("midia/de fora.mp4.copiando")), "nada ficou pela metade em midia/");
+            line("   " + text.replace("\n", " / "));
+            if (w == null) { com.emgn.newzeditor.io.DiskSpace.pretendForTest(null); next.run(); return; }
+            shotOf(w, "prova-disco-cheio.png");
+            after(500, () -> {
+                com.emgn.newzeditor.io.DiskSpace.pretendForTest(null); // liberou
+                javafx.scene.control.DialogPane pane = (javafx.scene.control.DialogPane) w.getScene().getRoot();
+                ((javafx.scene.control.Button) pane.lookupButton(pane.getButtonTypes().get(0))).fire();
+                after(3000, () -> {
+                    check(again.size() == 2 && app.project.media.stream().anyMatch(m -> m.path.equals("midia/de fora.mp4")), "depois de liberar, tudo é feito de novo sozinho (" + again.size() + " + a mídia copiada)");
+                    app.save();
+                    next.run();
+                });
+            });
+        });
+    }
+
+    private void workFolderTest(Path project, Path other, Runnable next) {
+        app.player.seek(700);
+        try { Files.createDirectories(other); } catch (IOException e) { fail(e.getMessage()); }
+        app.settings.storage.changeWork(other);
+        after(6000, () -> {
+            Path cache = com.emgn.newzeditor.io.WorkFolder.of(project.getParent());
+            long made = 0;
+            try (var s = Files.walk(cache)) { made = s.filter(Files::isRegularFile).filter(f -> f.toString().endsWith(".som") || f.toString().endsWith(".jpg") || f.toString().endsWith(".onda")).count(); } catch (IOException ignored) { }
+            check(cache.startsWith(other) && made > 3, "os arquivos de trabalho nascem na pasta escolhida (" + made + ")");
+            check(app.player.positionMs() == 700 && app.mediaView.getImage() != null, "a prévia continua no mesmo ponto");
+            app.player.play();
+            after(1200, () -> {
+                check(app.player.isPlaying() && app.player.positionMs() > 1200, "e toca (" + app.player.positionMs() + " ms)");
+                app.player.pause();
+                next.run();
+            });
+        });
+    }
+
+    private void moveProjectsTest(Path a, Path folder, Path other, Runnable next) {
+        Path to = other.resolve("projetos");
+        app.dirty = false;
+        StoragePanel.takeForTest = true;
+        app.player.play(); // tocando: som, imagem e ffmpeg abertos na pasta que vai mudar de lugar
+        after(800, () -> app.settings.storage.changeProjects(to, folder));
+        after(3800, () -> {
+            Path now = to.resolve("projeto-a/projeto.newz.json");
+            check(Files.exists(now) && Files.exists(to.resolve("projeto-b/midia/clipe-teste.mp4")) && !Files.exists(a.getParent()), "os projetos foram levados com as mídias, e o lugar antigo ficou vazio");
+            check(app.projectsFolder().equals(to) && app.shell.getChildren().contains(app.home) && app.home.cardCount() == 2, "o menu inicial mostra os dois no lugar novo (" + app.home.cardCount() + ")");
+            app.open(now);
+            app.player.play();
+            after(1500, () -> {
+                check(app.player.isPlaying(), "o projeto levado abre e toca");
+                long t0 = System.nanoTime();
+                app.showHome();
+                java.util.function.Predicate<Path> real = EditorApp.trash;
+                int[] tries = {0};
+                EditorApp.trash = p -> {
+                    tries[0]++;
+                    if (!p.startsWith(work.toAbsolutePath().normalize())) return false; // nunca fora da pasta de teste
+                    // como a Lixeira: com um arquivo aberto, a pasta não muda de lugar
+                    try { Files.move(p, p.resolveSibling("lixeira-teste")); return true; } catch (IOException ex) { return false; }
+                };
+                boolean gone = app.home.deleteProject(now);
+                EditorApp.trash = real;
+                check(gone && !Files.exists(now), "voltar ao início e excluir logo em seguida funciona (" + (System.nanoTime() - t0) / 1_000_000 + " ms, " + tries[0] + " tentativa(s))");
                 next.run();
             });
         });

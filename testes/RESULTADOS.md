@@ -1,5 +1,29 @@
 # Resultados dos testes
 
+## 28/12/2026 (56): disco cheio e travadas (etapa 1 da lista de 28/12)
+
+**O editor enchia o disco.** O som pronto da prévia agora é comprimido sem perda: em 9 sons de verdade, ficou com 18% do tamanho. Limpeza sozinha das cópias leves e do som pronto: projeto exportado e parado há 2 dias, qualquer um parado há 14 dias, e um limite para todos (10 GB, dá para mudar). Nunca apaga projeto, mídia nem o que não foi salvo (`recuperar-*`), nem mexe no projeto aberto.
+
+**Onde ficam os arquivos.** Grupo novo nas Configurações: projetos, arquivos de trabalho, modelos e vídeos exportados, cada um com a pasta, o espaço livre, "Escolher pasta…" e "Padrão". Ao trocar a pasta dos projetos, pergunta se leva os que já existem: copia, confere byte por byte e só então tira do lugar antigo. Cancelar no meio deixa a antiga inteira. Disco desligado avisa e não cria pasta vazia.
+
+**Disco cheio.** Uma janela só, em português, com o disco, quanto falta, o que não coube e o botão "Liberar espaço"; liberou, faz de novo sozinho. Para salvar o projeto, o editor apaga antes arquivos de trabalho.
+
+**Janela parada 15 s.** Com uma gravação presa de propósito, a janela responde em menos de 0,2 s (antes esperava a gravação acabar). A lista do menu inicial, que parava a janela 1,4 s ao abrir, é lida fora dela.
+
+**Vídeo de 80 min.** Gerado um de verdade: onda inteira (480 mil pontos) e mais de 470 miniaturas. Com o disco cheio, a onda aparece mesmo sem poder guardar, as miniaturas mostram "preparando…" e vêm quando há espaço, sem reabrir.
+
+**Lixeira.** Voltar ao início e excluir logo depois de tocar: 0,26 s, sem erro.
+
+**Defeitos achados no caminho.**
+- Ao levar os projetos, um ficava para trás: o menu inicial estava lendo o vídeo dele para fazer a capa. Agora as capas esperam enquanto leva ou exclui.
+- Um ffmpeg que estava abrindo bem na hora de soltar os arquivos escapava e continuava segurando o vídeo.
+
+**Ver em tela cheia deixa usar o Alt+Tab** (pedido durante a etapa). A janela era marcada no Windows como "sempre no topo", e nenhum outro programa passava na frente. Agora é uma janela sem bordas do tamanho do monitor: mesma imagem, e a marca foi conferida no Windows antes (sim) e depois (não).
+
+**Limite do teste.** O disco cheio é imitado (o editor acredita que só há 50 MB): nenhum disco foi enchido de verdade. Levar para outro disco também foi testado forçando a cópia, no mesmo disco.
+
+**Testes.** 259 automáticos, 0 falhas. Autoteste completo: 617 conferências certas e 3 falhas (tela cheia, arrasto e vídeos por cima), com o usuário usando o computador: o mouse dele passou pela tela cheia. Repetidas depois, com tudo pronto, as cinco partes (tela cheia, faixas, camadas, espaço e janelas) passaram.
+
 ## 25/12/2026 (55): versão 0.4.0 para baixar
 
 - 237 testes automáticos, todos passaram.

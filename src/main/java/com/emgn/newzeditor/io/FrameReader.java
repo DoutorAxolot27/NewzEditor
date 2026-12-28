@@ -211,7 +211,7 @@ public final class FrameReader implements AutoCloseable {
         try (ServerSocket server = listen()) {
             List<String> cmd = new ArrayList<>(base);
             cmd.add(server == null ? "-" : "tcp://127.0.0.1:" + server.getLocalPort() + "?send_buffer_size=" + SOCKET_BUFFER);
-            Process p = new ProcessBuilder(cmd).start();
+            Process p = Background.open(new ProcessBuilder(cmd));
             proc = p;
             if (closed) { p.destroyForcibly(); return true; }
             CountDownLatch known = sized;

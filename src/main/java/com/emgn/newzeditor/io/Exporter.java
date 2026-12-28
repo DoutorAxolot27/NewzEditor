@@ -399,7 +399,7 @@ public final class Exporter {
                     output.getParent(), need / 1e9, free / 1e9));
         deleteLeftoverWork(output.getParent()); // até 23/12/2026 os arquivos de trabalho ficavam ao lado do MP4
         // na pasta de saída só nasce o próprio vídeo; os quadros dos textos e as legendas ficam na pasta de cache do projeto
-        Path cache = Files.createDirectories(projectDir.resolve(ProjectStore.CACHE_DIR));
+        Path cache = Files.createDirectories(WorkFolder.forWriting(WorkFolder.of(projectDir), ".", 300L << 20, WorkFolder.KEEP_FREE_SMALL).normalize());
         deleteLeftoverWork(cache);
         Path work = Files.createTempDirectory(cache, WORK_PREFIX);
         Path partial = output.resolveSibling(output.getFileName() + (settings.audioOnly() ? ".parcial.m4a" : ".parcial.mp4"));
@@ -878,7 +878,7 @@ public final class Exporter {
         if (!plan.duckers().isEmpty()) for (SpeechDuck.Talker k : plan.talkers()) {
             if (found.containsKey(k.file()) || cancelled.get()) continue;
             try {
-                found.put(k.file(), SpeechDuck.spans(k.file(), projectDir.resolve(ProjectStore.CACHE_DIR), false));
+                found.put(k.file(), SpeechDuck.spans(k.file(), WorkFolder.of(projectDir), false));
             } catch (IOException e) {
                 throw new java.io.UncheckedIOException("Não consegui procurar a fala em " + k.file().getFileName(), e);
             }
@@ -887,7 +887,7 @@ public final class Exporter {
     }
 
     /** Efeito no som do trecho (v14), a mesma linha de filtros da prévia; vazio sem efeito. */
-    private String voiceFilters(Project.Clip c, Path file) { return VoiceFilters.of(c, file, projectDir.resolve(ProjectStore.CACHE_DIR)); }
+    private String voiceFilters(Project.Clip c, Path file) { return VoiceFilters.of(c, file, WorkFolder.of(projectDir)); }
 
     /** Mistura sem baixar o volume de ninguém (como a prévia: cada um no seu volume): [aout] + os outros = [amix]. */
     private static String mixAll(List<String> extra) {

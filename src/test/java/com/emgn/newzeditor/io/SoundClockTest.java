@@ -49,6 +49,37 @@ class SoundClockTest {
         } finally { a.close(); }
     }
 
+    /** O som pronto ficava mapeado na memória e o Windows não deixava excluir o projeto: "Não consegui mandar para a Lixeira". */
+    @Test
+    void voltarAoInicioSoltaOSomDoProjeto() throws Exception {
+        make("voz.wav", "-f", "lavfi", "-i", "sine=f=300:d=8:r=48000,volume=0.6,aformat=channel_layouts=stereo");
+        java.nio.file.Files.writeString(tmp.resolve("projeto.newz.json"), "{\"format\":\"newzeditor-projeto\",\"formatVersion\":15,\"timeUnit\":\"ms\",\"title\":\"x\",\"createdBy\":\"editor\","
+                + "\"media\":[{\"id\":\"m1\",\"path\":\"voz.wav\",\"durationMs\":8000}],\"tracks\":[{\"id\":\"v1\",\"kind\":\"video\",\"main\":true,\"clips\":[]},"
+                + "{\"id\":\"a1\",\"kind\":\"any\",\"clips\":[{\"id\":\"s1\",\"mediaId\":\"m1\",\"timelineStartMs\":0,\"sourceInMs\":0,\"sourceOutMs\":8000}]}],\"captions\":[]}");
+        List<com.emgn.newzeditor.model.Problem> bad = new ArrayList<>();
+        com.emgn.newzeditor.model.Project p = ProjectFile.parse(java.nio.file.Files.readString(tmp.resolve("projeto.newz.json")), bad);
+        assertNotNull(p, bad.toString());
+        try (AudioEngine e = new AudioEngine()) {
+            e.setProject(p, tmp, java.util.Set.of());
+            assertTrue(wait(() -> e.pendingCount() == 0, 20_000));
+            short[] one = e.render(1000, 1500);
+            int max = 0;
+            for (short s : one) max = Math.max(max, Math.abs(s));
+            assertTrue(max > 1000, "tem som: " + max);
+            Path pcm = tmp.resolve(".newz-cache/pcm");
+            List<Path> files;
+            try (var s = java.nio.file.Files.list(pcm)) { files = s.toList(); }
+            assertEquals(1, files.size());
+            assertTrue(java.nio.file.Files.size(files.get(0)) < 8 * 48000 * 4 * 0.6, "guardado menor: " + java.nio.file.Files.size(files.get(0)));
+            e.release();
+            java.nio.file.Files.delete(files.get(0));
+            java.nio.file.Files.delete(pcm); // a pasta só sai se o arquivo saiu de verdade
+            e.setProject(p, tmp, java.util.Set.of()); // abrir de novo refaz igual
+            assertTrue(wait(() -> e.pendingCount() == 0, 20_000));
+            assertArrayEquals(one, e.render(1000, 1500));
+        }
+    }
+
     @Test
     void previaDeUmSomAndaEAcaba() throws Exception {
         Path f = make("silencio.wav", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", "1.2");

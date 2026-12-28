@@ -662,6 +662,16 @@ public final class PreviewPlayer {
     /** Imita um leitor que pulou para longe: a prévia tem de voltar ao ponto certo. */
     void injectJumpToEndForTest() { injectFreeze = true; }
 
+    /** O projeto fechou: larga os arquivos dele (o Windows não exclui uma pasta em uso). O próximo {@link #setProject} abre tudo de novo. */
+    void release() {
+        if (playing) pause();
+        closeReaders();
+        mainSig = "";
+        restKey = ""; // para também o quadro nítido que estava sendo lido
+        project = null;
+        clipIndex = -1;
+    }
+
     public void dispose() {
         timer.stop();
         closeReaders();
