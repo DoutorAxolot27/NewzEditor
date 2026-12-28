@@ -480,7 +480,6 @@
   "{0} desfaz": "{0} deshace",
   "{0} erro": "{0} error",
   "{0} erros": "{0} errores",
-  "{0} faixas divididas em {1} (para não cortar uma faixa, trave com o cadeado)": "{0} pistas divididas en {1} (para no cortar una pista, bloquéala con el candado)",
   "{0} tem {1} faixas de áudio": "{0} tiene {1} pistas de audio",
   "{0} tem {1} áudios; só o 1º toca (não separado)": "{0} tiene {1} audios; solo suena el 1.º (sin separar)",
   "{0} trecho": "{0} clip",
@@ -1130,5 +1129,19 @@
   "É no mesmo disco: vai na hora.": "Es el mismo disco: es al instante.",
   "… e mais {0}": "… y {0} más",
   "Limite, somando todos os projetos": "Límite, sumando todos los proyectos",
-  "{0} livres no disco {1}": "{0} libres en el disco {1}"
+  "{0} livres no disco {1}": "{0} libres en el disco {1}",
+  "{0} faixas divididas em {1} (para cortar só um item, clique nele antes)": "{0} pistas divididas en {1} (para cortar solo un elemento, haz clic en él antes)",
+  "Dividido em {0}: só o que você escolheu. Esc tira a escolha": "Dividido en {0}: solo lo que elegiste. Esc quita la selección",
+  "O que você escolheu está numa faixa travada": "Lo que elegiste está en una pista bloqueada",
+  "O que você escolheu não está debaixo da agulha. Aperte Esc para tirar a escolha: aí a tesoura corta tudo": "Lo que elegiste no está debajo de la aguja. Pulsa Esc para quitar la selección: así la tijera corta todo",
+  "Nada escolhido": "Nada elegido",
+  "; o que vem depois andou junto": "; lo que viene después se movió también",
+  "1 item acaba antes, para não ficar em cima do seguinte": "1 elemento termina antes, para no quedar encima del siguiente",
+  "{0} itens acabam antes, para não ficar em cima do seguinte": "{0} elementos terminan antes, para no quedar encima del siguiente",
+  "1 item foi para outra faixa": "1 elemento pasó a otra pista",
+  "{0} itens foram para outra faixa": "{0} elementos pasaron a otra pista",
+  "não cabe aqui, essa faixa já tem outro item": "no cabe aquí, esta pista ya tiene otro elemento",
+  "Passava do fim do arquivo: encurtei sozinho": "Pasaba del final del archivo: lo acorté solo",
+  "1 item passava do fim do arquivo e foi encurtado até onde ele vai": "1 elemento pasaba del final de su archivo y se acortó hasta donde llega",
+  "{0} itens passavam do fim do arquivo e foram encurtados até onde ele vai": "{0} elementos pasaban del final de su archivo y se acortaron hasta donde llega"
 }

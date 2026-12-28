@@ -95,18 +95,21 @@ class ClipEditTest {
     }
 
     @Test
-    void emCimaDeOutroCriaFaixaNova() {
+    void emCimaDeOutroEncaixaAoLadoOuNaoVai() {
         Project p = project();
-        // 4000–6000 bate no c4 (5000–6000): vai para uma faixa nova, no mesmo instante
-        assertNull(ClipEdit.apply(p, Op.move("c3", 3000, null)));
-        Project.Track t = p.trackOf(p.clip("c3"));
-        assertNotEquals("a1", t.id);
-        assertEquals(Project.TrackKind.ANY, t.kind); // faixa livre, sem tipo
-        assertNull(t.label);
-        assertEquals(4000L, p.clip("c3").timelineStartMs);
-        assertEquals(java.util.List.of("c4"), p.track("a1").clips.stream().map(c -> c.id).toList());
-        // a faixa nova aparece logo acima da A1 na tela (na lista, logo depois dela)
-        assertEquals(p.tracks.indexOf(p.track("a1")) + 1, p.tracks.indexOf(t));
+        String before = ProjectFile.toJson(p);
+        int tracks = p.tracks.size();
+        // 4000–6000 bate no c4 (5000–6000): não cabe ali, nada muda e nenhuma faixa nasce no caminho
+        assertNotNull(ClipEdit.apply(p, Op.move("c3", 3000, null)));
+        assertEquals(before, ProjectFile.toJson(p));
+        // podendo andar 1 s, encosta no lado mais perto (3000–5000)
+        assertNull(ClipEdit.apply(p, Op.move("c3", 3000, null, 1000)));
+        assertEquals(3000L, p.clip("c3").timelineStartMs);
+        assertEquals("a1", p.trackOf(p.clip("c3")).id);
+        // do outro lado do c4 também
+        assertNull(ClipEdit.apply(p, Op.move("c3", 2700, "a1", 1000)));
+        assertEquals(6000L, p.clip("c3").timelineStartMs);
+        assertEquals(tracks, p.tracks.size());
     }
 
     @Test

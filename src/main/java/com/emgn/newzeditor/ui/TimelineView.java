@@ -180,6 +180,9 @@ public final class TimelineView extends Pane {
     void setOnTrackMenu(TrackMenu m) { onTrackMenu = m; }
     /** Arrasto terminado: a edição a fazer no projeto. */
     public void setOnEdit(Consumer<ClipEdit.Op> c) { onEdit = c; }
+    /** O áudio separado segue o vídeo dele? (a opção do editor) */
+    private java.util.function.BooleanSupplier audioFollows = () -> true;
+    void setAudioFollows(java.util.function.BooleanSupplier s) { audioFollows = s; }
     /** Texto para a barra de status durante o arrasto. */
     public void setOnDragInfo(Consumer<String> c) { onDragInfo = c; }
 
@@ -269,10 +272,14 @@ public final class TimelineView extends Pane {
         g.restore();
     }
 
-    public void setPosition(long ms) {
+    /**
+     * Onde a agulha está. follow = tocando, ou você acabou de mandar ela para outro lugar: com zoom, a timeline vai até ela.
+     * Fora disso a tela fica onde você deixou (antes ela voltava para a agulha a cada edição, e quando uma cópia da
+     * prévia ficava pronta).
+     */
+    public void setPosition(long ms, boolean follow) {
         positionMs = ms;
-        // tocando com zoom: a timeline acompanha o cursor
-        if (!fit && !scrubbing && timeline != null) {
+        if (follow && !fit && !scrubbing && !dragging && !boxing && timeline != null) {
             double vis = visibleMs();
             if (ms < scrollMs || ms > scrollMs + vis) { setScroll(ms - vis * 0.1); return; }
         }
@@ -577,6 +584,8 @@ public final class TimelineView extends Pane {
             boolean free = t.clips.stream().allMatch(c -> c.timelineStartMs == null
                     || c.timelineStartMs + c.durationMs() <= s || c.timelineStartMs >= s + len);
             if (free) return new Drop(-1, t.id, null, s);
+            long near = ClipEdit.fitNew(t, s, len, slackMs());
+            if (near >= 0) return new Drop(-1, t.id, null, near); // quase cabe: encosta no vizinho
             return new Drop(-1, null, t.id, s); // ocupado: faixa nova logo acima dela
         }
         // imagem ou texto na principal: faixa nova logo acima dela; som: logo abaixo dela
@@ -1157,7 +1166,7 @@ public final class TimelineView extends Pane {
         }
         // a soltura vale pela posição exata do mouse ao soltar
         ClipEdit.Op op = dragOp(e.getX(), e.getY(), e.isAltDown());
-        String err = ClipEdit.apply(ProjectFile.copy(base), op);
+        String err = ClipEdit.apply(ProjectFile.copy(base), op, audioFollows.getAsBoolean());
         cancelDrag();
         canvas.setCursor(cursorFor(e.getX(), e.getY()));
         if (op == null) return;
@@ -1180,6 +1189,7 @@ public final class TimelineView extends Pane {
         dragging = false;
         dragOp = null;
         dragError = null;
+        dragTrack = null;
         pending = false;
         snapCache = null;
         lastInfo = null;
@@ -1192,7 +1202,14 @@ public final class TimelineView extends Pane {
     private void preview(ClipEdit.Op op) {
         dragOp = op;
         Project view = ProjectFile.copy(base);
-        dragError = ClipEdit.apply(view, op);
+        dragError = ClipEdit.apply(view, op, audioFollows.getAsBoolean());
+        boolean ontoMain = op.kind() == ClipEdit.Kind.MOVE && base.main.id.equals(op.toTrack());
+        if (dragError == null && op.kind() == ClipEdit.Kind.MOVE && (ontoMain || grab.track().main)) {
+            // a principal muda: os áudios e as janelinhas de desfoque aparecem já no lugar em que vão ficar
+            if (audioFollows.getAsBoolean()) com.emgn.newzeditor.model.LinkedAudio.follow(base, view);
+            com.emgn.newzeditor.model.BlurRegion.follow(base, view);
+        }
+        dragTrack = op.kind() != ClipEdit.Kind.MOVE ? null : op.toTrack() != null ? op.toTrack() : grab.track().id;
         project = dragError == null ? view : base;
         timeline = new Timeline(project);
         buildRows();
@@ -1205,6 +1222,42 @@ public final class TimelineView extends Pane {
     }
 
     private String dragBadge;
+    /** A faixa em que o item arrastado vai cair (fica marcada); null = nenhuma. */
+    private String dragTrack;
+    String dragTrackForTest() { return dragTrack; }
+
+    /** Quanto um item pode andar (em pixels) para encaixar no espaço livre ao lado, em vez de não caber. */
+    static final double FIT_PX = 120;
+    private long slackMs() { return Math.round(FIT_PX / pxPerMs); }
+
+    /** Marca a faixa em que o item vai cair; se não couber ali, em vermelho, com o contorno dele onde o mouse está. */
+    private void drawDragTarget(GraphicsContext g, double w) {
+        if (!dragging || dragTrack == null || grab == null) return;
+        for (Row r : rows) {
+            if (r.track() == null || !r.track().id.equals(dragTrack)) continue;
+            double top = rowTop(r), h = r.h();
+            Color a = dragError != null ? theme.error() : theme.accentColor();
+            g.setFill(Color.color(a.getRed(), a.getGreen(), a.getBlue(), 0.13));
+            g.fillRect(HEAD_W, top, w - HEAD_W, h);
+            g.setFill(a);
+            g.fillRect(0, top, 4, h);
+            g.setStroke(a);
+            g.setLineWidth(1.5);
+            g.strokeRect(HEAD_W + 1, top + 1, w - HEAD_W - 2, h - 2);
+            if (dragError != null) {
+                double x0 = Math.max(HEAD_W + 2, msToX(grab.start()) + pendX - grab.x()), x1 = Math.min(w - 2, msToX(grab.end()) + pendX - grab.x());
+                if (x1 > x0) {
+                    g.setFill(Color.color(a.getRed(), a.getGreen(), a.getBlue(), 0.35));
+                    g.fillRoundRect(x0, top + 3, x1 - x0, h - 6, arc(8), arc(8));
+                    g.setLineDashes(6, 4);
+                    g.strokeRoundRect(x0, top + 3, x1 - x0, h - 6, arc(8), arc(8));
+                    g.setLineDashes((double[]) null);
+                }
+            }
+            g.setLineWidth(1);
+            return;
+        }
+    }
 
     /** Etiqueta com os tempos do arrasto, perto do mouse. */
     private void drawDragBadge(GraphicsContext g, double w, double h) {
@@ -1278,7 +1331,7 @@ public final class TimelineView extends Pane {
                     return g.track().main ? ClipEdit.Op.reorder(g.id(), idx) : ClipEdit.Op.toMain(g.id(), to.id, idx);
                 }
                 if (!noSnap) delta = snapBoth(g.start() + delta, g.end() + delta, g.id()) - g.start();
-                return ClipEdit.Op.move(g.id(), Math.max(-g.start(), delta), to == null ? ClipEdit.NEW_TRACK : to == BOTTOM ? ClipEdit.NEW_TRACK_BELOW : to.id);
+                return ClipEdit.Op.move(g.id(), Math.max(-g.start(), delta), to == null ? ClipEdit.NEW_TRACK : to == BOTTOM ? ClipEdit.NEW_TRACK_BELOW : to.id, slackMs());
             }
             case TRIM_IN -> {
                 // na principal o começo fica parado na timeline (o resto encosta): não gruda
@@ -1300,26 +1353,38 @@ public final class TimelineView extends Pane {
         }
     }
 
-    /**
-     * Faixa onde o trecho cai, pela altura do mouse (nas linhas de antes do arrasto, para nada pular durante o arrasto).
-     * null = faixa nova em cima de todas (na linha das legendas ou mais alto); BOTTOM = faixa nova embaixo de todas.
-     */
     /** Marca de "faixa nova embaixo de todas" (targetTrack). */
     private static final Project.Track BOTTOM = new Project.Track();
 
+    /**
+     * Faixa onde o trecho cai: a que está debaixo do mouse (nas linhas de antes do arrasto, para nada pular durante o arrasto).
+     * null = faixa nova em cima de todas (da linha das legendas para cima); BOTTOM = faixa nova embaixo de todas. Entre as
+     * faixas que existem nunca nasce uma nova, e no vãozinho entre duas vale a mais perto.
+     */
     private Project.Track targetTrack(Grab g, double y) {
         Project.TrackKind kind = project.kindOf(project.clip(g.id()) != null ? project.clip(g.id()) : g.track().clips.get(0));
         List<Row> rs = baseRows != null ? baseRows : rows;
-        Row hit = null;
-        for (Row r : rs) { double t = rowTop(r); if (y >= t && y < t + r.h()) hit = r; }
-        Row last = rs.isEmpty() ? null : rs.get(rs.size() - 1);
-        if (hit != null && hit.track() != null) {
-            if (!hit.track().main || kind == Project.TrackKind.VIDEO) return hit.track(); // faixas livres
-            return g.track(); // texto e som não entram na principal
+        if (y < RULER_H) return null;
+        Row first = null, last = null, hit = null;
+        double best = Double.MAX_VALUE;
+        for (Row r : rs) {
+            if (r.track() == null) continue;
+            if (first == null) first = r;
+            last = r;
+            double t = rowTop(r), away = y < t ? t - y : y >= t + r.h() ? y - t - r.h() : 0;
+            if (away < best) { best = away; hit = r; }
         }
-        if (y < RULER_H || hit != null) return null;                                         // linha das legendas ou acima: faixa nova em cima
-        if (last != null && y >= rowTop(last) + last.h()) return BOTTOM;                   // abaixo de tudo: faixa nova embaixo
-        return g.track();
+        if (hit == null) return g.track();
+        if (y < rowTop(first)) return null;               // legendas, "+ Adicionar texto" ou mais alto: faixa nova em cima
+        if (y >= rowTop(last) + last.h()) return BOTTOM;  // abaixo de tudo: faixa nova embaixo
+        if (!hit.track().main || kind == Project.TrackKind.VIDEO) return hit.track(); // faixas livres
+        // texto e som não entram na principal: vale a faixa vizinha do lado em que o mouse está
+        List<Project.Track> all = base != null ? base.tracks : project.tracks;
+        int m = all.indexOf(base != null ? base.main : project.main);
+        Project.Track up = m + 1 < all.size() ? all.get(m + 1) : null, down = m > 0 ? all.get(m - 1) : null;
+        boolean upper = y < rowTop(hit) + hit.h() / 2;
+        Project.Track side = upper ? (up != null ? up : down) : (down != null ? down : up);
+        return side != null ? side : g.track();
     }
 
     /** Pontos onde o arrasto gruda: começo, cursor, bordas dos outros trechos e legendas. */
@@ -1637,6 +1702,7 @@ public final class TimelineView extends Pane {
             if (r.track() == null) drawCaptionRow(g, top, r.h(), w);
             else drawTrack(g, r.track(), top, r.h(), w);
         }
+        drawDragTarget(g, w);
 
         drawAddAudio(g);
         drawAddText(g);
@@ -2060,10 +2126,14 @@ public final class TimelineView extends Pane {
         }
 
         if (c.id.equals(selectedClip) || selection.contains(c.id)) {
-            // escolhido: contorno claro e grosso, como nos editores de vídeo do Windows
+            // escolhido: contorno claro e grosso, como nos editores de vídeo do Windows. Fino e tracejado: é só o que os
+            // painéis mostram, não uma escolha sua (a tesoura corta tudo)
+            boolean chosen = selection.contains(c.id);
             g.setStroke(onFilm ? theme.accentColor() : theme.outline());
-            g.setLineWidth(2.5);
+            g.setLineWidth(chosen ? 2.5 : 1);
+            if (!chosen) g.setLineDashes(4, 4);
             g.strokeRoundRect(x0 + 2, top + 1, cw - 2, hgt - 2, rad * 2, rad * 2);
+            g.setLineDashes((double[]) null);
             g.setLineWidth(1);
         }
         drawFlash(g, c.id, x0 + 2, top + 1, cw - 2, hgt - 2, rad * 2);

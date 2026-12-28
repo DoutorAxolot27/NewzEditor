@@ -1,5 +1,27 @@
 # Resultados dos testes
 
+## 28/12/2026 (57): cortar, arrastar e inserir na timeline (etapa 2 da lista de 28/12)
+
+**Tesoura no escolhido.** Com algo escolhido, S corta só isso e o que está vinculado; sem nada escolhido, corta tudo. Escolhido fora da agulha: não corta nada e avisa. Esc tira a escolha.
+
+**A tela não volta sozinha para a agulha.** Causa confirmada: ela pulava a cada edição e quando uma cópia da prévia ficava pronta. Agora só acompanha tocando ou quando você move a agulha.
+
+**Mover entre faixas.** A faixa debaixo do mouse fica marcada e nenhuma nova nasce no caminho. Ocupada: encosta no espaço livre ao lado (até 120 pixels) ou fica vermelha e não vai. Faixa nova só soltando fora das que existem.
+
+**Inserir e apagar na principal levam junto o que vem depois**, em todas as faixas destravadas, com os marcadores. O que atravessa o ponto fica inteiro. Ao apagar, o que estava em cima do trecho continua; a música que atravessa acaba antes se a seguinte encostar nela.
+
+**Passou do fim do arquivo.** Encurtado sozinho ao abrir, recarregar ou trocar a mídia, com aviso. Não marca "não salvo", e o Ctrl+Z volta.
+
+**Prova em cópias dos 15 projetos de verdade.** Pôr um vídeo e apagar em seguida, em 531 lugares (até 80 por projeto): tudo volta idêntico, e nenhum item fica por cima de outro. 8 ms por exclusão num projeto de 562 itens.
+
+**Defeitos antigos achados por essa prova, corrigidos.**
+- Som com acerto fino em relação ao vídeo (33 ms em mais de 200 trechos de um projeto): qualquer edição, em qualquer lugar, apagava o acerto.
+- Dois trechos emendados quase no mesmo ponto do arquivo: o áudio era ligado ao vizinho, e apagar o vizinho levava o áudio errado junto.
+
+**O autoteste não toma mais a frente.** Mesmo no modo quieto, a janela dele ficava na frente do que o usuário estava usando por uns 5 s (medido). `testes/autoteste-escondido.ps1` roda numa área de trabalho separada do Windows: medido de novo, a janela da frente não mudou.
+
+**Testes.** 276 automáticos, 0 falhas (17 novos). Autoteste completo: 645 conferências certas e 2 falhas na parte `tocar` (som e imagem a 266 ms, com limite de 250, e o quadro nítido lido duas vezes). Repetida três vezes sozinha, a parte passou inteira nas três; a causa das duas falhas não foi confirmada.
+
 ## 28/12/2026 (56): disco cheio e travadas (etapa 1 da lista de 28/12)
 
 **O editor enchia o disco.** O som pronto da prévia agora é comprimido sem perda: em 9 sons de verdade, ficou com 18% do tamanho. Limpeza sozinha das cópias leves e do som pronto: projeto exportado e parado há 2 dias, qualquer um parado há 14 dias, e um limite para todos (10 GB, dá para mudar). Nunca apaga projeto, mídia nem o que não foi salvo (`recuperar-*`), nem mexe no projeto aberto.

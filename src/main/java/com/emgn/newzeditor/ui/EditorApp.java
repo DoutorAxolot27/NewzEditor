@@ -91,13 +91,13 @@ public final class EditorApp extends Application {
     final MediaProbe probe = MediaProbe.ffprobe();
     /** Para a validação na tela: não espera o ffprobe (roda em segundo plano e valida de novo quando ele terminar). */
     private boolean probeRefreshQueued;
-    private List<Problem> lastParse = List.of();
+    List<Problem> lastParse = List.of();
     final MediaProbe probeLater = ((MediaProbe.Ffprobe) probe).later(() -> javafx.application.Platform.runLater(() -> {
         if (probeRefreshQueued) return;
         probeRefreshQueued = true;
         // junta várias mídias terminando juntas numa validação só
         javafx.animation.PauseTransition p = new javafx.animation.PauseTransition(javafx.util.Duration.millis(300));
-        p.setOnFinished(e -> { probeRefreshQueued = false; if (this.project != null) refreshAll(lastParse); });
+        p.setOnFinished(e -> { probeRefreshQueued = false; if (this.project != null) { refreshAll(lastParse); cutPastEnd(); } });
         p.play();
     }));
     Theme theme = new Theme(PREFS);
@@ -158,11 +158,11 @@ public final class EditorApp extends Application {
     final com.emgn.newzeditor.io.PreviewCopies copies = new com.emgn.newzeditor.io.PreviewCopies(
             javafx.application.Platform::runLater, new com.emgn.newzeditor.io.PreviewCopies.Listener() {
                 @Override public void started(Path original) {
-                    setStatus(t("Preparando uma cópia leve de {0} para a prévia tocar liso…", original.getFileName()));
+                    backgroundStatus(t("Preparando uma cópia leve de {0} para a prévia tocar liso…", original.getFileName()));
                 }
                 @Override public void noRoom(Path original, com.emgn.newzeditor.io.DiskSpace.FullException why) { room.background(why); }
                 @Override public void finished(Path original, boolean ok) {
-                    setStatus(ok ? t("{0} pronto na prévia", original.getFileName())
+                    backgroundStatus(ok ? t("{0} pronto na prévia", original.getFileName())
                             : t("Não deu para fazer a cópia leve de {0}: a prévia usa o arquivo original", original.getFileName()));
                     // tocando, a cópia entra no próximo corte (ou ao parar): recarregar agora daria um engasgo no meio
                     if (ok && !player.isPlaying()) reloadPlayers();
@@ -1007,8 +1007,7 @@ public final class EditorApp extends Application {
             if (!ask(t("Tirar {0} da biblioteca?", name), text)) return false;
         }
         edit(t("tirou {0} da biblioteca", name), () -> {
-            for (Project.Track tr : project.tracks) tr.clips.removeIf(c -> gone.contains(c.id));
-            project.captions.removeIf(x -> gone.contains(x.clipId));
+            ClipEdit.delete(project, gone, audioFollows());
             project.media.remove(m);
         });
         MediaPreview.stop();
@@ -1470,6 +1469,7 @@ public final class EditorApp extends Application {
         timelineView.setOnTrackMenu(this::trackMenu);
         timelineView.setOnClipMenu(this::clipMenu);
         timelineView.setOnEdit(this::dragEdit);
+        timelineView.setAudioFollows(EditorApp::audioFollows);
         timelineView.setOnDragInfo(this::setStatus);
         setupTimelineDrop();
         timelineView.setOnSelection(s -> {
@@ -1802,6 +1802,7 @@ public final class EditorApp extends Application {
         refreshAll(parse);
         if (!sameFile) player.seek(positions().getLong(zoomKey(file), 0)); // onde você parou
         if (!sameFile) restoreZoomSoon();
+        cutPastEnd();
         offerMissingMediaSearch();
         if (!sameFile) {
             com.emgn.newzeditor.io.ProjectStore.dropOldMontage(f.getParent());
@@ -1881,6 +1882,38 @@ public final class EditorApp extends Application {
         refreshAll(parse);
         showLiveChange(spots, diff, pos);
         setStatus(t("Recarregado: o arquivo foi alterado fora do editor às {0}", LocalTime.now().format(HOUR)));
+        cutPastEnd();
+    }
+
+    /**
+     * Vídeo ou som que passa do fim do arquivo é encurtado até onde ele vai (antes ficava vermelho e não exportava).
+     * Roda quando o projeto abre ou recarrega e quando a duração de uma mídia acaba de ser lida. Não conta como mudança
+     * sua (o arquivo do projeto só muda quando você salvar), mas o Ctrl+Z volta.
+     */
+    private void cutPastEnd() {
+        if (project == null || file == null) return;
+        java.util.Map<String, Long> real = new java.util.HashMap<>();
+        for (Project.Media m : project.media) {
+            if (m.path == null || MediaPaths.portabilityIssue(m.path) != null || MediaPaths.anyLength(m.path)) continue;
+            Path f = MediaPaths.resolve(file.getParent(), m.path);
+            if (Files.isRegularFile(f)) probeLater.durationMs(f).ifPresent(d -> real.put(m.id, d)); // só com o arquivo lido de verdade
+        }
+        boolean any = project.allClips().stream().anyMatch(c -> c.mediaId != null && real.containsKey(c.mediaId)
+                && c.sourceOutMs > real.get(c.mediaId) && c.sourceInMs < real.get(c.mediaId) && !MediaPaths.anyLength(project.media(c.mediaId).path));
+        if (!any) return;
+        Project before = ProjectFile.copy(project);
+        List<String> cut = ClipEdit.cutPastEnd(project, real, audioFollows());
+        for (String id : cut) { Project.Media m = project.media(project.clip(id).mediaId); m.durationMs = real.get(m.id); }
+        undo.push(ProjectFile.toJson(before));
+        redo.clear();
+        log(t("Passava do fim do arquivo: encurtei sozinho"), ProjectDiff.describe(before, project));
+        refreshAll(lastParse);
+        notice(cutNote(cut));
+    }
+
+    private String cutNote(List<String> cut) {
+        String names = String.join(", ", cut.stream().map(id -> project.titleOf(project.clip(id))).distinct().limit(3).toList());
+        return n(cut.size(), "1 item passava do fim do arquivo e foi encurtado até onde ele vai", "{0} itens passavam do fim do arquivo e foram encurtados até onde ele vai") + ": " + names + undoHint();
     }
 
     /**
@@ -1992,7 +2025,7 @@ public final class EditorApp extends Application {
         if (project == null) return;
         Timeline tl = new Timeline(project);
         timeLabel.setText(Main.fmt(ms) + " / " + Main.fmt(tl.totalMs()));
-        timelineView.setPosition(ms);
+        timelineView.setPosition(ms, player.isPlaying() || seeking);
         // arrastando a agulha: música e vídeo por cima buscam junto com o vídeo principal (não a cada evento)
         if (layers != null && !player.scrubHeld()) layers.update(ms, player.isPlaying());
         if (textLayer != null) textLayer.update(ms);
@@ -2897,22 +2930,31 @@ public final class EditorApp extends Application {
         setStatus(t(entrada ? "Começo do trecho {0} cortado no cursor" : "Fim do trecho {0} cortado no cursor", c.id) + undoHint());
     }
 
-    /** Divide no cursor todos os trechos debaixo dele, em todas as faixas destravadas (vídeo, música, áudios separados). */
-    private void splitAtCursor() { split(null); }
+    /**
+     * A tesoura: com algo escolhido na timeline, corta só isso e o que está vinculado (o vídeo e o áudio dele); sem nada
+     * escolhido, corta todos os trechos debaixo da agulha, em todas as faixas destravadas.
+     */
+    void splitAtCursor() { split(timelineView.selection().isEmpty() ? null : timelineView.selection()); }
 
-    /** Divide só o trecho escolhido. */
+    /** Divide só o trecho escolhido (o do painel, se nada está escolhido na timeline). */
     private void splitSelectedAtCursor() {
         Project.Clip c = selectedClip();
         if (c == null) { setStatus(t("Escolha um trecho primeiro")); return; }
-        if (locked(c)) return;
-        split(c.id);
+        if (timelineView.selection().isEmpty() && locked(c)) return;
+        split(timelineView.selection().isEmpty() ? List.of(c.id) : timelineView.selection());
     }
 
-    private void split(String onlyId) {
+    private void split(java.util.Collection<String> chosen) {
         if (project == null) return;
         long ms = player.positionMs();
+        java.util.Collection<String> only = chosen == null || !audioFollows() ? chosen : com.emgn.newzeditor.model.LinkedAudio.together(project, chosen);
         // confere numa cópia: se nada estiver debaixo do cursor, não cria passo de desfazer
-        List<String> would = ClipEdit.split(ProjectFile.copy(project), ms, onlyId);
+        List<String> would = ClipEdit.splitThese(ProjectFile.copy(project), ms, only);
+        if (would.isEmpty() && only != null) {
+            boolean stuck = only.stream().map(project::clip).filter(Objects::nonNull).allMatch(c -> project.trackOf(c).locked);
+            setStatus(stuck ? t("O que você escolheu está numa faixa travada") : t("O que você escolheu não está debaixo da agulha. Aperte Esc para tirar a escolha: aí a tesoura corta tudo"));
+            return;
+        }
         if (would.isEmpty()) {
             boolean anyLocked = project.tracks.stream().anyMatch(t -> t.locked);
             setStatus(t("Coloque o cursor no meio de um trecho") + (anyLocked ? t(" (faixas travadas não são cortadas)") : ""));
@@ -2920,9 +2962,13 @@ public final class EditorApp extends Application {
         }
         List<String> made = new ArrayList<>();
         edit(n(would.size(), "dividiu o trecho no cursor", "dividiu {0} trechos no cursor"),
-                () -> made.addAll(ClipEdit.split(project, ms, onlyId)));
+                () -> made.addAll(ClipEdit.splitThese(project, ms, only)));
+        // a escolha passa para as metades da direita (dá para seguir cortando); quem não tinha escolhido nada continua sem escolha
+        if (chosen != null) timelineView.select(made);
         if (!made.isEmpty()) selectClip(made.get(0));
-        setStatus((made.size() == 1 ? t("Dividido em {0}", Main.fmt(ms)) : t("{0} faixas divididas em {1} (para não cortar uma faixa, trave com o cadeado)", made.size(), Main.fmt(ms))) + undoHint());
+        setStatus((only != null ? t("Dividido em {0}: só o que você escolheu. Esc tira a escolha", Main.fmt(ms))
+                : made.size() == 1 ? t("Dividido em {0}", Main.fmt(ms))
+                : t("{0} faixas divididas em {1} (para cortar só um item, clique nele antes)", made.size(), Main.fmt(ms))) + undoHint());
     }
 
     /** Durante uma edição que já cuida de todas as faixas (Apagar tudo neste pedaço): os áudios não seguem o vídeo sozinhos. */
@@ -3024,7 +3070,7 @@ public final class EditorApp extends Application {
 
     private void pasteCopies(Project snap, List<String> ids, long atMs, int mainIndex, String what) {
         List<String> made = new ArrayList<>();
-        edit(what, () -> made.addAll(ClipEdit.paste(project, ProjectFile.copy(snap), ids, atMs, mainIndex)));
+        edit(what, () -> made.addAll(ClipEdit.paste(project, ProjectFile.copy(snap), ids, atMs, mainIndex, audioFollows())));
         if (made.isEmpty()) { setStatus(t("Não deu para colar aqui (faixa travada?)")); return; }
         timelineView.select(made);
         seekTo(atMs);
@@ -3112,21 +3158,30 @@ public final class EditorApp extends Application {
         if (c == null || locked(c)) return;
         long caps = project.captions.stream().filter(x -> x.clipId.equals(c.id)).count();
         if (caps > 0 && !ask(t("Excluir o trecho {0}?", project.titleOf(c)), t("As {0} legenda(s) desse trecho também serão removidas.", caps))) return;
-        Project.Track from = project.trackOf(c);
-        edit(t("excluiu o trecho {0}", project.titleOf(c)), () -> {
-            from.clips.remove(c);
-            project.captions.removeIf(x -> x.clipId.equals(c.id));
-        });
+        edit(t("excluiu o trecho {0}", project.titleOf(c)), () -> rippled = ClipEdit.delete(project, List.of(c.id), audioFollows()));
+    }
+
+    /** O que andou junto na última edição que pôs ou tirou um trecho da principal. */
+    private com.emgn.newzeditor.model.Ripple.Result rippled = com.emgn.newzeditor.model.Ripple.Result.NOTHING;
+
+    /** Para a barra de status: o que mais mudou de lugar (vazio = nada). */
+    private String rippleNote() {
+        var r = rippled;
+        rippled = com.emgn.newzeditor.model.Ripple.Result.NOTHING;
+        String s = r.moved() > 0 ? t("; o que vem depois andou junto") : "";
+        if (r.shortened() > 0) s += "; " + n(r.shortened(), "1 item acaba antes, para não ficar em cima do seguinte", "{0} itens acabam antes, para não ficar em cima do seguinte");
+        if (r.relocated() > 0) s += "; " + n(r.relocated(), "1 item foi para outra faixa", "{0} itens foram para outra faixa");
+        return s;
     }
 
     /** Arrasto na timeline: confere numa cópia e, se der, faz a edição de verdade (com desfazer). */
     void dragEdit(ClipEdit.Op op) {
         if (project == null) return;
         Project test = ProjectFile.copy(project);
-        String err = ClipEdit.apply(test, op);
+        String err = ClipEdit.apply(test, op, audioFollows());
         if (err != null) { setStatus(t("Não deu: {0}", err)); return; }
         if (ProjectFile.toJson(test).equals(ProjectFile.toJson(project))) return; // soltou no mesmo lugar
-        edit(ClipEdit.describe(op), () -> ClipEdit.apply(project, op));
+        edit(ClipEdit.describe(op), () -> ClipEdit.apply(project, op, audioFollows()));
         boolean caption = op.kind() == ClipEdit.Kind.CAP_MOVE || op.kind() == ClipEdit.Kind.CAP_IN || op.kind() == ClipEdit.Kind.CAP_OUT;
         if (caption) { tabs.getSelectionModel().select(1); selectCaption(op.id()); }
         else selectClip(op.kind() == ClipEdit.Kind.MOVE_MANY ? op.ids().get(0) : op.id());
@@ -3293,7 +3348,7 @@ public final class EditorApp extends Application {
             }
         }
         if (at >= tl.totalMs() - ClipEdit.MIN_MS) { setStatus(t("Não cabe outra legenda aqui: o cursor está numa legenda que vai até o fim")); return; }
-        if (at != player.positionMs()) player.seek(at);
+        if (at != player.positionMs()) seekTo(at);
         Timeline.Position pos = tl.locate(at);
         String clipId = project.clips.get(pos.clipIndex()).id;
         long start = Math.min(at, tl.totalMs() - 1) - tl.clipStartMs(pos.clipIndex());
@@ -3364,11 +3419,15 @@ public final class EditorApp extends Application {
             long size;
             try { size = Files.size(real); } catch (IOException e) { size = -1; }
             long finalSize = size;
+            List<String> cut = new ArrayList<>();
             edit(t("relocalizou a mídia {0}", m.id), () -> {
                 m.path = path;
                 if (dur.isPresent()) m.durationMs = dur.getAsLong();
                 if (finalSize >= 0) m.sizeBytes = finalSize;
+                // o arquivo novo é mais curto: os trechos acabam onde ele acaba
+                if (dur.isPresent()) cut.addAll(ClipEdit.cutPastEnd(project, java.util.Map.of(m.id, dur.getAsLong()), audioFollows()));
             });
+            if (!cut.isEmpty()) notice(cutNote(cut));
         });
     }
 
@@ -3744,16 +3803,24 @@ public final class EditorApp extends Application {
         edit(t("pôs {0} na faixa principal em {1}", m.path.replaceFirst("^.*/", ""), Main.fmt(drop.startMs())), () -> {
             Project.Clip c = new Project.Clip();
             c.id = cid; c.mediaId = mm.id; c.sourceInMs = 0; c.sourceOutMs = len;
-            project.clips.add(at, c);
+            insertMain(at, c);
             withAudio[0] = placeSplitAudio(c);
         });
         selectClip(cid);
         timelineView.reveal(cid);
         String where = t("Entrou na faixa principal em {0}", Main.fmt(new Timeline(project).clipStartMs(cid)));
         if (withAudio[0] > 0) where += " " + t("com {0} áudio(s) separado(s) junto", withAudio[0]);
-        setStatus(where + undoHint());
+        setStatus(where + rippleNote() + undoHint());
         if (fresh) offerSplitAudio(real);
         return cid;
+    }
+
+    /** Põe um trecho novo na principal: tudo o que vem depois anda para a frente. Chamar dentro de um {@code edit}. */
+    private void insertMain(int at, Project.Clip c) {
+        Project was = ProjectFile.copy(project);
+        rippled = ClipEdit.insert(project, at, c, audioFollows());
+        // os áudios dos outros vídeos já saem da frente: o áudio deste entra na mesma faixa deles, em vez de criar mais uma
+        if (audioFollows()) com.emgn.newzeditor.model.LinkedAudio.follow(was, project);
     }
 
     /**
@@ -3765,8 +3832,11 @@ public final class EditorApp extends Application {
         List<Project.Media> splits = com.emgn.newzeditor.model.LinkedAudio.splitsOf(project, vm);
         if (splits.isEmpty()) return 0;
         long start = new Timeline(project).clipStartMs(c.id);
-        int n = 0;
+        java.util.Set<String> has = new java.util.HashSet<>(); // o editor já pôs (o mesmo vídeo, com o áudio dele, já estava na timeline)
+        for (var l : com.emgn.newzeditor.model.LinkedAudio.linksOf(project, c.id, true)) has.add(project.clip(l.audioId()).mediaId);
+        int n = has.size();
         for (Project.Media am : splits) {
+            if (has.contains(am.id)) continue;
             long out = am.durationMs == null ? c.sourceOutMs : Math.min(c.sourceOutMs, am.durationMs);
             if (out <= c.sourceInMs) continue;
             Project.Clip a = new Project.Clip();
@@ -3813,7 +3883,7 @@ public final class EditorApp extends Application {
         edit(t("pôs {0} na timeline, no corte mais perto do cursor", real.getFileName()), () -> {
             Project.Clip c = new Project.Clip();
             c.id = cid; c.mediaId = m.id; c.sourceInMs = 0; c.sourceOutMs = len;
-            project.clips.add(at, c);
+            insertMain(at, c);
             placeSplitAudio(c);
         });
         seekTo(new Timeline(project).clipStartMs(cid));
@@ -3894,7 +3964,7 @@ public final class EditorApp extends Application {
             project.media.add(m);
             Project.Clip c = new Project.Clip();
             c.id = cid; c.mediaId = mid; c.sourceInMs = 0; c.sourceOutMs = dur.getAsLong();
-            project.clips.add(at, c);
+            insertMain(at, c);
         });
         seekTo(new Timeline(project).clipStartMs(cid));
         offerSplitAudio(real);
@@ -4098,6 +4168,13 @@ public final class EditorApp extends Application {
         if (keys.capturing()) { keys.handle(e, null); return; }
         if (helpOverlay != null && (e.getCode() == KeyCode.ESCAPE)) { toggleHelp(); e.consume(); return; }
         if (e.getCode() == KeyCode.ESCAPE && inEditor() && timelineView.selectMode()) { selectMode(false); e.consume(); return; }
+        if (e.getCode() == KeyCode.ESCAPE && inEditor() && !timelineView.selection().isEmpty()
+                && !(stage.getScene().getFocusOwner() instanceof javafx.scene.control.TextInputControl)) {
+            timelineView.select(List.of());
+            setStatus(t("Nada escolhido"));
+            e.consume();
+            return;
+        }
         keys.handle(e, stage.getScene().getFocusOwner());
     }
 
@@ -4365,8 +4442,13 @@ public final class EditorApp extends Application {
 
     void seekTo(long ms) {
         if (project == null) return;
-        player.seek(Math.max(0, Math.min(ms, new Timeline(project).mainTotalMs())));
+        seeking = true;
+        try { player.seek(Math.max(0, Math.min(ms, new Timeline(project).mainTotalMs()))); }
+        finally { seeking = false; }
     }
+
+    /** Você mandou a agulha para outro lugar (tecla, marcador, item novo): a timeline mostra onde ela parou. */
+    private boolean seeking;
 
     /** Duração de 1 quadro: fps da saída do projeto, ou 30. */
     long frameMs() {
@@ -4598,11 +4680,8 @@ public final class EditorApp extends Application {
         for (Project.Clip c : cs) gone.add(c.id);
         long caps = project.captions.stream().filter(x -> gone.contains(x.clipId)).count();
         if (caps > 0 && !ask(t("Excluir {0} itens?", cs.size()), t("As {0} legenda(s) desses trechos também serão removidas.", caps))) return;
-        edit(t("excluiu {0} itens", cs.size()), () -> {
-            for (Project.Clip c : cs) project.trackOf(c).clips.remove(c);
-            project.captions.removeIf(x -> gone.contains(x.clipId));
-        });
-        setStatus(t("{0} itens apagados", cs.size()) + undoHint());
+        edit(t("excluiu {0} itens", cs.size()), () -> rippled = ClipEdit.delete(project, gone, audioFollows()));
+        setStatus(t("{0} itens apagados", cs.size()) + rippleNote() + undoHint());
     }
 
     /** Delete: apaga o trecho ou a legenda que você escolheu por último. */
@@ -4618,7 +4697,7 @@ public final class EditorApp extends Application {
             String id = selectedClip().id;
             int before = project.clips.size();
             deleteClip();
-            if (project.clips.size() < before) setStatus(t("Trecho {0} apagado", id) + undoHint());
+            if (project.clips.size() < before) setStatus(t("Trecho {0} apagado", id) + rippleNote() + undoHint());
         }
     }
 
@@ -4629,6 +4708,11 @@ public final class EditorApp extends Application {
     }
 
     void setStatus(String s) { statusLabel.setText(s); }
+
+    /** Aviso do que o editor mudou sozinho: os recados de fundo ("pronto na prévia") não cobrem ele logo em seguida. */
+    private void notice(String s) { setStatus(s); noticeUntil = System.nanoTime() + 15_000_000_000L; }
+    private void backgroundStatus(String s) { if (System.nanoTime() - noticeUntil > 0) setStatus(s); }
+    private long noticeUntil = System.nanoTime();
 
     boolean confirmDiscard(String header) {
         if (!dirty) return true;

@@ -31,9 +31,12 @@ public final class ClipEdit {
      * @param deltaMs   quanto andou, a partir de onde o trecho (ou a legenda) começa hoje na timeline
      * @param toTrack   MOVE: faixa de destino (null = a mesma; {@link #NEW_TRACK} = uma faixa nova)
      * @param toIndex   MOVE para a faixa principal: posição na lista
+     * @param slackMs   MOVE para uma faixa ocupada ali: até quanto ele pode andar para encaixar no espaço livre mais perto
      */
-    public record Op(Kind kind, String id, long deltaMs, String toTrack, int toIndex) {
+    public record Op(Kind kind, String id, long deltaMs, String toTrack, int toIndex, long slackMs) {
+        public Op(Kind kind, String id, long deltaMs, String toTrack, int toIndex) { this(kind, id, deltaMs, toTrack, toIndex, 0); }
         public static Op move(String id, long delta, String toTrack) { return new Op(Kind.MOVE, id, delta, toTrack, -1); }
+        public static Op move(String id, long delta, String toTrack, long slackMs) { return new Op(Kind.MOVE, id, delta, toTrack, -1, slackMs); }
         public static Op reorder(String id, int toIndex) { return new Op(Kind.MOVE, id, 0, null, toIndex); }
         /** Para a faixa principal (vindo de qualquer faixa de vídeo), na posição toIndex. */
         public static Op toMain(String id, String mainId, int toIndex) { return new Op(Kind.MOVE, id, 0, mainId, toIndex); }
@@ -69,6 +72,11 @@ public final class ClipEdit {
      * @return os IDs novos (vazio = nada estava debaixo do cursor; nada muda)
      */
     public static java.util.List<String> split(Project p, long tlMs, String onlyId) {
+        return splitThese(p, tlMs, onlyId == null ? null : java.util.Set.of(onlyId));
+    }
+
+    /** O mesmo, só nestes itens (null = em todos): a tesoura com algo escolhido. */
+    public static java.util.List<String> splitThese(Project p, long tlMs, java.util.Collection<String> only) {
         java.util.List<String> created = new java.util.ArrayList<>();
         java.util.List<String> ids = new java.util.ArrayList<>(p.allClips().stream().map(c -> c.id).toList());
         Timeline tl = new Timeline(p);
@@ -81,7 +89,7 @@ public final class ClipEdit {
             if (t.locked) continue;
             for (int i = 0; i < t.clips.size(); i++) {
                 Project.Clip c = t.clips.get(i);
-                if (onlyId != null && !onlyId.equals(c.id)) continue;
+                if (only != null && !only.contains(c.id)) continue;
                 long start = t.main ? tl.clipStartMs(i) : (c.timelineStartMs == null ? 0 : c.timelineStartMs);
                 long inClip = tlMs - start;
                 if (inClip <= 0 || inClip >= c.durationMs()) continue;
@@ -195,16 +203,75 @@ public final class ClipEdit {
         }
     }
 
+    /**
+     * Apagar estes itens: na principal o buraco fecha, e o que vem depois volta junto em todas as faixas ({@link Ripple}).
+     * Com o áudio seguindo o vídeo, apagar o áudio vinculado apaga também o vídeo dele. As legendas saem com os trechos.
+     */
+    public static Ripple.Result delete(Project p, java.util.Collection<String> ids, boolean audioFollows) {
+        Ripple after = Ripple.before(p, audioFollows);
+        java.util.Set<String> gone = new java.util.HashSet<>(ids);
+        if (audioFollows && !p.main.locked)
+            for (LinkedAudio.Link l : LinkedAudio.find(p)) if (ids.contains(l.audioId())) gone.add(l.videoId());
+        for (Project.Track t : p.tracks) t.clips.removeIf(c -> gone.contains(c.id));
+        p.captions.removeIf(x -> gone.contains(x.clipId));
+        return after.settle(p);
+    }
+
+    /** Põe o trecho na principal, na posição at: o que vem depois anda para a frente em todas as faixas ({@link Ripple}). */
+    public static Ripple.Result insert(Project p, int at, Project.Clip c, boolean audioFollows) {
+        Ripple after = Ripple.before(p, audioFollows);
+        p.clips.add(Math.max(0, Math.min(at, p.clips.size())), c);
+        return after.settle(p);
+    }
+
+    /**
+     * Vídeo ou som que passa do fim do arquivo (o arquivo foi trocado por um menor, ou a IA errou a conta) acaba onde o
+     * arquivo acaba; o que vem depois na principal volta junto. O que está inteiro depois do fim não tem o que mostrar:
+     * fica como está, com o erro na lista de problemas.
+     *
+     * @param real a duração de verdade de cada mídia (sem a entrada = não se sabe)
+     * @return os IDs dos itens encurtados
+     */
+    public static java.util.List<String> cutPastEnd(Project p, java.util.Map<String, Long> real, boolean audioFollows) {
+        java.util.List<String> cut = new java.util.ArrayList<>();
+        // primeiro as faixas extras: o áudio que segue o vídeo já anda com o tamanho certo
+        for (Project.Track t : p.extraTracks()) for (Project.Clip c : t.clips) if (cutPastEnd(p, c, real)) cut.add(c.id);
+        Project before = com.emgn.newzeditor.io.ProjectFile.copy(p);
+        Ripple after = Ripple.before(p, audioFollows);
+        int n = cut.size();
+        for (Project.Clip c : p.clips) if (cutPastEnd(p, c, real)) cut.add(c.id);
+        if (cut.size() == n) return cut;
+        after.settle(p);
+        if (audioFollows) LinkedAudio.follow(before, p);
+        BlurRegion.follow(before, p);
+        return cut;
+    }
+
+    private static boolean cutPastEnd(Project p, Project.Clip c, java.util.Map<String, Long> real) {
+        Long end = c.mediaId == null ? null : real.get(c.mediaId);
+        Project.Media m = c.mediaId == null ? null : p.media(c.mediaId);
+        if (end == null || m == null || com.emgn.newzeditor.io.MediaPaths.anyLength(m.path)) return false;
+        if (c.sourceOutMs <= end || c.sourceInMs >= end) return false;
+        c.sourceOutMs = end;
+        c.fitFades();
+        p.captions.removeIf(x -> x.clipId.equals(c.id) && x.startMs >= c.durationMs());
+        for (Project.Caption x : p.captions) if (x.clipId.equals(c.id)) x.endMs = Math.min(x.endMs, c.durationMs());
+        return true;
+    }
+
     /** Aplica a edição. Devolve null se deu certo ou o motivo de não dar (e aí nada muda). */
-    public static String apply(Project p, Op op) {
+    public static String apply(Project p, Op op) { return apply(p, op, true); }
+
+    /** audioFollows: o áudio separado anda junto com o vídeo dele (a opção do editor). */
+    public static String apply(Project p, Op op, boolean audioFollows) {
         return switch (op.kind()) {
-            case MOVE, TRIM_IN, TRIM_OUT -> clip(p, op);
+            case MOVE, TRIM_IN, TRIM_OUT -> clip(p, op, audioFollows);
             case MOVE_MANY -> many(p, op);
             default -> caption(p, op);
         };
     }
 
-    private static String clip(Project p, Op op) {
+    private static String clip(Project p, Op op, boolean audioFollows) {
         Project.Clip c = p.clip(op.id());
         if (c == null) return t("trecho {0} não existe", op.id());
         Project.Track from = p.trackOf(c);
@@ -213,7 +280,7 @@ public final class ClipEdit {
         long mediaEnd = m == null || m.durationMs == null || com.emgn.newzeditor.io.MediaPaths.anyLength(m.path) ? Long.MAX_VALUE : m.durationMs;
         long d = op.deltaMs();
 
-        if (op.kind() == Kind.MOVE) return move(p, c, from, op);
+        if (op.kind() == Kind.MOVE) return move(p, c, from, op, audioFollows);
         long min = Math.min(MIN_MS, c.sourceSpanMs()); // pedaço já menor que o mínimo (cortado bem curto) não cresce sozinho por cima do vizinho
 
         if (op.kind() == Kind.TRIM_IN) {
@@ -261,7 +328,7 @@ public final class ClipEdit {
     }
 
     /** Mover: na mesma faixa, para qualquer outra faixa extra (são livres), para dentro ou para fora da principal, ou para uma faixa nova. */
-    private static String move(Project p, Project.Clip c, Project.Track from, Op op) {
+    private static String move(Project p, Project.Clip c, Project.Track from, Op op, boolean audioFollows) {
         boolean newBelow = NEW_TRACK_BELOW.equals(op.toTrack());
         boolean newTrack = newBelow || NEW_TRACK.equals(op.toTrack());
         Project.Track to = op.toTrack() == null ? from : newTrack ? null : p.track(op.toTrack());
@@ -275,25 +342,65 @@ public final class ClipEdit {
         if (to != null && to.main) {
             int j = Math.max(0, Math.min(op.toIndex() < 0 ? p.clips.size() : op.toIndex(), p.clips.size() - (from.main ? 1 : 0)));
             if (from.main && p.clips.indexOf(c) == j) return null;
+            Ripple after = from.main ? null : Ripple.before(p, audioFollows); // só mudar a ordem não empurra nada
             from.clips.remove(c);
             c.timelineStartMs = null;
             c.duck = null; // na principal é ela que fala
             c.groupId = null; // a principal não tem blocos
             p.clips.add(j, c);
+            if (after != null) after.settle(p);
             return null;
         }
 
         if (from.main && p.clips.size() == 1) return t("a faixa principal precisa de pelo menos um trecho");
         long start = Math.max(0, new Timeline(p).clipStartMs(c.id) + op.deltaMs());
-        long end = start + c.durationMs();
-        // em cima de outro trecho, ou "faixa nova": cria a faixa sozinho
-        if (to == null || overlap(to, c, start, end) != null) to = to != null ? newTrack(p, Project.TrackKind.ANY, to)
-                : newTrack(p, newBelow ? Project.TrackKind.AUDIO : newTrack ? Project.TrackKind.VIDEO : from.main ? what : p.isBelowMain(from) ? Project.TrackKind.AUDIO : Project.TrackKind.VIDEO, null);
+        // saiu da principal: o buraco fecha e o que vem depois volta junto; o lugar livre já é contado assim
+        Ripple after = from.main ? Ripple.before(p, audioFollows) : null;
+        int index = from.clips.indexOf(c);
+        if (after != null) from.clips.remove(c);
+        if (to != null) {
+            // ocupada ali: encaixa no espaço livre mais perto. Faixa nova, só quando você solta fora das que existem
+            start = fit(to, c, start, op.slackMs(), after == null ? java.util.Map.of() : after.plan(p));
+            if (start < 0) {
+                if (after != null) from.clips.add(index, c);
+                return t("não cabe aqui, essa faixa já tem outro item");
+            }
+        } else to = newTrack(p, newBelow ? Project.TrackKind.AUDIO : Project.TrackKind.VIDEO, null);
         from.clips.remove(c);
         c.timelineStartMs = start;
         if (!to.clips.contains(c)) to.clips.add(c);
         to.clips.sort((a, b) -> Long.compare(a.timelineStartMs, b.timelineStartMs));
+        if (after != null) after.settle(p);
         return null;
+    }
+
+    /**
+     * Onde o item cabe na faixa, começando o mais perto possível de start e andando no máximo slackMs; -1 = não cabe.
+     * at: onde os itens da faixa vão ficar, se isso ainda vai mudar ({@link Ripple#plan}).
+     */
+    private static long fit(Project.Track to, Project.Clip c, long start, long slackMs, java.util.Map<String, long[]> at) {
+        long dur = c.durationMs(), best = -1;
+        java.util.List<long[]> busy = new java.util.ArrayList<>();
+        for (Project.Clip o : to.clips) {
+            if (o == c || o.timelineStartMs == null) continue;
+            busy.add(at.getOrDefault(o.id, new long[]{o.timelineStartMs, o.timelineStartMs + o.durationMs()}));
+        }
+        java.util.List<Long> tries = new java.util.ArrayList<>(java.util.List.of(start));
+        for (long[] b : busy) { tries.add(b[0] - dur); tries.add(b[1]); }
+        for (long s : tries) {
+            if (s < 0 || Math.abs(s - start) > slackMs || (best >= 0 && Math.abs(s - start) >= Math.abs(best - start))) continue;
+            boolean free = true;
+            for (long[] b : busy) if (s < b[1] && s + dur > b[0]) { free = false; break; }
+            if (free) best = s;
+        }
+        return best;
+    }
+
+    /** O mesmo para um item que ainda vai entrar (arrastado da biblioteca): o começo dele, ou -1 se não cabe por perto. */
+    public static long fitNew(Project.Track to, long start, long durMs, long slackMs) {
+        Project.Clip c = new Project.Clip();
+        c.sourceOutMs = durMs;
+        return fit(to, c, start, slackMs, java.util.Map.of());
     }
 
     /**
@@ -366,6 +473,11 @@ public final class ClipEdit {
      * @return os IDs dos itens novos
      */
     public static java.util.List<String> paste(Project p, Project snap, java.util.Collection<String> ids, long atMs, int mainIndex) {
+        return paste(p, snap, ids, atMs, mainIndex, true);
+    }
+
+    public static java.util.List<String> paste(Project p, Project snap, java.util.Collection<String> ids, long atMs, int mainIndex, boolean audioFollows) {
+        Ripple after = Ripple.before(p, audioFollows); // o que entra na principal empurra o que vem depois
         java.util.Set<String> want = new java.util.LinkedHashSet<>(ids);
         java.util.Set<String> mainVideos = new java.util.HashSet<>();
         for (String id : want) { Project.Clip c = snap.clip(id); if (c != null && snap.clips.contains(c)) mainVideos.add(id); }
@@ -415,6 +527,7 @@ public final class ClipEdit {
             p.clips.add(at++, c);
             made.add(c.id);
         }
+        after.settle(p);
         for (Project.Clip c : extras) {
             Project.Track t0 = from.get(c);
             String old = c.id;

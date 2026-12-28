@@ -84,11 +84,23 @@ public final class LinkedAudio {
         return out;
     }
 
+    /** Estes itens e o que está vinculado a eles agora: o vídeo e todos os áudios dele. */
+    public static Set<String> together(Project p, java.util.Collection<String> ids) {
+        Set<String> out = new java.util.LinkedHashSet<>(ids), videos = new HashSet<>();
+        List<Link> all = find(p);
+        for (Link l : all) if (ids.contains(l.audioId()) || ids.contains(l.videoId())) videos.add(l.videoId());
+        for (Link l : all) if (videos.contains(l.videoId())) { out.add(l.videoId()); out.add(l.audioId()); }
+        return out;
+    }
+
     private static List<Link> find(Project p, boolean includeUnlinked) {
         List<Link> out = new ArrayList<>();
         if (p.clips.isEmpty()) return out;
         Timeline tl = new Timeline(p);
-        Set<String> taken = new HashSet<>();
+        // cada áudio é do vídeo com que ele mais coincide: num corte quase emendado (o mesmo ponto do arquivo, com uns ms de
+        // sobra), o vizinho também parecia dono dele, e apagar o vizinho levava o áudio errado junto
+        java.util.Map<String, Link> best = new java.util.HashMap<>();
+        java.util.Map<String, Long> shared = new java.util.HashMap<>();
         // a resposta de "este áudio saiu deste vídeo" depende só dos dois arquivos: calcula uma vez por par
         // (com muitos cortes e sons, refazer a conta para cada trecho deixava o arrasto lento)
         java.util.Map<String, Boolean> pair = new java.util.HashMap<>();
@@ -97,15 +109,21 @@ public final class LinkedAudio {
             long vs = tl.clipStartMs(i);
             for (Project.Track t : p.extraTracks()) {
                 for (Project.Clip a : t.clips) {
-                    if (a.timelineStartMs == null || taken.contains(a.id) || a.mediaId == null || v.mediaId == null) continue;
+                    if (a.timelineStartMs == null || a.mediaId == null || v.mediaId == null) continue;
+                    long common = Math.min(a.sourceOutMs, v.sourceOutMs) - Math.max(a.sourceInMs, v.sourceInMs);
+                    if (common <= shared.getOrDefault(a.id, 0L)) continue;
+                    if (Math.abs(a.timelineStartMs - vs - v.toTimeline(a.sourceInMs - v.sourceInMs)) > TOLERANCE_MS || !Objects.equals(a.speed, v.speed)) continue;
                     if (!pair.computeIfAbsent(a.mediaId + "\u0000" + v.mediaId, k -> p.kindOf(a) == Project.TrackKind.AUDIO && belongs(p, a, v))) continue;
                     if (!includeUnlinked && Boolean.TRUE.equals(a.unlinked)) continue; // desvinculado (v12): anda sozinho
-                    boolean aligned = Math.abs(a.timelineStartMs - vs - v.toTimeline(a.sourceInMs - v.sourceInMs)) <= TOLERANCE_MS &&Objects.equals(a.speed, v.speed);
-                    boolean overlaps = a.sourceInMs < v.sourceOutMs && a.sourceOutMs > v.sourceInMs;
-                    if (aligned && overlaps) { out.add(new Link(a.id, v.id)); taken.add(a.id); }
+                    best.put(a.id, new Link(a.id, v.id));
+                    shared.put(a.id, common);
                 }
             }
         }
+        java.util.Map<String, List<Link>> byVideo = new java.util.HashMap<>();
+        for (Project.Track t : p.extraTracks())
+            for (Project.Clip a : t.clips) { Link l = best.get(a.id); if (l != null) byVideo.computeIfAbsent(l.videoId(), k -> new ArrayList<>()).add(l); }
+        for (Project.Clip v : p.clips) out.addAll(byVideo.getOrDefault(v.id, List.of())); // na ordem dos vídeos
         return out;
     }
 
@@ -121,7 +139,7 @@ public final class LinkedAudio {
         Set<String> beforeIds = new HashSet<>();
         for (Project.Clip c : before.allClips()) beforeIds.add(c.id);
         int changed = reverse(before, p, links, beforeIds);
-        Timeline tl = new Timeline(p);
+        Timeline tl = new Timeline(p), tl0 = new Timeline(before);
         List<Project.Clip> moved = new ArrayList<>();
         Set<String> linkedNow = null;
         for (Link l : links) {
@@ -135,8 +153,15 @@ public final class LinkedAudio {
             Long dur = p.media(a.mediaId) == null ? null : p.media(a.mediaId).durationMs;
             boolean full = Math.abs(a0.sourceInMs - v0.sourceInMs) <= TOLERANCE_MS
                     && Math.abs(a0.sourceOutMs - cap(v0.sourceOutMs, dur)) <= TOLERANCE_MS;
-            long in = full ? v.sourceInMs : a.sourceInMs, out = full ? cap(v.sourceOutMs, dur) : a.sourceOutMs;
-            long start = Math.max(0, vs + v.toTimeline(in - v.sourceInMs));
+            // acerto fino: o som começa junto com o vídeo, mas uns ms antes ou depois no arquivo (a separação perdeu o comecinho).
+            // É de propósito e fica. Som uns ms fora do lugar na timeline é sobra de arredondamento: volta para o começo do vídeo
+            long off = a0.timelineStartMs - tl0.clipStartMs(v0.id);
+            boolean tuned = full && Math.abs(off) <= 1;
+            long dIn = tuned ? a0.sourceInMs - v0.sourceInMs : 0, dOut = tuned ? a0.sourceOutMs - cap(v0.sourceOutMs, dur) : 0;
+            long late = full ? 0 : off - v0.toTimeline(a0.sourceInMs - v0.sourceInMs);
+            long in = full ? Math.max(0, v.sourceInMs + dIn) : a.sourceInMs, out = full ? cap(v.sourceOutMs + dOut, dur) : a.sourceOutMs;
+            if (out <= in) { in = a.sourceInMs; out = a.sourceOutMs; }
+            long start = Math.max(0, full ? vs : vs + v.toTimeline(in - v.sourceInMs) + late);
             if (in != a.sourceInMs || out != a.sourceOutMs || !Objects.equals(start, a.timelineStartMs) || !Objects.equals(a.speed, v.speed)) {
                 a.speed = v.speed; // mudou a velocidade do vídeo: o áudio dele acompanha
                 a.sourceInMs = in;
@@ -157,19 +182,19 @@ public final class LinkedAudio {
                 for (Project.Clip n : new ArrayList<>(p.clips)) {
                     if (beforeIds.contains(n.id) || linkedNow.contains(n.id + "\u0000" + a.mediaId) || !Objects.equals(n.mediaId, v0.mediaId)) continue;
                     if (n.sourceInMs < v0.sourceInMs || n.sourceOutMs > v0.sourceOutMs) continue;
-                    long nout = cap(n.sourceOutMs, dur);
-                    if (nout <= n.sourceInMs) continue;
+                    long nin = Math.max(0, n.sourceInMs + dIn), nout = cap(n.sourceOutMs + dOut, dur);
+                    if (nout <= nin) continue;
                     Project.Clip c = new Project.Clip();
                     c.id = nextId(p, "c");
                     c.mediaId = a.mediaId;
-                    c.sourceInMs = n.sourceInMs;
+                    c.sourceInMs = nin;
                     c.sourceOutMs = nout;
                     c.timelineStartMs = tl.clipStartMs(n.id);
                     c.volume = a.volume;
                     c.voice = a.voice == null ? null : a.voice.copy();
                     c.duck = a.duck;
                     c.speed = n.speed;
-                    if (nout == cap(v0.sourceOutMs, dur) && a.fadeOutMs != null) { c.fadeOutMs = a.fadeOutMs; a.fadeOutMs = null; } // a saída vai com o fim
+                    if (n.sourceOutMs == v0.sourceOutMs && a.fadeOutMs != null) { c.fadeOutMs = a.fadeOutMs; a.fadeOutMs = null; } // a saída vai com o fim
                     c.fitFades();
                     at.clips.add(c);
                     linkedNow.add(n.id + "\u0000" + a.mediaId);

@@ -315,23 +315,29 @@ No NewzEditor (Java):
       pronto fica mapeado na memória (`AudioEngine`, `ch.map`), e no Windows isso prende o arquivo; `showHome` não solta o som nem os
       leitores da prévia. Fazer: soltar tudo ao voltar ao início (som, `FrameReader`, ffmpeg de fundo) e só então mandar.
 
-    **Etapa 2 — Cortar, arrastar e inserir na timeline**
-    - [ ] **2.1 Cortar só o escolhido.** Com algo selecionado, a tesoura (S) corta só a seleção e o que está vinculado a ela (vídeo e o
+    **Etapa 2 — Cortar, arrastar e inserir na timeline: FEITA**
+    - [x] **2.1 Cortar só o escolhido.** Com algo selecionado, a tesoura (S) corta só a seleção e o que está vinculado a ela (vídeo e o
       áudio dele), nada mais. Sem seleção, corta tudo, como hoje. Causa: `splitAtCursor` chama `split(null)` e ignora a seleção; só o
       Alt+S olha para ela. Vale para vários itens escolhidos.
-    - [ ] **2.2 A timeline volta sozinha para a agulha.** Com a agulha parada, ele quer andar por qualquer lugar da timeline sem a tela
+      Feito. Escolhido fora da agulha: não corta nada e avisa. Esc tira a escolha (contorno grosso = escolhido; tracejado = só no painel).
+    - [x] **2.2 A timeline volta sozinha para a agulha.** Com a agulha parada, ele quer andar por qualquer lugar da timeline sem a tela
       pular. Causa: `TimelineView.setPosition` puxa a tela até a agulha sempre que ela está fora da vista, mesmo com o vídeo parado
       (o comentário diz "tocando", mas o código não confere). A conferir: se é este o "acaba bugando e o vídeo volta".
-    - [ ] **2.3 Mover entre camadas sem criar camada nova no caminho.** Ele tentou pôr uma música no lugar e ela ficava indo para cima e
+      Feito. A tela pulava também a cada edição e quando a cópia leve ficava pronta. Agora só acompanha tocando ou quando ele move a agulha.
+    - [x] **2.3 Mover entre camadas sem criar camada nova no caminho.** Ele tentou pôr uma música no lugar e ela ficava indo para cima e
       para baixo. Causa: em `ClipEdit` (MOVE), cair em cima de outro item cria uma faixa nova já durante o arrasto. Fazer: marcar a
       camada debaixo do mouse e deixar escolher; se estiver ocupada, encaixar no espaço livre mais perto dela; camada nova só se soltar
       fora das que existem.
-    - [ ] **2.4 Inserir na principal empurra o que vem depois.** Vídeo posto na principal: tudo depois dele anda junto, nas camadas de
+      Feito. Encaixa até 120 pixels ao lado; mais longe que isso, fica vermelho e não vai.
+    - [x] **2.4 Inserir na principal empurra o que vem depois.** Vídeo posto na principal: tudo depois dele anda junto, nas camadas de
       cima e de baixo (músicas, textos, efeitos, legendas, marcadores). Item posto em outra camada (um título, por exemplo) não
       empurra nada. Hoje só andam a principal, as legendas dela e o áudio vinculado. Perguntar: apagar da principal também deve puxar
       tudo? (hoje isso é o Shift+Delete). Item que atravessa o ponto da inserção: decidir se fica ou se divide.
-    - [ ] **2.5 Som ou vídeo que passa do fim do arquivo: cortar sozinho.** Hoje dá "ERRO … sourceOutMs (162158) passa da duração da
+      Decidido com ele em 28/12: o que atravessa fica inteiro; apagar da principal também puxa tudo (o que estava em cima do trecho
+      não é apagado). Trocar a ordem, aparar a borda e mudar a velocidade continuam mexendo só na principal.
+    - [x] **2.5 Som ou vídeo que passa do fim do arquivo: cortar sozinho.** Hoje dá "ERRO … sourceOutMs (162158) passa da duração da
       mídia (133759)" e o item fica vermelho. Fazer: ao abrir, trocar de mídia ou recarregar, encurtar até onde o arquivo vai e avisar.
+      Feito. O que está inteiro depois do fim do arquivo continua com o erro: não há o que mostrar.
 
     **Etapa 3 — Tamanho e zoom da timeline**
     - [ ] **3.1 Ctrl+rodinha afasta mais que "tudo na tela".** O vídeo pode ficar menor que a largura da timeline. Causa: `zoomAt` não

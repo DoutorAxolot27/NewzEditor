@@ -52,7 +52,7 @@ final class AutoTest {
 
     /** As partes, na ordem em que rodam. */
     static final List<String> PARTS = List.of("tocar", "ia", "marcadores", "som", "posicao", "desfoque", "visual", "telacheia", "velocidade",
-            "faixas", "camadas", "biblioteca", "blocos", "diferente", "cores", "zoom", "fala", "modelos", "texto", "audios", "projeto", "espaco", "exportar", "janelas", "telapequena");
+            "faixas", "montar", "camadas", "biblioteca", "blocos", "diferente", "cores", "zoom", "fala", "modelos", "texto", "audios", "projeto", "espaco", "exportar", "janelas", "telapequena");
     /** Pedidas em --partes= (vazio = todas). */
     static List<String> only = List.of();
     private final java.util.ArrayDeque<String> todo = new java.util.ArrayDeque<>();
@@ -88,6 +88,7 @@ final class AutoTest {
             case "telacheia" -> this::phaseFullScreen;
             case "velocidade" -> this::phaseSpeed;
             case "faixas" -> this::phaseF;
+            case "montar" -> this::assembleTest;
             case "camadas" -> () -> layersTest(this::nextPart);
             case "biblioteca" -> () -> { testMusic(); namesTest(); linkedFoldersTest(() -> libraryDropTest(() -> gifTest(() -> previewBeforeTest(this::nextPart)))); };
             case "blocos" -> () -> blocksTest(() -> shiftVolumeTest(this::nextPart));
@@ -2596,6 +2597,153 @@ final class AutoTest {
                     });
                 });
             });
+        });
+    }
+
+    /** Onde cada item das faixas extras está, para comparar: "x1@1000+1000 ". */
+    private String places() {
+        StringBuilder s = new StringBuilder();
+        for (Project.Track t : app.project.extraTracks()) for (Project.Clip c : t.clips) s.append(c.id).append('@').append(c.timelineStartMs).append('+').append(c.durationMs()).append(' ');
+        return s.toString().trim();
+    }
+
+    /** Montar o vídeo: tesoura só no escolhido, tela que não volta sozinha, mover entre faixas, inserir e apagar puxando tudo. */
+    private void assembleTest() {
+        line("");
+        line("MONTAR: cortar o escolhido, mover entre faixas, inserir e apagar com tudo andando junto");
+        TimelineView tv = app.timelineView;
+        testMusic();
+        app.edit("teste: música, efeito e textos", () -> {
+            Project.Media s = new Project.Media();
+            s.id = "mus"; s.path = "midia/musica-teste.m4a"; s.durationMs = app.probe.durationMs(app.file.getParent().resolve("midia/musica-teste.m4a")).orElse(12000);
+            app.project.media.add(s);
+            Project.Track low = new Project.Track(), fx = new Project.Track(), tx = new Project.Track(), top = new Project.Track();
+            low.id = "musica"; fx.id = "efeito"; tx.id = "textos"; top.id = "topo";
+            for (Project.Track t : List.of(low, fx, tx, top)) t.kind = Project.TrackKind.ANY;
+            Project.Clip k = new Project.Clip(), e = new Project.Clip();
+            k.id = "k1"; k.mediaId = "mus"; k.timelineStartMs = 0L; k.sourceInMs = 1000; k.sourceOutMs = 9000; // fora do ponto do vídeo: é música, não o áudio dele
+            e.id = "e1"; e.mediaId = "mus"; e.timelineStartMs = 6000L; e.sourceOutMs = 700;
+            low.clips.add(k);
+            fx.clips.add(e);
+            tx.clips.add(TextRenderer.newTextClip("x1", 1000, 1000, "um"));
+            tx.clips.add(TextRenderer.newTextClip("x2", 5000, 1500, "dois"));
+            top.clips.add(TextRenderer.newTextClip("y1", 7000, 800, "alto"));
+            app.project.tracks.add(0, low);
+            app.project.tracks.add(0, fx);
+            app.project.tracks.add(tx);
+            app.project.tracks.add(top);
+        });
+        String start = ProjectFile.toJson(app.project), at0 = places();
+        int n0 = app.project.allClips().size(), rows0 = app.project.tracks.size();
+        // tesoura
+        tv.select(List.of());
+        app.player.seek(1500);
+        press(KeyCode.S);
+        check(app.project.allClips().size() == n0 + 3, "S sem nada escolhido corta tudo debaixo da agulha: vídeo, música e texto (" + (app.project.allClips().size() - n0) + " cortes)");
+        press(KeyCode.Z, "ctrl");
+        tv.clickForTest(tv.xOf(1400), tv.yOf("textos"), false, false, 1);
+        check(tv.selection().equals(java.util.Set.of("x1")), "um clique escolhe o texto (" + tv.selection() + ")");
+        app.player.seek(1500);
+        press(KeyCode.S);
+        check(app.project.allClips().size() == n0 + 1 && app.project.track("textos").clips.size() == 3 && app.project.clips.size() == 2,
+                "S com o texto escolhido corta só ele (" + (app.project.allClips().size() - n0) + " corte)");
+        press(KeyCode.Z, "ctrl");
+        tv.select(List.of("x1"));
+        app.player.seek(3000);
+        press(KeyCode.S);
+        check(ProjectFile.toJson(app.project).equals(start) && app.statusLabel.getText().contains("Esc"), "escolhido fora da agulha: não corta nada e avisa (" + app.statusLabel.getText() + ")");
+        press(KeyCode.ESCAPE);
+        check(tv.selection().isEmpty(), "Esc tira a escolha");
+        // mover entre faixas: o y1 desce até a faixa dos textos, em cima do x2
+        double gx = tv.xOf(7300), ty = tv.yOf("textos"), dx = tv.xOf(6300) - tv.xOf(7300);
+        tv.pressDragForTest(gx, tv.yOf("topo"), gx + dx, ty, true);
+        after(200, () -> {
+            check("textos".equals(tv.dragTrackForTest()), "durante o arrasto, a faixa debaixo do mouse fica marcada (" + tv.dragTrackForTest() + ")");
+            check(tv.rows().stream().filter(r -> r.track() != null).count() == rows0, "nenhuma faixa nova nasce no caminho");
+            shot("prova-mover-faixa.png");
+            tv.releaseForTest(gx + dx, ty, true);
+            Project.Clip y = app.project.clip("y1");
+            check("textos".equals(app.project.trackOf(y).id) && y.timelineStartMs == 6500, "solto em cima do x2 (5–6,5 s): encosta nele, na mesma faixa (" + app.project.trackOf(y).id + " " + y.timelineStartMs + ")");
+            press(KeyCode.Z, "ctrl");
+            check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z desfaz o arrasto");
+            // a música por cima da principal não pula para outra faixa nem cria uma
+            double mx = tv.xOf(4000);
+            tv.pressDragForTest(mx, tv.yOf("musica"), mx, tv.yOf("v1") + 4, true);
+            after(200, () -> {
+                check("musica".equals(tv.dragTrackForTest()), "música passando na metade de baixo da principal: fica na faixa vizinha (" + tv.dragTrackForTest() + ")");
+                tv.releaseForTest(mx, tv.yOf("musica"), true);
+                check(ProjectFile.toJson(app.project).equals(start), "voltou para onde estava: nada mudou");
+                insertTest(start, at0);
+            });
+        });
+    }
+
+    private void insertTest(String start, String at0) {
+        TimelineView tv = app.timelineView;
+        Project.Media video = app.project.media("m1");
+        int tracks = app.project.tracks.size();
+        // inserir no corte entre os dois trechos (4 s)
+        TimelineView.Drop d = tv.dropAt(tv.xOf(4100), tv.yOf("v1"), Project.TrackKind.VIDEO, false, video.durationMs);
+        app.dropMedia(new EditorApp.Dragged(video, List.of(), false, Project.TrackKind.VIDEO, false, video.durationMs, "t"), d);
+        long len = video.durationMs;
+        String want = "e1@" + (6000 + len) + "+700 k1@0+8000 x1@1000+1000 x2@" + (5000 + len) + "+1500 y1@" + (7000 + len) + "+800";
+        check(places().equals(want), "vídeo posto no meio da principal: o que vem depois anda junto e a música que atravessa fica inteira (" + places() + ")");
+        check(app.project.tracks.size() == tracks, "nenhuma faixa nova");
+        after(500, () -> {
+            shot("prova-inserir.png");
+            press(KeyCode.Z, "ctrl");
+            check(ProjectFile.toJson(app.project).equals(start), "um Ctrl+Z desfaz tudo junto");
+            // apagar o 1º trecho (4 s) com Delete
+            tv.clickForTest(tv.xOf(2500), tv.yOf("v1"), false, false, 1);
+            press(KeyCode.DELETE);
+            check(app.project.clips.size() == 1 && app.project.clip("x2").timelineStartMs == 1000 && app.project.clip("y1").timelineStartMs == 3000
+                    && app.project.clip("e1").timelineStartMs == 2000 && app.project.clip("k1").timelineStartMs == 0,
+                    "Delete na principal: o que vem depois volta 4 s junto (" + places() + ")");
+            check(app.project.clip("x1") != null && app.project.clip("x1").timelineStartMs == 1000, "o texto que estava em cima não é apagado");
+            press(KeyCode.Z, "ctrl");
+            check(places().equals(at0), "Ctrl+Z volta tudo");
+            // a tela não volta sozinha para a agulha
+            app.player.seek(0);
+            for (int i = 0; i < 4; i++) tv.zoom(1.6);
+            tv.scrollByForTest(5000);
+            double there = tv.scrollForTest();
+            check(there > 1000 && tv.cursorXForTest() < 0, "com zoom, andei até " + Main.fmt(Math.round(there)) + " e a agulha ficou para trás");
+            app.edit("teste: mudar um texto longe da agulha", () -> app.project.clip("x2").text.content = "outro");
+            app.refreshAll(app.lastParse);
+            after(500, () -> {
+                check(Math.abs(tv.scrollForTest() - there) < 1, "depois de editar com o vídeo parado, a tela fica onde eu deixei (" + Math.round(tv.scrollForTest()) + ")");
+                app.seekTo(300);
+                check(tv.scrollForTest() < there, "mandar a agulha para outro lugar leva a tela até ela");
+                press(KeyCode.Z, "ctrl");
+                tv.scrollByForTest(5000);
+                app.player.play();
+                after(900, () -> {
+                    check(tv.cursorXForTest() > 0, "tocando, a tela acompanha a agulha");
+                    app.player.pause();
+                    tv.fit();
+                    pastEndTest(start);
+                });
+            });
+        });
+    }
+
+    /** Vídeo que passa do fim do arquivo, vindo de fora (como uma IA que errou a conta). */
+    private void pastEndTest(String start) {
+        Project p = ProjectFile.copy(app.project);
+        p.media("m1").durationMs = 20000L;
+        p.clip("c2").sourceOutMs = 20000;
+        app.dirty = false;
+        try { Files.writeString(app.file, ProjectFile.toJson(p)); } catch (IOException e) { fail("não consegui gravar: " + e.getMessage()); nextPart(); return; }
+        after(3500, () -> {
+            Project.Clip c = app.project.clip("c2");
+            check(c.sourceOutMs == 12000, "trecho até 20 s num arquivo de 12 s: encurtado sozinho até o fim dele (" + c.sourceOutMs + ")");
+            check(app.problems.stream().noneMatch(com.emgn.newzeditor.model.Problem::isError), "sem erro na lista de problemas");
+            check(app.statusLabel.getText().contains("passava do fim"), "avisa na barra (" + app.statusLabel.getText() + ")");
+            check(!app.dirty, "não conta como mudança minha: a próxima mudança de fora não abre pergunta");
+            press(KeyCode.Z, "ctrl");
+            check(app.project.clip("c2").sourceOutMs == 20000, "Ctrl+Z volta o que era");
+            app.dirty = false;
+            nextPart();
         });
     }
 

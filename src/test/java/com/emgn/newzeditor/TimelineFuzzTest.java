@@ -93,13 +93,13 @@ class TimelineFuzzTest {
         String before = ProjectFile.toJson(p);
         ClipEdit.Op op = null;
         String did;
-        switch (r.nextInt(12)) {
+        switch (r.nextInt(14)) {
             case 0, 1 -> { long at = near(r, (long) (r.nextDouble() * total)); did = "dividir em " + at + " -> " + ClipEdit.split(p, at, r.nextBoolean() ? c.id : null); }
             case 2 -> { op = ClipEdit.Op.of(ClipEdit.Kind.TRIM_IN, c.id, near(r, 0)); did = "" + op; }
             case 3 -> { op = ClipEdit.Op.of(ClipEdit.Kind.TRIM_OUT, c.id, near(r, 0)); did = "" + op; }
             case 4, 5 -> {
                 String to = switch (r.nextInt(4)) { case 0 -> ClipEdit.NEW_TRACK; case 1 -> ClipEdit.NEW_TRACK_BELOW; default -> p.tracks.get(r.nextInt(p.tracks.size())).id; };
-                op = to.equals(p.main.id) ? ClipEdit.Op.toMain(c.id, to, r.nextInt(p.clips.size() + 1)) : ClipEdit.Op.move(c.id, near(r, 0), to);
+                op = to.equals(p.main.id) ? ClipEdit.Op.toMain(c.id, to, r.nextInt(p.clips.size() + 1)) : ClipEdit.Op.move(c.id, near(r, 0), to, r.nextInt(3) * 1500L);
                 did = "" + op;
             }
             case 6 -> { op = ClipEdit.Op.reorder(p.clips.isEmpty() ? c.id : p.clips.get(r.nextInt(p.clips.size())).id, r.nextInt(p.clips.size() + 1)); did = "" + op; }
@@ -114,6 +114,21 @@ class TimelineFuzzTest {
                 did = "colar " + ids + " em " + at + " -> " + ClipEdit.paste(p, ProjectFile.copy(clipboard[0]), ids, at, r.nextInt(p.clips.size() + 1));
             }
             case 10 -> { long s = (long) (r.nextDouble() * total), e = s + r.nextInt(3000); did = "apagar de " + s + " a " + e + " -> " + ClipEdit.deleteRange(p, s, e); }
+            case 11, 12 -> { // Delete em um ou vários, e vídeo novo no meio da principal: o que vem depois anda junto
+                if (r.nextInt(3) == 0) {
+                    String id = "n" + (all.stream().filter(x -> x.id.startsWith("n")).mapToInt(x -> Integer.parseInt(x.id.substring(1))).max().orElse(0) + 1);
+                    long in = r.nextInt(50000);
+                    Project.Clip x = clip(p, id, "m1", null, in, in + 200 + r.nextInt(6000));
+                    x.speed = r.nextInt(3) == 0 ? 1.7 : null;
+                    int at = r.nextInt(p.clips.size() + 1);
+                    did = "pôr " + id + " na posição " + at + " -> " + ClipEdit.insert(p, at, x, true);
+                } else {
+                    List<String> ids = new ArrayList<>(r.nextBoolean() ? some : List.of(c.id));
+                    ids.removeIf(id -> p.trackOf(p.clip(id)).locked);
+                    if (ids.isEmpty()) return "nada";
+                    did = "apagar " + ids + " -> " + ClipEdit.delete(p, ids, true);
+                }
+            }
             default -> {
                 if (p.trackOf(c).locked || c.isText() || p.trackOf(c).clips.size() > 40) return "nada";
                 p.trackOf(c).clips.remove(c);
