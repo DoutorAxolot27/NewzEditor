@@ -464,6 +464,38 @@ public final class ClipEdit {
     }
 
     /**
+     * Põe itens novos que vêm um depois do outro (já com timelineStartMs) na mesma faixa extra: na trackId, se todos cabem
+     * nela; senão numa faixa nova logo acima da nearId (ou da trackId). kind: de que lado da principal nasce a faixa nova
+     * quando não há nenhuma por perto.
+     */
+    public static Project.Track placeRun(Project p, java.util.List<Project.Clip> run, Project.TrackKind kind, String trackId, String nearId) {
+        Project.Track to = trackId == null ? null : p.track(trackId);
+        if (to != null) {
+            boolean fits = !to.main && !to.locked;
+            for (Project.Clip c : run) if (fits && overlap(to, c, c.timelineStartMs, c.timelineStartMs + c.durationMs()) != null) fits = false;
+            if (!fits) to = null;
+        }
+        if (to == null) {
+            Project.Track near = p.track(nearId != null ? nearId : trackId);
+            to = newTrack(p, kind, near);
+        }
+        to.clips.addAll(run);
+        to.clips.sort((a, b) -> Long.compare(a.timelineStartMs, b.timelineStartMs));
+        return to;
+    }
+
+    /** Põe embaixo da principal os áudios separados que faltam neste vídeo ({@link LinkedAudio#missing}). Devolve os IDs dos trechos novos. */
+    public static java.util.List<String> placeSplits(Project p, Project.Clip video) {
+        java.util.List<String> made = new java.util.ArrayList<>();
+        for (Project.Clip a : LinkedAudio.missing(p, video)) {
+            a.id = LinkedAudio.nextId(p, "c");
+            placeOnFreeTrack(p, a, Project.TrackKind.AUDIO);
+            made.add(a.id);
+        }
+        return made;
+    }
+
+    /**
      * Colar (Ctrl+V) e duplicar (Ctrl+D): põe no projeto cópias novas (IDs novos) dos itens "ids" de "snap" (uma cópia
      * do projeto feita ao copiar). O que era da faixa principal entra nela, na ordem, na posição "mainIndex"; o resto
      * começa em "atMs" mais a distância que tinha do primeiro item copiado, na mesma faixa se estiver livre, senão numa

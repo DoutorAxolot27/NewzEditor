@@ -24,6 +24,7 @@ public final class LinkedAudio {
     static boolean belongs(Project p, Project.Clip a, Project.Clip v) {
         Project.Media am = a.mediaId == null ? null : p.media(a.mediaId), vm = v.mediaId == null ? null : p.media(v.mediaId);
         if (am == null || vm == null || am.path == null || vm.path == null) return false;
+        if (videoOf(p, am) == vm) return true;
         String an = am.path.replaceFirst("^.*/", ""), vn = vm.path.replaceFirst("^.*/", "").replaceFirst("\\.[^.]+$", "");
         if (an.startsWith(vn + " (áudio ") && an.endsWith(").m4a")) return true;
         if (sameLength(am, vm)) return true;
@@ -50,22 +51,124 @@ public final class LinkedAudio {
     }
 
     /** Nome que o separador de áudios dá: "… (áudio 2).m4a". */
-    static final java.util.regex.Pattern SPLIT_NAME = java.util.regex.Pattern.compile(".* \\(áudio \\d+\\)\\.m4a");
+    static final java.util.regex.Pattern SPLIT_NAME = java.util.regex.Pattern.compile("(.*) \\(áudio \\d+\\)\\.m4a");
+    /** "vídeo-2 (áudio 2).m4a": o áudio de outro vídeo com o mesmo nome, de outra pasta. */
+    private static final java.util.regex.Pattern NUMBERED = java.util.regex.Pattern.compile("(.*)-(\\d{1,3})");
 
     /** Diferença aceita entre o áudio e o vídeo para ainda contar como alinhados (arredondamento da separação). */
     static final long TOLERANCE_MS = 100;
 
-    /** Áudios separados deste vídeo que estão na biblioteca ("vídeo (áudio 2).m4a"...), em ordem de nome. */
+    /** Um vídeo do projeto e o nome do arquivo dele, sem a pasta e sem o fim (".mp4"). */
+    private record Video(Project.Media media, String stem) { }
+
+    private static List<Video> videos(Project p) {
+        List<Video> out = new ArrayList<>();
+        for (Project.Media m : p.media) {
+            if (m.path == null || Project.isAudioPath(m.path) || com.emgn.newzeditor.io.MediaPaths.anyLength(m.path)) continue;
+            String name = m.path.substring(m.path.lastIndexOf('/') + 1);
+            out.add(new Video(m, name.indexOf('.') < 0 ? name : name.substring(0, name.lastIndexOf('.'))));
+        }
+        return out;
+    }
+
+    private static long apart(Project.Media a, Project.Media b) {
+        return a.durationMs == null || b.durationMs == null ? Long.MAX_VALUE : Math.abs(a.durationMs - b.durationMs);
+    }
+
+    /**
+     * O vídeo do projeto de onde este áudio foi separado (null: não é um áudio separado, ou o vídeo não está no projeto).
+     * Vale o nome que o separador dá; com dois vídeos de mesmo nome (pastas diferentes), o de duração mais parecida; se o
+     * vídeo foi renomeado, o que tem a mesma duração.
+     */
+    public static Project.Media videoOf(Project p, Project.Media audio) {
+        return audio == null || audio.path == null || !audio.path.endsWith(").m4a") ? null : videoOf(videos(p), audio);
+    }
+
+    /** Todos os áudios separados do projeto, na ordem dele, e o vídeo de cada um (uma conta só para a biblioteca inteira). */
+    public static java.util.Map<Project.Media, Project.Media> owners(Project p) {
+        java.util.Map<Project.Media, Project.Media> out = new java.util.LinkedHashMap<>();
+        List<Video> videos = null;
+        for (Project.Media m : p.media) {
+            if (m.path == null || !m.path.endsWith(").m4a")) continue;
+            if (videos == null) videos = videos(p);
+            Project.Media v = videoOf(videos, m);
+            if (v != null) out.put(m, v);
+        }
+        return out;
+    }
+
+    private static Project.Media videoOf(List<Video> videos, Project.Media audio) {
+        java.util.regex.Matcher name = SPLIT_NAME.matcher(Project.fileName(audio.path));
+        if (!name.matches()) return null;
+        Comparator<Project.Media> closest = Comparator.comparingLong(m -> apart(audio, m));
+        String stem = name.group(1);
+        List<Project.Media> same = videos.stream().filter(v -> v.stem.equals(stem)).map(Video::media).toList();
+        if (!same.isEmpty()) return same.stream().min(closest).get();
+        java.util.regex.Matcher twin = NUMBERED.matcher(stem);
+        if (twin.matches()) {
+            String first = twin.group(1);
+            List<Project.Media> twins = videos.stream().filter(v -> v.stem.equals(first)).map(Video::media).toList();
+            List<Project.Media> fit = twins.stream().filter(m -> sameLength(audio, m)).toList();
+            if (fit.size() == 1) return fit.get(0);
+            if (twins.size() > 1) return twins.get(Math.min(twins.size(), Math.max(1, Integer.parseInt(twin.group(2)))) - 1);
+        }
+        return videos.stream().map(Video::media).filter(m -> sameLength(audio, m)).findFirst().orElse(null);
+    }
+
+    /** Áudios separados deste vídeo que estão no projeto ("vídeo (áudio 2).m4a"...), em ordem de nome. */
     public static List<Project.Media> splitsOf(Project p, Project.Media video) {
         List<Project.Media> out = new ArrayList<>();
         if (video == null || video.path == null) return out;
-        String vn = video.path.replaceFirst("^.*/", "").replaceFirst("\\.[^.]+$", "");
-        for (Project.Media m : p.media) {
-            if (m == video || m.path == null) continue;
-            String an = m.path.replaceFirst("^.*/", "");
-            if (an.startsWith(vn + " (áudio ") && an.endsWith(").m4a")) out.add(m);
-        }
+        owners(p).forEach((audio, of) -> { if (of == video) out.add(audio); });
         out.sort(Comparator.comparing(m -> m.path));
+        return out;
+    }
+
+    /**
+     * Os áudios separados do vídeo deste trecho que não estão na timeline junto com ele (apagados, ou que nunca entraram):
+     * trechos novos, sem ID, já alinhados com o vídeo. Vazio se não falta nenhum ou se o trecho não é de vídeo.
+     */
+    public static List<Project.Clip> missing(Project p, Project.Clip v) {
+        if (v == null || v.mediaId == null || p.kindOf(v) != Project.TrackKind.VIDEO) return new ArrayList<>();
+        return missing(p, v, splitsOf(p, p.media(v.mediaId)), new Timeline(p));
+    }
+
+    /** Destes trechos, os IDs dos que estão sem algum áudio separado do vídeo deles ({@link #missing(Project, Project.Clip)}). */
+    public static List<String> lacking(Project p, java.util.Collection<Project.Clip> clips) {
+        List<String> out = new ArrayList<>();
+        java.util.Map<Project.Media, List<Project.Media>> splits = new java.util.HashMap<>();
+        owners(p).forEach((audio, video) -> splits.computeIfAbsent(video, k -> new ArrayList<>()).add(audio));
+        if (splits.isEmpty()) return out;
+        Timeline tl = new Timeline(p);
+        for (Project.Clip v : clips) {
+            List<Project.Media> its = v == null || v.mediaId == null ? null : splits.get(p.media(v.mediaId));
+            if (its != null && !missing(p, v, its, tl).isEmpty()) out.add(v.id);
+        }
+        return out;
+    }
+
+    private static List<Project.Clip> missing(Project p, Project.Clip v, List<Project.Media> splits, Timeline tl) {
+        List<Project.Clip> out = new ArrayList<>();
+        if (splits.isEmpty()) return out;
+        long start = v.timelineStartMs != null ? v.timelineStartMs : tl.clipStartMs(v.id);
+        for (Project.Media am : splits) {
+            long end = cap(v.sourceOutMs, am.durationMs);
+            if (end <= v.sourceInMs) continue;
+            boolean there = false;
+            for (Project.Track t : p.extraTracks()) for (Project.Clip a : t.clips) {
+                if (!am.id.equals(a.mediaId) || a.timelineStartMs == null || !Objects.equals(a.speed, v.speed)) continue;
+                if (Math.min(a.sourceOutMs, v.sourceOutMs) <= Math.max(a.sourceInMs, v.sourceInMs)) continue;
+                if (Math.abs(a.timelineStartMs - start - v.toTimeline(a.sourceInMs - v.sourceInMs)) <= TOLERANCE_MS) there = true;
+            }
+            if (there) continue;
+            Project.Clip a = new Project.Clip();
+            a.mediaId = am.id;
+            a.sourceInMs = v.sourceInMs;
+            a.sourceOutMs = end;
+            a.timelineStartMs = start;
+            a.speed = v.speed;
+            out.add(a);
+        }
         return out;
     }
 
@@ -272,7 +375,7 @@ public final class LinkedAudio {
         return false;
     }
 
-    private static String nextId(Project p, String prefix) {
+    static String nextId(Project p, String prefix) {
         Set<String> ids = new HashSet<>();
         for (Project.Clip c : p.allClips()) ids.add(c.id);
         int n = 1;

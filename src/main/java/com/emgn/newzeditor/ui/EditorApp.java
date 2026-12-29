@@ -429,6 +429,8 @@ public final class EditorApp extends Application {
         mediaCache.release();
         mediaThumbs.clear();
         libraryWaiting.clear();
+        splitRound++;
+        splitting.clear();
         com.emgn.newzeditor.io.Background.stopAll(0);
     }
 
@@ -439,6 +441,7 @@ public final class EditorApp extends Application {
         com.emgn.newzeditor.io.WorkFolder.touch(file.getParent());
         refreshAll(lastParse);
         player.seek(at);
+        resumeSplits();
     }
 
     /** Há espaço no disco de novo: som, cópias, ondas e miniaturas que não couberam são pedidas já. */
@@ -922,7 +925,9 @@ public final class EditorApp extends Application {
         mediaList.setPlaceholder(hint(t("Nenhuma mídia. Importe ou arraste um vídeo para a janela.")));
         mediaList.setCellFactory(lv -> new MediaCell());
         mediaList.setContextMenu(mediaMenu());
-        mediaList.setOnMouseClicked(e -> { if (e.isStillSincePress() && selectedMedia() != null) lastSelection = "media"; });
+        mediaList.getSelectionModel().setSelectionMode(javafx.scene.control.SelectionMode.MULTIPLE); // Ctrl, Shift e Ctrl+A
+        mediaList.setOnMouseClicked(e -> { if (e.isStillSincePress() && selectedMedia() != null) { lastSelection = "media"; sayChosen(chosenMedia().size()); } });
+        mediaList.setOnKeyReleased(e -> { if (selectedMedia() != null && (e.isShiftDown() || e.getCode() == KeyCode.A)) { lastSelection = "media"; sayChosen(chosenMedia().size()); } });
         VBox mediaPage = new VBox(6, mediaHead, mediaList);
         folders.used = this::isUsed;
         mediaList.widthProperty().addListener((o, a, b) -> { if (a.doubleValue() < 250 != b.doubleValue() < 250) javafx.application.Platform.runLater(mediaList::refresh); }); // miniatura menor na lista estreita
@@ -1007,56 +1012,119 @@ public final class EditorApp extends Application {
     private void fillMediaList() {
         if (project == null) { mediaList.getItems().clear(); mediaSig = null; return; }
         String q = libraryTab == LIB_MEDIA ? librarySearch.getText() : "";
-        String sel = mediaList.getSelectionModel().getSelectedItem();
+        List<String> sel = chosenMedia();
+        owners = com.emgn.newzeditor.model.LinkedAudio.owners(project);
         List<String> ids = project.media.stream().filter(m -> libKind == null || isAudioOnly(m.path) == (libKind == Project.TrackKind.AUDIO))
-                .filter(m -> matches(m.path.replaceFirst("^.*/", ""), q)).map(m -> m.id).toList();
+                .filter(m -> matches(m.path.replaceFirst("^.*/", ""), q)).filter(m -> !insideVideo(m)).map(m -> m.id).toList();
         // a mesma lista (mesmas mídias, caminhos e durações): não refaz (piscava a cada edição)
         StringBuilder sig = new StringBuilder();
-        for (String id : ids) { Project.Media m = project.media(id); sig.append(id).append('|').append(m.path).append('|').append(m.durationMs).append(';'); }
-        if (!sig.toString().equals(mediaSig)) { mediaSig = sig.toString(); mediaList.setItems(FXCollections.observableArrayList(ids)); }
-        if (sel != null && ids.contains(sel)) mediaList.getSelectionModel().select(sel);
-        else if (!ids.isEmpty()) mediaList.getSelectionModel().select(0);
+        for (String id : ids) {
+            Project.Media m = project.media(id);
+            sig.append(id).append('|').append(m.path).append('|').append(m.durationMs).append('|').append(audioNote(m)).append(';');
+        }
+        if (!sig.toString().equals(mediaSig)) {
+            mediaSig = sig.toString();
+            mediaList.setItems(FXCollections.observableArrayList(ids));
+            chooseMedia(sel);
+        }
+        if (mediaList.getSelectionModel().isEmpty() && !ids.isEmpty()) mediaList.getSelectionModel().select(0);
+    }
+
+    /** As mídias escolhidas na biblioteca, na ordem da lista. */
+    List<String> chosenMedia() {
+        List<String> all = mediaList.getItems();
+        return mediaList.getSelectionModel().getSelectedIndices().stream().filter(i -> i != null && i >= 0 && i < all.size()).sorted().map(all::get).toList();
+    }
+
+    /** Escolhe estas mídias na lista (as que estão à mostra). */
+    void chooseMedia(java.util.Collection<String> ids) {
+        mediaList.getSelectionModel().clearSelection();
+        for (int i = 0; i < mediaList.getItems().size(); i++) if (ids.contains(mediaList.getItems().get(i))) mediaList.getSelectionModel().select(i);
+    }
+
+    /** Com dois ou mais arquivos escolhidos na biblioteca (ou nas Pastas), diz o que dá para fazer com eles. */
+    void sayChosen(int count) { if (count > 1) setStatus(t("{0} arquivos escolhidos: arraste para a timeline e entram um depois do outro", count)); }
+
+    /**
+     * Áudio separado de um vídeo do projeto: fica guardado com o vídeo (a linha dele mostra "+ 1 áudio") e só aparece na
+     * timeline. Se o arquivo dele sumiu, volta para a lista, para dar para relocalizar.
+     */
+    private boolean insideVideo(Project.Media m) {
+        if (!owners.containsKey(m) || file == null || MediaPaths.portabilityIssue(m.path) != null) return false;
+        return com.emgn.newzeditor.io.FileExists.isFile(MediaPaths.resolve(file.getParent(), m.path));
+    }
+
+    /** Áudio separado → vídeo dele, como estava na última vez que a lista foi montada (a cada edição). */
+    private java.util.Map<Project.Media, Project.Media> owners = java.util.Map.of();
+
+    /** Na linha do vídeo: "separando os áudios…" ou quantos áudios separados ele tem (vazio = nenhum). */
+    private String audioNote(Project.Media m) {
+        if (isAudioOnly(m.path)) return "";
+        if (!splitting.isEmpty() && splitting.contains(MediaPaths.resolve(file.getParent(), m.path))) return t("separando os áudios…");
+        int count = (int) owners.values().stream().filter(v -> v == m).count();
+        return count == 0 ? "" : n(count, "+ 1 áudio separado", "+ {0} áudios separados");
     }
 
     /** Botão direito numa mídia: achar o arquivo quando ele saiu do lugar. */
     private ContextMenu mediaMenu() {
         MenuItem relocate = new MenuItem(t("Relocalizar: escolher onde o arquivo está agora"));
         relocate.setOnAction(e -> relocateSelected());
+        MenuItem split = new MenuItem(t("Separar os áudios do vídeo"));
+        split.setOnAction(e -> splitChosen());
+        MenuItem back = new MenuItem(t("Pôr de volta o áudio separado"));
+        back.setOnAction(e -> restoreSplitAudio(clipsWithoutSplit(chosenMedia())));
         MenuItem auto = new MenuItem(t("Procurar automaticamente pelo nome"));
         auto.setOnAction(e -> autoLocateMissing());
         MenuItem remove = new MenuItem(t("Tirar da biblioteca (o arquivo não é apagado)"));
-        remove.setOnAction(e -> { if (selectedMedia() != null) removeMedia(selectedMedia().id, false); });
+        remove.setOnAction(e -> removeMedia(chosenMedia(), false));
         remove.getStyleClass().add("perigo");
-        ContextMenu m = new ContextMenu(relocate, auto, new javafx.scene.control.SeparatorMenuItem(), remove);
-        m.setOnShowing(e -> theme.apply(m.getScene().getRoot()));
+        ContextMenu m = new ContextMenu(split, back, new javafx.scene.control.SeparatorMenuItem(), relocate, auto, new javafx.scene.control.SeparatorMenuItem(), remove);
+        m.setOnShowing(e -> {
+            theme.apply(m.getScene().getRoot());
+            List<String> chosen = project == null ? List.of() : chosenMedia();
+            relocate.setDisable(chosen.size() != 1);
+            remove.setDisable(chosen.isEmpty());
+            split.setDisable(chosen.stream().map(project::media).noneMatch(this::canSplit));
+            back.setDisable(chosen.isEmpty() || clipsWithoutSplit(chosen).isEmpty());
+        });
         return m;
     }
 
+    boolean removeMedia(String mediaId, boolean sure) { return removeMedia(List.of(mediaId), sure); }
+
     /**
-     * Tira a mídia da lista do projeto; o arquivo no disco não é tocado. Se ela está na timeline, pergunta antes
-     * (a não ser com {@code sure}), porque os itens dela saem junto. Devolve se tirou.
+     * Tira as mídias da lista do projeto, e com cada vídeo os áudios separados dele; os arquivos no disco não são tocados.
+     * Se estão na timeline, pergunta antes (a não ser com {@code sure}), porque os itens delas saem junto. Devolve se tirou.
      */
-    boolean removeMedia(String mediaId, boolean sure) {
-        Project.Media m = project == null ? null : project.media(mediaId);
-        if (m == null) return false;
-        String name = m.path.replaceFirst("^.*/", "");
-        List<Project.Clip> uses = project.allClips().stream().filter(c -> m.id.equals(c.mediaId)).toList();
-        for (Project.Clip c : uses) if (locked(c)) return false; // o status diz qual faixa está travada
-        java.util.Set<String> gone = new java.util.HashSet<>();
-        for (Project.Clip c : uses) gone.add(c.id);
+    boolean removeMedia(List<String> mediaIds, boolean sure) {
+        if (project == null) return false;
+        List<Project.Media> list = mediaIds.stream().map(project::media).filter(Objects::nonNull).toList();
+        if (list.isEmpty()) return false;
+        java.util.Set<Project.Media> all = new java.util.LinkedHashSet<>(list);
+        for (Project.Media m : list) all.addAll(com.emgn.newzeditor.model.LinkedAudio.splitsOf(project, m));
+        String name = list.size() == 1 ? Project.fileName(list.get(0).path) : t("{0} arquivos", list.size());
+        java.util.Set<String> gone = new java.util.HashSet<>(), mids = new java.util.HashSet<>();
+        for (Project.Media m : all) mids.add(m.id);
+        for (Project.Clip c : project.allClips()) if (c.mediaId != null && mids.contains(c.mediaId)) {
+            if (locked(c)) return false; // o status diz qual faixa está travada
+            gone.add(c.id);
+        }
         long caps = project.captions.stream().filter(x -> gone.contains(x.clipId)).count();
-        if (!uses.isEmpty() && !sure) {
-            String text = n(uses.size(), "1 item da timeline usa este arquivo e sai junto.", "{0} itens da timeline usam este arquivo e saem junto.")
+        if (!gone.isEmpty() && !sure) {
+            String text = (list.size() == 1 ? n(gone.size(), "1 item da timeline usa este arquivo e sai junto.", "{0} itens da timeline usam este arquivo e saem junto.")
+                    : n(gone.size(), "1 item da timeline usa estes arquivos e sai junto.", "{0} itens da timeline usam estes arquivos e saem junto."))
                     + (caps > 0 ? " " + n((int) caps, "1 legenda também sai.", "{0} legendas também saem.") : "")
                     + "\n" + t("O arquivo no disco não é apagado.");
             if (!ask(t("Tirar {0} da biblioteca?", name), text)) return false;
         }
         edit(t("tirou {0} da biblioteca", name), () -> {
             ClipEdit.delete(project, gone, audioFollows());
-            project.media.remove(m);
+            project.media.removeAll(all);
         });
+        for (Project.Media m : list) com.emgn.newzeditor.io.AudioSplitter.pending(com.emgn.newzeditor.io.WorkFolder.of(file.getParent()), m.path, false);
         MediaPreview.stop();
-        setStatus(t("{0} saiu da biblioteca (o arquivo continua no disco)", name) + undoHint());
+        setStatus((list.size() == 1 ? t("{0} saiu da biblioteca (o arquivo continua no disco)", name)
+                : t("{0} saíram da biblioteca (os arquivos continuam no disco)", name)) + undoHint());
         return true;
     }
 
@@ -1827,6 +1895,7 @@ public final class EditorApp extends Application {
         Project before = sameFile ? project : null;
         if (!sameFile) {
             releaseFiles(); // o que era do projeto anterior
+            turns.clear();
             com.emgn.newzeditor.io.WorkFolder.recheck();
             com.emgn.newzeditor.io.WorkFolder.touch(f.getParent());
         }
@@ -1859,6 +1928,7 @@ public final class EditorApp extends Application {
         }
         if (sameFile) com.emgn.newzeditor.io.Recovery.clear(file); // recarregou por cima das mudanças: elas foram descartadas
         else offerRecovery();
+        if (!sameFile) resumeSplits();
     }
 
     private void startWatching() {
@@ -2171,6 +2241,7 @@ public final class EditorApp extends Application {
             undo.push(ProjectFile.toJson(project));
             redo.clear();
             restore(json, t("Mudanças não salvas recuperadas"));
+            resumeSplits();
             return true;
         } catch (IOException e) {
             setStatus(t("Não consegui recuperar as mudanças: {0}", e.getMessage()));
@@ -2260,6 +2331,10 @@ public final class EditorApp extends Application {
         Project.Clip one = selectedClip();
         if (project != null && one != null && one.mediaId != null) now.add(one.mediaId);
         if (project != null) for (String id : timelineView.selection()) { Project.Clip c = project.clip(id); if (c != null && c.mediaId != null) now.add(c.mediaId); }
+        for (String id : List.copyOf(now)) { // o áudio separado não está na lista: marca o vídeo dele
+            Project.Media video = com.emgn.newzeditor.model.LinkedAudio.videoOf(project, project.media(id));
+            if (video != null) now.add(video.id);
+        }
         if (now.equals(usedMedia)) return;
         usedMedia.clear();
         usedMedia.addAll(now);
@@ -2268,7 +2343,7 @@ public final class EditorApp extends Application {
         int first = -1;
         for (int i = 0; i < mediaList.getItems().size() && first < 0; i++) if (isUsed(mediaList.getItems().get(i))) first = i;
         if (first < 0) return;
-        mediaList.getSelectionModel().select(first); // só marca: o Delete continua valendo para a timeline
+        mediaList.getSelectionModel().clearAndSelect(first); // só marca: o Delete continua valendo para a timeline
         if (mediaList.lookup(".virtual-flow") instanceof javafx.scene.control.skin.VirtualFlow<?> flow && flow.getFirstVisibleCell() != null && flow.getLastVisibleCell() != null) {
             if (first > flow.getFirstVisibleCell().getIndex() && first < flow.getLastVisibleCell().getIndex()) return;
         }
@@ -3177,6 +3252,9 @@ public final class EditorApp extends Application {
             menu.getItems().add(Shortcuts.menuItem(anyLinked ? t("Desvincular áudio e vídeo") : t("Vincular áudio e vídeo"),
                     keys.find("Desvincular / vincular áudio e vídeo").keys(), this::toggleLinkSelected));
         }
+        List<String> noSplit = com.emgn.newzeditor.model.LinkedAudio.lacking(project, (timelineView.selection().contains(c.id) ? timelineView.selection() : Set.of(c.id))
+                .stream().map(project::clip).toList());
+        if (!noSplit.isEmpty()) menu.getItems().add(Shortcuts.menuItem(t("Pôr de volta o áudio separado"), "", () -> restoreSplitAudio(noSplit)));
         menu.getItems().add(new javafx.scene.control.SeparatorMenuItem());
         menu.getItems().add(Shortcuts.menuItem(t("Dividir no cursor"), keys.find("Dividir no cursor").keys(), this::splitAtCursor));
         if (PositionPanel.accepts(project, c)) menu.getItems().add(Shortcuts.menuItem(t("Desfocar uma parte"), "", () -> blurPart(c.id)));
@@ -3477,35 +3555,67 @@ public final class EditorApp extends Application {
         });
     }
 
+    /** Um arquivo que chegou ao projeto: o caminho para o JSON, o arquivo de verdade e a vez dele na fila de importar. */
+    record Arrived(String path, Path real, int turn) {}
+
+    /** A vez de cada mídia importada nesta sessão: a biblioteca fica na ordem em que você escolheu, não na que cada uma ficou pronta. */
+    private final java.util.Map<String, Integer> turns = new java.util.HashMap<>();
+    private int lastTurn;
+
+    /** Traz um arquivo para o projeto (veja {@link #importAll}). done recebe o caminho do JSON e o arquivo real. */
+    void importFile(Path f, java.util.function.BiConsumer<String, Path> done) { importAll(List.of(f), a -> done.accept(a.path(), a.real()), null); }
+
     /**
-     * Traz um arquivo para o projeto. Se ele está fora da pasta do projeto, pergunta se copia para midia/
-     * (cópia em segundo plano) ou se usa de onde está. done recebe o caminho do JSON e o arquivo real.
+     * Traz arquivos para o projeto. Se há algum fora da pasta do projeto, pergunta uma vez se copia para midia/ (em segundo
+     * plano, um de cada vez) ou se usa de onde está. {@code each}: cada um, assim que fica pronto; {@code all}: todos, na
+     * ordem em que vieram, quando o último acaba (o que falhou fica de fora; se couber depois de liberar espaço, chega sozinho).
      */
-    void importFile(Path f, java.util.function.BiConsumer<String, Path> done) {
+    private void importAll(List<Path> files, java.util.function.Consumer<Arrived> each, java.util.function.Consumer<List<Arrived>> all) {
         Path dir = file.getParent();
-        boolean inside = ProjectStore.isInside(dir, f);
-        ProjectStore.ImportMode mode = inside ? ProjectStore.ImportMode.COPY : askImportMode(f);
+        List<Path> outside = files.stream().filter(f -> !ProjectStore.isInside(dir, f)).toList();
+        ProjectStore.ImportMode mode = outside.isEmpty() ? ProjectStore.ImportMode.KEEP : askImportMode(outside);
         if (mode == null) return;
-        if (inside || mode == ProjectStore.ImportMode.KEEP) {
+        if (mode == ProjectStore.ImportMode.KEEP || outside.size() < files.size()) readAhead(files);
+        Arrived[] got = new Arrived[files.size()];
+        int[] left = {files.size()};
+        Runnable one = () -> { if (--left[0] == 0 && all != null) all.accept(java.util.Arrays.stream(got).filter(Objects::nonNull).toList()); };
+        for (int i = 0; i < got.length; i++) {
+            Path f = files.get(i);
+            int at = i, turn = ++lastTurn;
+            java.util.function.BiConsumer<String, Path> done = (path, real) -> {
+                got[at] = new Arrived(path, real, turn);
+                if (each != null) each.accept(got[at]);
+                one.run();
+            };
+            if (mode == ProjectStore.ImportMode.COPY && outside.contains(f)) { copyIn(f, done, one, all == null ? null : a -> all.accept(List.of(a)), each, turn); continue; }
             try {
-                String path = ProjectStore.importMedia(dir, f, mode);
+                String path = ProjectStore.importMedia(dir, f, ProjectStore.ImportMode.KEEP);
                 whenProbed(f, () -> done.accept(path, f));
             } catch (IOException e) {
                 alert(Alert.AlertType.ERROR, t("Não consegui usar o arquivo"), e.getMessage());
+                one.run();
             }
-            return;
         }
-        copyIn(f, done);
     }
 
-    /** Copia para midia/ em segundo plano; sem espaço, entra no aviso único e tenta de novo depois de liberar. */
-    private void copyIn(Path f, java.util.function.BiConsumer<String, Path> done) {
+    /** Cópias para midia/: uma de cada vez, na ordem (várias juntas disputavam o disco e acabavam fora de ordem). */
+    private final java.util.concurrent.ExecutorService copying = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "newz-copia");
+        t.setDaemon(true);
+        return t;
+    });
+
+    /**
+     * Copia para midia/ em segundo plano. Sem espaço, entra no aviso único: {@code failed} é chamado para os outros não
+     * esperarem, e este tenta de novo depois de liberar ({@code late} recebe ele sozinho).
+     */
+    private void copyIn(Path f, java.util.function.BiConsumer<String, Path> done, Runnable failed,
+                        java.util.function.Consumer<Arrived> late, java.util.function.Consumer<Arrived> each, int turn) {
         Path projectAtStart = file, dir = file.getParent();
-        ProjectStore.ImportMode mode = ProjectStore.ImportMode.COPY;
         setStatus(t("Copiando {0} para midia/…", f.getFileName()));
-        Thread t = new Thread(() -> {
+        copying.execute(() -> {
             try {
-                String path = ProjectStore.importMedia(dir, f, mode);
+                String path = ProjectStore.importMedia(dir, f, ProjectStore.ImportMode.COPY);
                 Path copied = MediaPaths.resolve(dir, path);
                 if (!MediaPaths.isImage(path)) probe.durationMs(copied); // já deixa a duração lida: a janela não espera
                 javafx.application.Platform.runLater(() -> {
@@ -3515,14 +3625,20 @@ public final class EditorApp extends Application {
                 });
             } catch (IOException e) {
                 javafx.application.Platform.runLater(() -> {
+                    if (!projectAtStart.equals(file)) return;
                     if (e instanceof com.emgn.newzeditor.io.DiskSpace.FullException full)
-                        room.failed(full, t("copiar {0}", f.getFileName()), () -> { if (projectAtStart.equals(file)) copyIn(f, done); });
+                        room.failed(full, t("copiar {0}", f.getFileName()), () -> {
+                            if (projectAtStart.equals(file)) copyIn(f, (path, real) -> {
+                                Arrived a = new Arrived(path, real, turn);
+                                if (each != null) each.accept(a);
+                                if (late != null) late.accept(a);
+                            }, () -> { }, late, each, turn);
+                        });
                     else alert(Alert.AlertType.ERROR, t("Não consegui copiar o arquivo"), e.getMessage());
+                    failed.run();
                 });
             }
-        }, "newz-copia");
-        t.setDaemon(true);
-        t.start();
+        });
     }
 
     /** Só no autoteste: lê a duração à parte, como no uso normal (sem isto ele espera, para conferir logo em seguida). */
@@ -3554,16 +3670,47 @@ public final class EditorApp extends Application {
         });
     }
 
-    /** Arquivo fora do projeto: copiar para midia/ (recomendado) ou usar de onde está. null = cancelou. */
-    private ProjectStore.ImportMode askImportMode(Path f) {
-        if (AutoTest.running) return ProjectStore.ImportMode.COPY;
+    /** Lê as durações de vários arquivos, três ao mesmo tempo, para quem vier perguntar depois achar prontas. */
+    private static final java.util.concurrent.ExecutorService AHEAD = java.util.concurrent.Executors.newFixedThreadPool(3, r -> {
+        Thread t = new Thread(r, "newz-duracoes");
+        t.setDaemon(true);
+        return t;
+    });
+
+    private void readAhead(List<Path> files) {
+        if (files.size() > 1) for (Path f : files) if (!MediaPaths.isImage(f.toString())) AHEAD.execute(() -> probe.durationMs(f));
+    }
+
+    /** O mesmo que {@link #whenProbed}, para vários arquivos. */
+    private void whenAllProbed(List<Path> files, Runnable then) {
+        if (files.size() == 1) { whenProbed(files.get(0), then); return; }
+        if (AutoTest.running && !probeApart) { then.run(); return; }
+        Path projectNow = file;
+        probesWaiting++;
+        setStatus(t("Lendo {0} arquivos…", files.size()));
+        readAhead(files);
+        probing.execute(() -> {
+            for (Path f : files) if (!MediaPaths.isImage(f.toString())) probe.durationMs(f);
+            javafx.application.Platform.runLater(() -> {
+                probesWaiting--;
+                if (project != null && projectNow.equals(file)) then.run();
+            });
+        });
+    }
+
+    /** Só no autoteste: copiar ou usar de onde está (sem perguntar). */
+    static ProjectStore.ImportMode testImportMode = ProjectStore.ImportMode.COPY;
+
+    /** Arquivos fora do projeto: copiar para midia/ (recomendado) ou usar de onde estão. null = cancelou. */
+    private ProjectStore.ImportMode askImportMode(List<Path> files) {
+        if (AutoTest.running) return testImportMode;
         String saved = PREFS.get("modoImportar", "");
         if (!saved.isEmpty()) return ProjectStore.ImportMode.valueOf(saved);
         Alert a = new Alert(Alert.AlertType.CONFIRMATION);
         a.setTitle(t("Arquivo fora do projeto"));
-        a.setHeaderText(t("Esse arquivo está fora da pasta do projeto"));
+        a.setHeaderText(n(files.size(), "Esse arquivo está fora da pasta do projeto", "{0} arquivos estão fora da pasta do projeto"));
         javafx.scene.control.CheckBox remember = new javafx.scene.control.CheckBox(t("Lembrar minha escolha"));
-        Label path = new Label(f.toString());
+        Label path = new Label(String.join("\n", files.stream().limit(5).map(Path::toString).toList()) + (files.size() > 5 ? "\n" + t("… e mais {0}", files.size() - 5) : ""));
         path.getStyleClass().add("dica");
         path.setWrapText(true);
         Label why = new Label(t("Copiar deixa o projeto completo: dá para mover a pasta ou levar para outro PC. Usar de onde está não ocupa espaço, mas o projeto só funciona neste computador. O original nunca é alterado."));
@@ -3669,79 +3816,118 @@ public final class EditorApp extends Application {
         addMediaFiles(files.stream().map(File::toPath).toList());
     }
 
-    /** Põe na lista de mídias (sem trecho) um arquivo usado de onde está. null se o ffprobe não leu. */
-    private Project.Media addFolderMedia(Path real, String path) {
-        OptionalLong dur = MediaPaths.isImage(path) ? OptionalLong.of(5000)
-                : real.equals(dragProbeFile) && dragProbeMs > 0 ? OptionalLong.of(dragProbeMs) : probe.durationMs(real);
-        if (dur.isEmpty()) { setStatus(t("O ffprobe não leu {0}.", real.getFileName())); return null; }
-        String mid = nextId("m", project.media.stream().map(x -> x.id).toList());
-        edit(t("adicionou {0}", real.getFileName()), () -> {
-            Project.Media m = new Project.Media();
-            m.id = mid; m.path = path;
-            if (!MediaPaths.isImage(path)) m.durationMs = dur.getAsLong();
-            try { m.sizeBytes = Files.size(real); } catch (IOException ignored) { }
-            project.media.add(m);
-        });
-        return project.media(mid);
+    /** A mídia do projeto que é este arquivo (null = ainda não está nele). */
+    private Project.Media mediaAt(Path real) {
+        Path r = real.toAbsolutePath().normalize();
+        return project.media.stream().filter(x -> MediaPaths.portabilityIssue(x.path) == null && MediaPaths.resolve(file.getParent(), x.path).equals(r)).findFirst().orElse(null);
+    }
+
+    /** A mídia deste arquivo: a do projeto ou uma nova, ainda sem ID (entra nele com {@link #addToLibrary}). null se o ffprobe não leu. */
+    private Project.Media mediaFor(Arrived a) {
+        Project.Media m = mediaAt(a.real());
+        if (m != null) return m;
+        OptionalLong dur = MediaPaths.isImage(a.path()) ? OptionalLong.of(5000) : probe.durationMs(a.real());
+        if (dur.isEmpty()) { setStatus(t("O ffprobe não leu {0}.", a.real().getFileName())); return null; }
+        m = new Project.Media();
+        m.path = a.path();
+        if (!MediaPaths.isImage(a.path())) m.durationMs = dur.getAsLong();
+        try { m.sizeBytes = Files.size(a.real()); } catch (IOException ignored) { /* sem tamanho */ }
+        if (a.turn() > 0) turns.put(m.path, a.turn());
+        com.emgn.newzeditor.io.FileExists.forget(a.real());
+        return m;
+    }
+
+    /** Mídia nova na lista: no fim ou, se chegou atrasada, antes das que foram escolhidas depois dela. Chamar dentro de um {@code edit}. */
+    private void addToLibrary(Project.Media m) {
+        m.id = nextId("m", project.media.stream().map(x -> x.id).toList());
+        int turn = turns.getOrDefault(m.path, 0), at = project.media.size();
+        for (int i = 0; turn > 0 && i < project.media.size(); i++)
+            if (turns.getOrDefault(project.media.get(i).path, 0) > turn) { at = i; break; }
+        project.media.add(at, m);
     }
 
     // ---------------------------------------------------------------- arrastar para a timeline
 
     /** O que vai no arrasto: uma mídia do projeto ou um arquivo de pasta vinculada. */
     static final String DRAG_MEDIA = "newz-midia:", DRAG_FILE = "newz-arquivo:";
-    /** Duração do arquivo de pasta vinculada sendo arrastado (lida em segundo plano; -1 = ainda não). */
-    private volatile Path dragProbeFile;
-    private volatile long dragProbeMs = -1;
+    /** Durações dos arquivos sendo arrastados (lidas em segundo plano: o arrasto não pode travar). */
+    private volatile java.util.Map<Path, Long> dragLengths = new java.util.concurrent.ConcurrentHashMap<>();
+    private List<Path> dragFiles = List.of();
 
-    /** O que está sendo arrastado para a timeline. media null = arquivo (de pasta vinculada ou do Windows). */
-    record Dragged(Project.Media media, List<Path> files, boolean linked, Project.TrackKind kind, boolean image, long lenMs, String label) {}
+    /**
+     * O que está sendo arrastado para a timeline: mídias do projeto ou, com {@code medias} vazio, arquivos (de pasta vinculada
+     * ou do Windows), na ordem em que vão entrar. lenMs: todos somados (-1 = ainda não se sabe); mainMs: só os vídeos, que são
+     * os que entram na principal.
+     */
+    record Dragged(List<Project.Media> medias, List<Path> files, boolean linked, Project.TrackKind kind, boolean image, long lenMs, long mainMs, String label) {
+        Dragged(Project.Media media, List<Path> files, boolean linked, Project.TrackKind kind, boolean image, long lenMs, String label) {
+            this(media == null ? List.of() : List.of(media), files, linked, kind, image, lenMs, lenMs, label);
+        }
+
+        int count() { return Math.max(medias.size(), files.size()); }
+    }
+
+    /** Põe na área de arrastar vários itens do mesmo tipo (DRAG_MEDIA ou DRAG_FILE). */
+    static String dragText(String kind, java.util.Collection<?> items) { return kind + String.join("\n", items.stream().map(Object::toString).toList()); }
 
     Dragged draggedFrom(javafx.scene.input.Dragboard db) {
         if (project == null || file == null) return null;
         if (db.hasString() && db.getString() != null) {
-            String s = db.getString();
-            if (s.startsWith(DRAG_MEDIA)) {
-                Project.Media m = project.media(s.substring(DRAG_MEDIA.length()));
-                if (m == null) return null;
-                long len = MediaPaths.startLength(m.path, m.durationMs);
-                return dragged(m, List.of(), false, m.path, len);
-            }
-            if (s.startsWith(DRAG_FILE)) {
-                Path f = Path.of(s.substring(DRAG_FILE.length()));
-                if (!isMediaFile(f)) return null;
-                return dragged(null, List.of(f), true, f.toString(), probeWhileDragging(f));
-            }
+            Dragged d = draggedFrom(db.getString());
+            if (d != null) return d;
         }
         if (db.hasFiles()) {
             List<Path> media = db.getFiles().stream().map(File::toPath).filter(EditorApp::isMediaFile).toList();
-            if (!media.isEmpty()) return dragged(null, media, false, media.get(0).toString(), probeWhileDragging(media.get(0)));
+            if (!media.isEmpty()) return dragged(List.of(), media, false);
         }
         return null;
     }
 
-    private Dragged dragged(Project.Media m, List<Path> files, boolean linked, String path, long len) {
-        boolean image = MediaPaths.anyLength(path);
-        Project.TrackKind kind = isAudioOnly(path) ? Project.TrackKind.AUDIO : Project.TrackKind.VIDEO;
-        String name = path.replace('\\', '/').replaceFirst("^.*/", "");
-        if (files.size() > 1) name = t("{0} arquivos", files.size());
-        return new Dragged(m, files, linked, kind, image, len, name);
+    Dragged draggedFrom(String s) {
+        if (s.startsWith(DRAG_MEDIA)) {
+            List<Project.Media> list = s.substring(DRAG_MEDIA.length()).lines().map(project::media).filter(Objects::nonNull).toList();
+            return list.isEmpty() ? null : dragged(list, List.of(), false);
+        }
+        if (s.startsWith(DRAG_FILE)) {
+            List<Path> list = s.substring(DRAG_FILE.length()).lines().map(Path::of).filter(EditorApp::isMediaFile).toList();
+            return list.isEmpty() ? null : dragged(List.of(), list, true);
+        }
+        return null;
     }
 
-    /** Duração de um arquivo arrastado de fora: lida uma vez, em segundo plano (o arrasto não pode travar). */
-    private long probeWhileDragging(Path f) {
-        if (MediaPaths.isImage(f.toString())) return 5000;
-        Path real = f.toAbsolutePath().normalize();
-        if (real.equals(dragProbeFile)) return dragProbeMs;
-        dragProbeFile = real;
-        dragProbeMs = -1;
-        Thread th = new Thread(() -> {
-            long ms = probe.durationMs(real).orElse(-1);
-            if (MediaPaths.isGif(real.toString()) && ms > 0) ms = MediaPaths.startLength(real.toString(), ms);
-            if (real.equals(dragProbeFile)) dragProbeMs = ms;
-        }, "newz-ffprobe-arrasto");
-        th.setDaemon(true);
-        th.start();
-        return -1;
+    private static boolean isVideo(String path) { return !isAudioOnly(path) && !MediaPaths.anyLength(path); }
+
+    private static Project.TrackKind kindOfPath(String path) { return isAudioOnly(path) ? Project.TrackKind.AUDIO : Project.TrackKind.VIDEO; }
+
+    private Dragged dragged(List<Project.Media> medias, List<Path> files, boolean linked) {
+        if (medias.isEmpty()) readLengths(files);
+        List<String> paths = medias.isEmpty() ? files.stream().map(Path::toString).toList() : medias.stream().map(m -> m.path).toList();
+        long all = 0, main = 0, known = 0;
+        boolean video = false, sound = true;
+        for (int i = 0; i < paths.size(); i++) {
+            long len = medias.isEmpty() ? dragLengths.getOrDefault(files.get(i), -1L) : MediaPaths.startLength(paths.get(i), medias.get(i).durationMs);
+            if (len > 0) known++;
+            all += len > 0 ? len : 5000;
+            if (isVideo(paths.get(i))) { video = true; main += len > 0 ? len : 5000; }
+            if (!isAudioOnly(paths.get(i))) sound = false;
+        }
+        String name = paths.size() > 1 ? t("{0} arquivos", paths.size()) : paths.get(0).replace('\\', '/').replaceFirst("^.*/", "");
+        return new Dragged(medias, files, linked, sound ? Project.TrackKind.AUDIO : Project.TrackKind.VIDEO, !video && !sound,
+                known == 0 ? -1 : all, video ? main : all, name);
+    }
+
+    /** Começou a arrastar arquivos de fora do projeto: lê a duração de cada um, uma vez, sem travar o arrasto. */
+    private void readLengths(List<Path> files) {
+        if (files.equals(dragFiles)) return;
+        dragFiles = List.copyOf(files);
+        java.util.Map<Path, Long> lens = dragLengths = new java.util.concurrent.ConcurrentHashMap<>();
+        for (Path f : files) {
+            if (MediaPaths.isImage(f.toString())) { lens.put(f, 5000L); continue; }
+            AHEAD.execute(() -> {
+                OptionalLong ms = probe.durationMs(f.toAbsolutePath().normalize());
+                if (ms.isPresent()) lens.put(f, MediaPaths.startLength(f.toString(), ms.getAsLong()));
+            });
+        }
     }
 
     /** Modelo sendo arrastado da seção MODELOS (null se não é um modelo). */
@@ -3758,9 +3944,11 @@ public final class EditorApp extends Application {
 
     /** O arquivo do que está sendo arrastado (para a timeline mostrar a imagem dele onde vai cair); null = não achei. */
     private Path draggedFile(Dragged d) {
-        if (d.media() == null) return d.files().isEmpty() ? null : d.files().get(0);
-        if (MediaPaths.portabilityIssue(d.media().path) != null) return null;
-        Path f = MediaPaths.resolve(file.getParent(), d.media().path);
+        if (d.count() != 1) return null; // vários: um retângulo só, com quantos são
+        if (d.medias().isEmpty()) return d.files().get(0);
+        Project.Media m = d.medias().get(0);
+        if (MediaPaths.portabilityIssue(m.path) != null) return null;
+        Path f = MediaPaths.resolve(file.getParent(), m.path);
         return com.emgn.newzeditor.io.FileExists.isFile(f) ? f : null;
     }
 
@@ -3778,7 +3966,9 @@ public final class EditorApp extends Application {
             Dragged d = draggedFrom(e.getDragboard());
             if (d == null) return;
             e.acceptTransferModes(javafx.scene.input.TransferMode.COPY);
-            timelineView.showDrop(e.getX(), e.getY(), d.kind(), d.image(), d.lenMs() > 0 ? d.lenMs() : 5000, d.label(), draggedFile(d));
+            long len = d.lenMs() > 0 ? d.lenMs() : 5000;
+            TimelineView.Drop at = timelineView.dropAt(e.getX(), e.getY(), d.kind(), d.image(), len);
+            timelineView.showDrop(e.getX(), e.getY(), d.kind(), d.image(), at != null && at.main() ? d.mainMs() : len, d.label(), draggedFile(d));
             e.consume();
         });
         timelineView.setOnDragExited(e -> timelineView.clearDrop());
@@ -3800,65 +3990,135 @@ public final class EditorApp extends Application {
             e.consume();
             // perguntas (copiar? separar os áudios?) não podem abrir dentro do evento de soltar
             if (drop != null) javafx.application.Platform.runLater(() -> {
-                if (d.media() == null && d.linked()) whenProbed(d.files().get(0).toAbsolutePath().normalize(), () -> dropMedia(d, drop));
+                if (d.medias().isEmpty() && d.linked()) whenAllProbed(d.files().stream().map(f -> f.toAbsolutePath().normalize()).toList(), () -> dropMedia(d, drop));
                 else dropMedia(d, drop);
             });
         });
     }
 
-    /** Põe o que foi solto na timeline onde o mouse estava. Devolve o ID do trecho novo (null se não entrou). */
+    /** Põe o que foi solto na timeline onde o mouse estava. Devolve o ID do primeiro trecho novo (null se não entrou, ou se ainda está chegando). */
     String dropMedia(Dragged d, TimelineView.Drop drop) {
         if (project == null) return null;
-        Project.Media m = d.media();
-        boolean fresh = false;
-        Path real = null;
-        if (m == null) {
-            Path f = d.files().get(0).toAbsolutePath().normalize();
-            if (!d.linked() || d.files().size() > 1) {
-                // arquivo do Windows: entra como na importação (pode perguntar se copia), no lugar do mouse
-                if (!drop.main() && d.files().size() == 1) {
-                    importFile(f, (path, realF) -> {
-                        Project.Media nm = project.media.stream().filter(x -> x.path.equals(path)).findFirst().orElse(null);
-                        if (nm == null) nm = addFolderMedia(realF, path);
-                        if (nm != null) placeAt(nm, d.kind(), drop.startMs(), drop.trackId(), drop.nearId(), true);
-                    });
-                    return null;
-                }
-                seekTo(drop.startMs());
-                addMediaFiles(d.files(), true); // soltou na timeline: entra nela
-                return null;
-            }
-            real = f;
-            String path;
-            try { path = ProjectStore.importMedia(file.getParent(), real, ProjectStore.ImportMode.KEEP); }
-            catch (IOException ex) { setStatus(ex.getMessage()); return null; }
-            Path r = real;
-            m = project.media.stream()
-                    .filter(x -> MediaPaths.portabilityIssue(x.path) == null && MediaPaths.resolve(file.getParent(), x.path).equals(r))
-                    .findFirst().orElse(null);
-            if (m == null) { m = addFolderMedia(real, path); fresh = true; }
-            if (m == null) return null;
+        List<Project.Media> list = d.medias();
+        if (list.isEmpty() && !d.linked()) { // do Windows: entra como na importação (pode perguntar se copia), no lugar do mouse
+            importAll(d.files(), null, got -> placeAll(mediasOf(got), drop, null));
+            return null;
         }
-        if (!drop.main()) return placeAt(m, d.kind(), drop.startMs(), drop.trackId(), drop.nearId(), true);
-        long len = m.durationMs != null ? m.durationMs : -1;
-        if (len <= 0) { setStatus(t("Não sei a duração de {0}", m.path)); return null; }
-        String cid = nextId("c", project.allClips().stream().map(x -> x.id).toList());
-        int at = Math.max(0, Math.min(drop.mainIndex(), project.clips.size()));
-        Project.Media mm = m;
-        int[] withAudio = {0};
-        edit(t("pôs {0} na faixa principal em {1}", m.path.replaceFirst("^.*/", ""), Main.fmt(drop.startMs())), () -> {
-            Project.Clip c = new Project.Clip();
-            c.id = cid; c.mediaId = mm.id; c.sourceInMs = 0; c.sourceOutMs = len;
-            insertMain(at, c);
-            withAudio[0] = placeSplitAudio(c);
+        if (list.isEmpty()) list = mediasOf(fromFolders(d.files()));
+        List<String> made = placeAll(list, drop, null);
+        return made.isEmpty() ? null : made.get(0);
+    }
+
+    /** Arquivos de pasta vinculada: usados de onde estão, sem cópia. */
+    private List<Arrived> fromFolders(List<Path> files) {
+        List<Arrived> out = new ArrayList<>();
+        for (Path f : files) {
+            Path real = f.toAbsolutePath().normalize();
+            try { out.add(new Arrived(ProjectStore.importMedia(file.getParent(), real, ProjectStore.ImportMode.KEEP), real, ++lastTurn)); }
+            catch (IOException e) { setStatus(e.getMessage()); }
+        }
+        return out;
+    }
+
+    private List<Project.Media> mediasOf(List<Arrived> got) {
+        List<Project.Media> out = new ArrayList<>();
+        for (Arrived a : got) { Project.Media m = mediaFor(a); if (m != null && out.stream().noneMatch(x -> x.path.equals(m.path))) out.add(m); }
+        return out;
+    }
+
+    /** Onde entra o que não foi arrastado: vídeo no corte mais perto da agulha; som e imagem, na agulha. */
+    private TimelineView.Drop dropAtCursor() { return new TimelineView.Drop(insertIndexAtCursor(), project.main.id, null, player.positionMs()); }
+
+    /**
+     * Põe as mídias inteiras na timeline, uma depois da outra na ordem da lista, numa edição só (um Ctrl+Z tira todas); as que
+     * ainda não estão na biblioteca entram nela. Na principal vão os vídeos; o que for som ou imagem no meio deles vai para uma
+     * faixa livre embaixo ou em cima, a partir do mesmo ponto. Numa faixa extra (ou nova), todas na mesma faixa. {@code forced}:
+     * nunca na principal, numa faixa livre desse lado. Os áudios separados de cada vídeo entram junto. Devolve os IDs dos trechos.
+     */
+    List<String> placeAll(List<Project.Media> list, TimelineView.Drop drop, Project.TrackKind forced) {
+        if (project == null || drop == null) return List.of();
+        List<Project.Media> ok = new ArrayList<>();
+        for (Project.Media m : list) if (lengthOf(m) > 0) ok.add(m); else setStatus(t("Não sei a duração de {0}", m.path));
+        if (ok.isEmpty()) return List.of();
+        List<Project.Media> fresh = ok.stream().filter(m -> m.id == null).toList();
+        boolean sameTrack = forced == null && !drop.main();
+        List<Project.Clip> clips = new ArrayList<>();
+        int[] splits = {0};
+        String first = Project.fileName(ok.get(0).path), at = Main.fmt(drop.startMs());
+        Project.TrackKind kind1 = forced != null ? forced : kindOfPath(ok.get(0).path);
+        boolean firstMain = forced == null && drop.main() && isVideo(ok.get(0).path);
+        String what = ok.size() > 1 ? t("pôs {0} arquivos na timeline em {1}", ok.size(), at) : firstMain ? t("pôs {0} na faixa principal em {1}", first, at)
+                : t(kind1 == Project.TrackKind.AUDIO ? "pôs como música {0} em {1}" : "pôs por cima {0} em {1}", first, at);
+        edit(what, () -> {
+            for (Project.Media m : fresh) addToLibrary(m);
+            for (Project.Media m : ok) {
+                Project.Clip c = new Project.Clip();
+                c.mediaId = m.id;
+                c.sourceOutMs = lengthOf(m);
+                clips.add(c);
+            }
+            if (sameTrack) {
+                long start = drop.startMs();
+                for (Project.Clip c : clips) { c.id = newClipId(clips); c.timelineStartMs = start; start += c.durationMs(); }
+                ClipEdit.placeRun(project, clips, ok.stream().allMatch(m -> isAudioOnly(m.path)) ? Project.TrackKind.AUDIO : Project.TrackKind.VIDEO, drop.trackId(), drop.nearId());
+            } else {
+                // primeiro os da principal: eles empurram o que vem depois
+                int index = Math.max(0, Math.min(drop.mainIndex(), project.clips.size()));
+                var all = com.emgn.newzeditor.model.Ripple.Result.NOTHING;
+                for (int i = 0; i < ok.size(); i++) if (forced == null && isVideo(ok.get(i).path)) {
+                    clips.get(i).id = newClipId(clips);
+                    insertMain(index++, clips.get(i));
+                    all = new com.emgn.newzeditor.model.Ripple.Result(Math.max(all.moved(), rippled.moved()), all.shortened() + rippled.shortened(), all.relocated() + rippled.relocated());
+                }
+                rippled = all;
+                long[] next = {drop.startMs(), drop.startMs()}; // um lado de cada vez: os sons embaixo, as imagens em cima
+                for (int i = 0; i < ok.size(); i++) {
+                    Project.Clip c = clips.get(i);
+                    if (c.id != null) continue;
+                    Project.TrackKind k = forced != null ? forced : kindOfPath(ok.get(i).path);
+                    int side = k == Project.TrackKind.AUDIO ? 0 : 1;
+                    c.id = newClipId(clips);
+                    c.timelineStartMs = next[side];
+                    next[side] += c.durationMs();
+                    ClipEdit.placeOnFreeTrack(project, c, k);
+                }
+            }
+            if (forced != Project.TrackKind.AUDIO) for (Project.Clip c : clips) splits[0] += ClipEdit.placeSplits(project, c).size();
         });
-        selectClip(cid);
-        timelineView.reveal(cid);
-        String where = t("Entrou na faixa principal em {0}", Main.fmt(new Timeline(project).clipStartMs(cid)));
-        if (withAudio[0] > 0) where += " " + t("com {0} áudio(s) separado(s) junto", withAudio[0]);
-        setStatus(where + rippleNote() + undoHint());
-        if (fresh) offerSplitAudio(real);
-        return cid;
+        List<String> made = clips.stream().map(c -> c.id).toList();
+        String audio = splits[0] > 0 ? ", " + t("com {0} áudio(s) separado(s) junto", splits[0]) : "";
+        if (made.size() > 1) {
+            lastSelection = "clip";
+            timelineView.select(made);
+            timelineView.reveal(made.get(0));
+            setStatus(t("{0} arquivos na timeline, um depois do outro, a partir de {1}", made.size(), Main.fmt(new Timeline(project).clipStartMs(made.get(0)))) + audio + rippleNote() + undoHint());
+        } else {
+            Project.Clip c = project.clip(made.get(0));
+            Project.Track track = project.trackOf(c);
+            if (!track.main) timelineView.selectTrack(track.id);
+            selectClip(c.id);
+            timelineView.reveal(c.id);
+            String name = track.id.toUpperCase(java.util.Locale.ROOT);
+            if (track.main) setStatus(t("Entrou na faixa principal em {0}", Main.fmt(new Timeline(project).clipStartMs(c.id))) + audio + rippleNote() + undoHint());
+            else if (c.timelineStartMs + c.durationMs() > new Timeline(project).mainTotalMs())
+                setStatus(t("Entrou em {0}. Aviso: passa do fim do vídeo principal; essa parte não toca na prévia.", name) + audio);
+            else setStatus(t("Entrou em {0} a partir de {1}", name, Main.fmt(c.timelineStartMs)) + audio + undoHint());
+        }
+        offerSplitAudio(fresh);
+        return made;
+    }
+
+    /** ID livre no projeto e entre os trechos que ainda vão entrar. */
+    private String newClipId(List<Project.Clip> coming) {
+        return nextId("c", java.util.stream.Stream.concat(project.allClips().stream(), coming.stream()).map(x -> x.id).filter(Objects::nonNull).toList());
+    }
+
+    /** Tempo com que a mídia entra inteira na timeline; 0 ou menos = não se sabe. */
+    private long lengthOf(Project.Media m) {
+        long len = MediaPaths.startLength(m.path, m.durationMs);
+        if (len > 0 || MediaPaths.portabilityIssue(m.path) != null) return len;
+        Path f = MediaPaths.resolve(file.getParent(), m.path);
+        return Files.isRegularFile(f) ? probe.durationMs(f).orElse(-1) : -1;
     }
 
     /** Põe um trecho novo na principal: tudo o que vem depois anda para a frente. Chamar dentro de um {@code edit}. */
@@ -3869,70 +4129,26 @@ public final class EditorApp extends Application {
         if (audioFollows()) com.emgn.newzeditor.model.LinkedAudio.follow(was, project);
     }
 
-    /**
-     * Põe embaixo da principal os áudios separados do vídeo do trecho c (que estão na biblioteca), alinhados com ele,
-     * para andarem juntos ({@link com.emgn.newzeditor.model.LinkedAudio}). Chamar dentro de um {@code edit}. Devolve quantos entraram.
-     */
-    private int placeSplitAudio(Project.Clip c) {
-        Project.Media vm = c.mediaId == null ? null : project.media(c.mediaId);
-        List<Project.Media> splits = com.emgn.newzeditor.model.LinkedAudio.splitsOf(project, vm);
-        if (splits.isEmpty()) return 0;
-        long start = new Timeline(project).clipStartMs(c.id);
-        java.util.Set<String> has = new java.util.HashSet<>(); // o editor já pôs (o mesmo vídeo, com o áudio dele, já estava na timeline)
-        for (var l : com.emgn.newzeditor.model.LinkedAudio.linksOf(project, c.id, true)) has.add(project.clip(l.audioId()).mediaId);
-        int n = has.size();
-        for (Project.Media am : splits) {
-            if (has.contains(am.id)) continue;
-            long out = am.durationMs == null ? c.sourceOutMs : Math.min(c.sourceOutMs, am.durationMs);
-            if (out <= c.sourceInMs) continue;
-            Project.Clip a = new Project.Clip();
-            a.id = nextId("c", project.allClips().stream().map(x -> x.id).toList());
-            a.mediaId = am.id;
-            a.sourceInMs = c.sourceInMs;
-            a.sourceOutMs = out;
-            a.timelineStartMs = start;
-            a.speed = c.speed;
-            ClipEdit.placeOnFreeTrack(project, a, Project.TrackKind.AUDIO);
-            n++;
-        }
-        return n;
-    }
+    /** Mídia de uma pasta vinculada (veja {@link #useFromFolder(List, Project.TrackKind)}). */
+    void useFromFolder(Path f, Project.TrackKind kind) { useFromFolder(List.of(f), kind); }
 
     /**
-     * Mídia de uma pasta vinculada: entra pelo caminho completo, sem cópia. kind null = padrão (música vai para uma
-     * faixa de áudio no cursor; vídeo ou imagem, no corte mais perto do cursor). Se a mídia já está no projeto, reaproveita.
+     * Mídias de uma pasta vinculada: entram pelo caminho completo, sem cópia, uma depois da outra. kind null = padrão (música
+     * vai para uma faixa de áudio no cursor; vídeo, para o corte mais perto do cursor; imagem, por cima). Se a mídia já está no
+     * projeto, reaproveita.
      */
-    void useFromFolder(Path f, Project.TrackKind kind) {
+    void useFromFolder(List<Path> files, Project.TrackKind kind) {
+        if (files.isEmpty()) return;
         if (project == null) { setStatus(t("Abra um projeto primeiro")); return; }
-        Path real = f.toAbsolutePath().normalize();
-        if (!Files.isRegularFile(real)) { setStatus(t("Arquivo não encontrado: {0}", real)); return; }
-        whenProbed(real, () -> placeFromFolder(real, kind));
+        List<Path> real = files.stream().map(f -> f.toAbsolutePath().normalize()).filter(Files::isRegularFile).toList();
+        if (real.isEmpty()) { setStatus(t("Arquivo não encontrado: {0}", files.get(0))); return; }
+        whenAllProbed(real, () -> placeAtCursor(mediasOf(fromFolders(real)), kind));
     }
 
-    private void placeFromFolder(Path real, Project.TrackKind kind) {
-        Project.Media existing = project.media.stream()
-                .filter(m -> MediaPaths.portabilityIssue(m.path) == null && MediaPaths.resolve(file.getParent(), m.path).equals(real))
-                .findFirst().orElse(null);
-        String path;
-        try { path = ProjectStore.importMedia(file.getParent(), real, ProjectStore.ImportMode.KEEP); }
-        catch (IOException e) { setStatus(e.getMessage()); return; }
-        if (existing == null && kind == null) { addMediaEntry(path, real, true); return; }
-        if (kind == null && isAudioOnly(path)) kind = Project.TrackKind.AUDIO;
-        if (kind == null && MediaPaths.anyLength(path)) kind = Project.TrackKind.VIDEO; // imagem vai por cima (dá para arrastar para a principal)
-        if (existing == null) existing = addFolderMedia(real, path);
-        if (existing == null) return;
-        if (kind != null) { placeOnTrack(existing, kind); return; }
-        Project.Media m = existing;
-        long len = m.durationMs != null || MediaPaths.isImage(m.path) ? MediaPaths.startLength(m.path, m.durationMs) : probe.durationMs(real).orElse(5000);
-        String cid = nextId("c", project.allClips().stream().map(x -> x.id).toList());
-        int at = insertIndexAtCursor();
-        edit(t("pôs {0} na timeline, no corte mais perto do cursor", real.getFileName()), () -> {
-            Project.Clip c = new Project.Clip();
-            c.id = cid; c.mediaId = m.id; c.sourceInMs = 0; c.sourceOutMs = len;
-            insertMain(at, c);
-            placeSplitAudio(c);
-        });
-        seekTo(new Timeline(project).clipStartMs(cid));
+    /** Põe na agulha e, se entrou na principal, leva a agulha para o começo do primeiro. */
+    private void placeAtCursor(List<Project.Media> list, Project.TrackKind kind) {
+        List<String> made = placeAll(list, dropAtCursor(), kind);
+        for (String id : made) if (project.clipIndex(id) >= 0) { seekTo(new Timeline(project).clipStartMs(id)); return; }
     }
 
     /**
@@ -3956,102 +4172,105 @@ public final class EditorApp extends Application {
     /** Importar: cada arquivo entra só na biblioteca; para a timeline, o usuário arrasta. */
     void addMediaFiles(List<Path> files) { addMediaFiles(files, false); }
 
-    /** place = também põe um trecho inteiro no corte mais perto do cursor (soltar na timeline, projeto novo). */
+    /** place = também põe na timeline, um depois do outro, no corte mais perto do cursor (projeto novo). */
     void addMediaFiles(List<Path> files, boolean place) {
-        if (project == null) return;
-        for (Path f : files) importFile(f, (path, real) -> addMediaEntry(path, real, place));
-    }
-
-    private void addMediaEntry(String path, Path real, boolean place) {
-        if (!place) {
-            Project.Media m = project.media.stream().filter(x -> x.path.equals(path)).findFirst().orElse(null);
-            boolean fresh = m == null;
-            if (fresh) m = addFolderMedia(real, path);
-            if (m == null) return;
+        if (project == null || files.isEmpty()) return;
+        if (place) { importAll(files, null, got -> placeAtCursor(mediasOf(got), null)); return; }
+        List<Project.Media> fresh = new ArrayList<>();
+        importAll(files, a -> {
+            Project.Media m = mediaFor(a);
+            if (m == null || m.id != null) return;
+            edit(t("adicionou {0}", a.real().getFileName()), () -> addToLibrary(m));
+            fresh.add(m);
+        }, got -> {
+            List<String> ids = got.stream().map(a -> mediaAt(a.real())).filter(Objects::nonNull).map(m -> m.id).toList();
+            if (ids.isEmpty()) return;
             showLibraryTab(LIB_MEDIA);
             librarySearch.clear();
-            mediaList.getSelectionModel().select(m.id);
-            mediaList.scrollTo(m.id);
-            setStatus(fresh ? t("{0} está na biblioteca: arraste para a timeline", real.getFileName())
-                    : t("{0} já estava na biblioteca", real.getFileName()));
-            if (fresh && !isAudioOnly(path) && !MediaPaths.anyLength(path)) offerSplitAudio(real);
-            return;
-        }
-        if (MediaPaths.anyLength(path)) {
-            // imagem não tem duração (o ffprobe lê 1 quadro, 40 ms): entra por cima, no cursor, com 5 s
-            Project.Media im = project.media.stream().filter(x -> x.path.equals(path)).findFirst().orElse(null);
-            if (im == null) im = addFolderMedia(real, path);
-            if (im != null) placeOnTrack(im, Project.TrackKind.VIDEO);
-            return;
-        }
-        OptionalLong dur = probe.durationMs(real);
-        if (dur.isEmpty()) { alert(Alert.AlertType.WARNING, t("Não consegui ler a duração"), t("O ffprobe não leu {0}.", real.getFileName())); return; }
-        long size;
-        try { size = Files.size(real); } catch (IOException e) { size = -1; }
-        long finalSize = size;
-        String mid = nextId("m", project.media.stream().map(x -> x.id).toList());
-        String cid = nextId("c", project.allClips().stream().map(x -> x.id).toList());
-        if (isAudioOnly(path)) {
-            // só áudio (MP3, WAV…): vira música numa faixa de áudio, a partir do cursor
-            edit(t("adicionou {0}", real.getFileName()), () -> {
-                Project.Media m = new Project.Media();
-                m.id = mid; m.path = path; m.durationMs = dur.getAsLong();
-                if (finalSize >= 0) m.sizeBytes = finalSize;
-                project.media.add(m);
-            });
-            placeOnTrack(project.media(mid), Project.TrackKind.AUDIO);
-            return;
-        }
-        int at = insertIndexAtCursor();
-        edit(t("adicionou {0}", real.getFileName()), () -> {
-            Project.Media m = new Project.Media();
-            m.id = mid; m.path = path; m.durationMs = dur.getAsLong();
-            if (finalSize >= 0) m.sizeBytes = finalSize;
-            project.media.add(m);
-            Project.Clip c = new Project.Clip();
-            c.id = cid; c.mediaId = mid; c.sourceInMs = 0; c.sourceOutMs = dur.getAsLong();
-            insertMain(at, c);
+            chooseMedia(ids);
+            mediaList.scrollTo(ids.get(0));
+            Object name = got.get(0).real().getFileName();
+            setStatus(got.size() > 1 ? t("{0} arquivos na biblioteca, já escolhidos: arraste para a timeline", ids.size())
+                    : fresh.isEmpty() ? t("{0} já estava na biblioteca", name) : t("{0} está na biblioteca: arraste para a timeline", name));
+            offerSplitAudio(List.copyOf(fresh));
+            fresh.clear(); // um que só couber depois de liberar espaço chega aqui de novo, sozinho
         });
-        seekTo(new Timeline(project).clipStartMs(cid));
-        offerSplitAudio(real);
     }
 
     /** Para o autoteste: resposta da pergunta "separar os áudios?" (null = perguntar). */
     static Boolean testSplitAnswer;
 
+    /** Vídeos (arquivos) cujos áudios estão sendo separados agora. */
+    private final Set<Path> splitting = new HashSet<>();
+    /** Sobe quando o projeto fecha: separação que ainda estava na fila não começa mais (continua quando ele abrir). */
+    private volatile int splitRound;
+    private static final java.util.concurrent.ExecutorService SPLITTER = java.util.concurrent.Executors.newFixedThreadPool(2, r -> {
+        Thread t = new Thread(r, "newz-audios");
+        t.setDaemon(true);
+        return t;
+    });
+
     /**
-     * Vídeo com 2 ou mais faixas de áudio: pergunta (ou usa a resposta lembrada) e separa da 2ª em diante
-     * em arquivos .m4a que entram só na biblioteca (o usuário arrasta para a timeline). A 1ª continua junto com o vídeo.
+     * Vídeos novos no projeto: os que têm 2 ou mais faixas de áudio, pergunta uma vez (ou usa a resposta lembrada) e separa da
+     * 2ª em diante em arquivos .m4a, que ficam guardados com o vídeo e entram na timeline com ele. A 1ª continua no vídeo.
      */
-    /** Vídeo com vários áudios: pergunta se separa. O ffprobe roda fora da janela (travava 2 a 5 s ao importar). */
-    private void offerSplitAudio(Path video) {
-        if (AutoTest.running) {
-            try { offerSplitAudio(video, com.emgn.newzeditor.io.MediaInfo.probe(video)); } catch (IOException e) { }
-            return;
-        }
+    private void offerSplitAudio(List<Project.Media> medias) { splitAll(medias.stream().filter(this::canSplit).toList(), false); }
+
+    private boolean canSplit(Project.Media m) {
+        return m != null && isVideo(m.path) && MediaPaths.portabilityIssue(m.path) == null && com.emgn.newzeditor.model.LinkedAudio.splitsOf(project, m).isEmpty()
+                && !splitting.contains(MediaPaths.resolve(file.getParent(), m.path));
+    }
+
+    /** Botão direito na biblioteca: separa os áudios dos vídeos escolhidos (sem perguntar). */
+    void splitChosen() { splitAll(chosenMedia().stream().map(project::media).filter(this::canSplit).toList(), true); }
+
+    /** Vídeo que ficou sem o áudio porque o projeto fechou (ou o disco encheu) no meio da separação: termina agora. */
+    private void resumeSplits() {
+        List<String> left = com.emgn.newzeditor.io.AudioSplitter.pending(com.emgn.newzeditor.io.WorkFolder.of(file.getParent()));
+        if (!left.isEmpty()) splitAll(project.media.stream().filter(m -> left.contains(m.path)).filter(this::canSplit).toList(), true);
+    }
+
+    /** O ffprobe de cada vídeo roda fora da janela (travava 2 a 5 s ao importar). {@code sure}: já foi respondido, não pergunta. */
+    private void splitAll(List<Project.Media> medias, boolean sure) {
+        if (medias.isEmpty()) return;
+        List<Path> videos = medias.stream().map(m -> MediaPaths.resolve(file.getParent(), m.path)).toList();
         Path projectNow = file;
-        Thread th = new Thread(() -> {
-            try {
-                com.emgn.newzeditor.io.MediaInfo info = com.emgn.newzeditor.io.MediaInfo.probe(video);
-                if (info.audioStreams() >= 2) javafx.application.Platform.runLater(() -> { if (file != null && file.equals(projectNow)) offerSplitAudio(video, info); });
-            } catch (IOException ignored) { }
-        }, "newz-audios-do-video");
+        Runnable work = () -> {
+            java.util.Map<Path, com.emgn.newzeditor.io.MediaInfo> many = new java.util.LinkedHashMap<>();
+            List<Path> bad = new ArrayList<>();
+            for (Path v : videos) {
+                try {
+                    com.emgn.newzeditor.io.MediaInfo info = com.emgn.newzeditor.io.MediaInfo.probe(v);
+                    if (info.audioStreams() >= 2) many.put(v, info);
+                } catch (IOException e) { bad.add(v); }
+            }
+            Runnable then = () -> {
+                if (file == null || !file.equals(projectNow)) return;
+                if (!many.isEmpty() && (sure || askSplit(many))) many.forEach(this::splitAudio);
+                else if (!bad.isEmpty()) setStatus(t("Não consegui ler os áudios de {0}. Para tentar de novo: botão direito nele, na biblioteca.", bad.get(0).getFileName()));
+                else if (sure && many.isEmpty()) setStatus(t("{0} tem um áudio só: não há o que separar", videos.get(0).getFileName()));
+            };
+            if (javafx.application.Platform.isFxApplicationThread()) then.run(); else javafx.application.Platform.runLater(then);
+        };
+        if (AutoTest.running && !probeApart) { work.run(); return; }
+        Thread th = new Thread(work, "newz-audios-do-video");
         th.setDaemon(true);
         th.start();
     }
 
-    private void offerSplitAudio(Path video, com.emgn.newzeditor.io.MediaInfo info) {
-        int n = info.audioStreams();
-        if (n < 2) return;
+    /** Separar os áudios destes vídeos? Pergunta uma vez por importação, ou usa a resposta lembrada. */
+    private boolean askSplit(java.util.Map<Path, com.emgn.newzeditor.io.MediaInfo> many) {
+        Path video = many.keySet().iterator().next();
+        int count = many.get(video).audioStreams();
         boolean split;
         String saved = PREFS.get("separarAudios", "");
         if (AutoTest.running) split = testSplitAnswer != null && testSplitAnswer;
         else if (!saved.isEmpty()) split = saved.equals("sim");
         else {
             Alert a = new Alert(Alert.AlertType.CONFIRMATION);
-            a.setTitle(t("Vídeo com {0} áudios", n));
-            a.setHeaderText(t("{0} tem {1} faixas de áudio", video.getFileName(), n));
-            Label why = new Label(t("Separar transforma cada áudio num arquivo .m4a em midia/, que aparece na biblioteca. Arraste para a timeline os que quiser usar, para ajustar o volume, deixar mudo ou cortar cada um. O 1º áudio continua junto com o vídeo. O vídeo original não muda.") + "\n\n"
+            a.setTitle(t("Vídeo com vários áudios"));
+            a.setHeaderText(many.size() > 1 ? t("{0} vídeos têm mais de uma faixa de áudio", many.size()) : t("{0} tem {1} faixas de áudio", video.getFileName(), count));
+            Label why = new Label(t("Separar transforma cada áudio num arquivo .m4a em midia/, que entra na timeline junto com o vídeo, embaixo dele, para ajustar o volume, deixar mudo ou cortar cada um. O 1º áudio continua no vídeo. O vídeo original não muda.") + "\n\n"
                     + t("Sem separar, só o 1º áudio toca."));
             why.setWrapText(true);
             javafx.scene.control.CheckBox remember = new javafx.scene.control.CheckBox(t("Lembrar minha resposta (dá para mudar em Configurações)"));
@@ -4065,65 +4284,90 @@ public final class EditorApp extends Application {
             split = a.showAndWait().orElse(no) == yes;
             if (remember.isSelected()) PREFS.put("separarAudios", split ? "sim" : "nao");
         }
-        if (!split) { setStatus(t("{0} tem {1} áudios; só o 1º toca (não separado)", video.getFileName(), n)); return; }
-
-        splitAudio(video, info);
+        if (!split) setStatus(t("{0} tem {1} áudios; só o 1º toca (não separado)", video.getFileName(), count));
+        return split;
     }
 
     private void splitAudio(Path video, com.emgn.newzeditor.io.MediaInfo info) {
-        int n = info.audioStreams();
-        Path dir = file.getParent(), projectAtStart = file;
-        setStatus(t("Separando {0} áudio(s) de {1}…", n - 1, video.getFileName()));
-        Thread t = new Thread(() -> {
+        Project.Media vm = mediaAt(video);
+        if (vm == null || !splitting.add(video)) return;
+        Path dir = file.getParent(), projectAtStart = file, work = com.emgn.newzeditor.io.WorkFolder.of(dir);
+        String path = vm.path, base = Project.fileName(path).replaceFirst("\\.[^.]+$", "");
+        boolean shared = project.media.stream().anyMatch(m -> m != vm && isVideo(m.path) && Project.fileName(m.path).replaceFirst("\\.[^.]+$", "").equals(base));
+        int round = splitRound;
+        com.emgn.newzeditor.io.AudioSplitter.pending(work, path, true); // se o projeto fechar no meio, continua quando abrir
+        setStatus(t("Separando {0} áudio(s) de {1}…", info.audioStreams() - 1, video.getFileName()));
+        fillMediaList();
+        SPLITTER.execute(() -> {
+            if (round != splitRound) return;
             try {
-                List<Path> files = com.emgn.newzeditor.io.AudioSplitter.extract(video, dir.resolve(ProjectStore.MEDIA_DIR), info, probe.durationMs(video).orElse(0));
+                List<Path> files = com.emgn.newzeditor.io.AudioSplitter.extract(video, dir.resolve(ProjectStore.MEDIA_DIR), info, probe.durationMs(video).orElse(0), shared);
                 List<Long> durs = new ArrayList<>();
                 for (Path f : files) durs.add(probe.durationMs(f).orElse(-1));
                 javafx.application.Platform.runLater(() -> {
-                    if (!projectAtStart.equals(file) || project == null) return;
+                    if (!projectAtStart.equals(file) || project == null || round != splitRound) return;
+                    splitting.remove(video);
+                    com.emgn.newzeditor.io.AudioSplitter.pending(work, path, false);
                     addSplitAudio(video, files, durs);
                 });
             } catch (IOException e) {
                 javafx.application.Platform.runLater(() -> {
-                    if (!projectAtStart.equals(file)) return; // fechou o projeto no meio
-                    if (e instanceof com.emgn.newzeditor.io.DiskSpace.FullException full)
+                    if (!projectAtStart.equals(file) || round != splitRound) return; // fechou o projeto no meio: continua quando abrir
+                    splitting.remove(video);
+                    fillMediaList();
+                    if (e instanceof com.emgn.newzeditor.io.DiskSpace.FullException full) {
                         room.failed(full, t("separar os áudios de {0}", video.getFileName()), () -> { if (projectAtStart.equals(file)) splitAudio(video, info); });
-                    else alert(Alert.AlertType.ERROR, t("Não consegui separar os áudios"), e.getMessage());
+                        return;
+                    }
+                    com.emgn.newzeditor.io.AudioSplitter.pending(work, path, false);
+                    alert(Alert.AlertType.ERROR, t("Não consegui separar os áudios"), video.getFileName() + ": " + e.getMessage());
                 });
             }
-        }, "newz-audios");
-        t.setDaemon(true);
-        t.start();
+        });
     }
 
-    /** Os áudios separados entram só na biblioteca (sem trecho na timeline): o usuário arrasta os que quiser. */
+    /** Os áudios separados ficam guardados logo depois do vídeo e entram embaixo dos trechos dele que já estão na timeline. */
     private void addSplitAudio(Path video, List<Path> files, List<Long> durs) {
-        List<String> added = new ArrayList<>();
+        Project.Media vm = mediaAt(video);
+        if (vm == null) return; // tirou o vídeo enquanto separava
         int[] placed = {0};
         edit(t("separou {0} áudio(s) de {1}", files.size(), video.getFileName()), () -> {
+            int at = project.media.indexOf(vm) + 1;
             for (int i = 0; i < files.size(); i++) {
-                if (durs.get(i) <= 0) continue;
-                String path = ProjectStore.MEDIA_DIR + "/" + files.get(i).getFileName();
-                if (project.media.stream().anyMatch(x -> x.path.equals(path))) continue;
+                com.emgn.newzeditor.io.FileExists.forget(files.get(i));
+                if (durs.get(i) <= 0 || mediaAt(files.get(i)) != null) continue;
                 Project.Media m = new Project.Media();
                 m.id = nextId("m", project.media.stream().map(x -> x.id).toList());
-                m.path = path;
+                m.path = ProjectStore.MEDIA_DIR + "/" + files.get(i).getFileName();
                 m.durationMs = durs.get(i);
                 try { m.sizeBytes = Files.size(files.get(i)); } catch (IOException ignored) { /* sem tamanho */ }
-                project.media.add(m);
-                added.add(m.id);
+                project.media.add(at++, m);
             }
-            // o vídeo já está na faixa principal (soltou o arquivo na timeline): os áudios entram junto, alinhados
-            if (!added.isEmpty()) {
-                String vp = ProjectStore.MEDIA_DIR + "/" + video.getFileName();
-                Project.Media vm = project.media.stream().filter(x -> x.path.equals(vp)).findFirst().orElse(null);
-                if (vm != null) for (Project.Clip c : List.copyOf(project.clips))
-                    if (vm.id.equals(c.mediaId)) { placed[0] += placeSplitAudio(c); break; }
-            }
+            for (String id : clipsWithoutSplit(List.of(vm.id))) placed[0] += ClipEdit.placeSplits(project, project.clip(id)).size();
         });
         fillMediaList();
         if (placed[0] > 0) setStatus(t("{0} áudio(s) separado(s) na timeline, junto com o vídeo", placed[0]) + undoHint());
-        else setStatus(t("{0} áudio(s) separado(s) na biblioteca: arraste para a timeline", added.size()) + undoHint());
+        else setStatus(t("Áudio de {0} separado: entra na timeline junto com o vídeo", video.getFileName()) + undoHint());
+    }
+
+    /** Os trechos destes vídeos que estão sem o áudio separado: os da principal ou, se não há nenhum lá, os de cima que não estão mudos. */
+    private List<String> clipsWithoutSplit(java.util.Collection<String> mediaIds) {
+        List<Project.Clip> all = new ArrayList<>();
+        for (String mid : mediaIds) {
+            List<Project.Clip> uses = project.clips.stream().filter(c -> mid.equals(c.mediaId)).toList();
+            if (uses.isEmpty()) uses = project.allClips().stream().filter(c -> mid.equals(c.mediaId) && (c.volume == null || c.volume > 0)).toList();
+            all.addAll(uses);
+        }
+        return com.emgn.newzeditor.model.LinkedAudio.lacking(project, all);
+    }
+
+    /** O áudio separado que foi apagado da timeline volta para baixo do vídeo dele, alinhado. */
+    void restoreSplitAudio(List<String> clipIds) {
+        if (project == null || clipIds.isEmpty()) return;
+        List<String> made = new ArrayList<>();
+        edit(t("pôs de volta o áudio separado"), () -> { for (String id : clipIds) made.addAll(ClipEdit.placeSplits(project, project.clip(id))); });
+        if (!made.isEmpty()) timelineView.reveal(made.get(0));
+        setStatus(t("{0} áudio(s) separado(s) na timeline, junto com o vídeo", made.size()) + undoHint());
     }
 
     // ---------------------------------------------------------------- salvar
@@ -4416,64 +4660,12 @@ public final class EditorApp extends Application {
     }
 
     /**
-     * Põe a mídia inteira numa faixa extra, começando no cursor: numa faixa desse tipo que esteja livre
+     * Põe a mídia inteira numa faixa extra, começando no cursor: numa faixa desse lado da principal que esteja livre
      * nesse tempo, ou numa faixa nova. Devolve o ID do trecho.
      */
     String placeOnTrack(Project.Media m, Project.TrackKind kind) {
-        return placeAt(m, kind, player.positionMs(), null, null, false);
-    }
-
-    /**
-     * Põe a mídia inteira numa faixa extra a partir de start. exact = false: numa faixa desse tipo livre nesse tempo,
-     * ou numa nova. exact = true (soltou na timeline): na faixa trackId0 se ela continuar livre; senão numa faixa
-     * nova perto de nearId (ou de trackId0). Devolve o ID do trecho.
-     */
-    String placeAt(Project.Media m, Project.TrackKind kind, long start, String trackId0, String nearId, boolean exact) {
-        if (project == null || m == null) return null;
-        long dur = MediaPaths.startLength(m.path, m.durationMs);
-        if (dur <= 0) {
-            Path f = MediaPaths.resolve(file.getParent(), m.path);
-            dur = Files.isRegularFile(f) ? probe.durationMs(f).orElse(-1) : -1;
-        }
-        if (dur <= 0) { setStatus(t("Não sei a duração de {0}", m.path)); return null; }
-        long len = dur;
-        Project.Track target = null;
-        if (exact) {
-            Project.Track t = trackId0 == null ? null : project.track(trackId0);
-            if (t != null && !t.main && !t.locked && t.clips.stream().allMatch(c -> c.timelineStartMs == null
-                    || c.timelineStartMs + c.durationMs() <= start || c.timelineStartMs >= start + len)) target = t;
-            if (target == null && nearId == null) nearId = trackId0;
-        } else for (Project.Track t : project.extraTracks()) {
-            if ((kind == Project.TrackKind.AUDIO) != project.isBelowMain(t) || t.locked) continue; // som embaixo da principal, o resto em cima
-            boolean free = t.clips.stream().allMatch(c -> c.timelineStartMs == null
-                    || c.timelineStartMs + c.durationMs() <= start || c.timelineStartMs >= start + len);
-            if (free) { target = t; break; }
-        }
-        boolean create = target == null;
-        String targetId = target == null ? null : target.id, near = nearId;
-        String[] made = new String[1];
-        String cid = nextId("c", project.allClips().stream().map(x -> x.id).toList());
-        String what = t(kind == Project.TrackKind.AUDIO ? "pôs como música {0} em {1}" : "pôs por cima {0} em {1}", m.path, Main.fmt(start));
-        edit(what, () -> {
-            Project.Track nearT = near == null ? null : project.track(near);
-            Project.Track t;
-            if (!create) t = project.track(targetId);
-            else t = ClipEdit.newTrack(project, kind, nearT); // faixa livre nova, logo acima de nearT (ou em cima / embaixo de todas)
-            made[0] = t.id;
-            Project.Clip c = new Project.Clip();
-            c.id = cid; c.mediaId = m.id; c.sourceInMs = 0; c.sourceOutMs = len; c.timelineStartMs = start;
-            t.clips.add(c);
-            t.clips.sort(java.util.Comparator.comparingLong(x -> x.timelineStartMs == null ? 0 : x.timelineStartMs));
-        });
-        String trackId = made[0];
-        if (trackId == null) return null;
-        timelineView.selectTrack(trackId);
-        selectClip(cid);
-        timelineView.reveal(cid);
-        if (start + len > new Timeline(project).mainTotalMs())
-            setStatus(t("Entrou em {0}. Aviso: passa do fim do vídeo principal; essa parte não toca na prévia.", trackId.toUpperCase(java.util.Locale.ROOT)));
-        else setStatus(t("Entrou em {0} a partir de {1}", trackId.toUpperCase(java.util.Locale.ROOT), Main.fmt(start)) + undoHint());
-        return cid;
+        List<String> made = placeAll(List.of(m), dropAtCursor(), kind);
+        return made.isEmpty() ? null : made.get(0);
     }
 
     private Project.Media selectedMedia() {
@@ -4733,7 +4925,7 @@ public final class EditorApp extends Application {
     /** Delete: apaga o trecho ou a legenda que você escolheu por último. */
     void deleteSelected() {
         // o último clique foi numa mídia da biblioteca: Delete tira ela da lista
-        if ("media".equals(lastSelection) && mediaList.isFocused() && selectedMedia() != null) { removeMedia(selectedMedia().id, false); return; }
+        if ("media".equals(lastSelection) && mediaList.isFocused() && selectedMedia() != null) { removeMedia(chosenMedia(), false); return; }
         if (!"caption".equals(lastSelection) && timelineView.selection().size() > 1) { deleteMany(timelineView.selection()); return; }
         if ("caption".equals(lastSelection) && selectedCaption() != null) {
             String id = selectedCaption().id;
@@ -5012,7 +5204,8 @@ public final class EditorApp extends Application {
             title.getStyleClass().add("nome-midia");
             title.setWrapText(true); // nome comprido: até 2 linhas
             title.setMaxHeight(36);
-            Label where = new Label(ok ? m.path.substring(0, Math.max(0, m.path.length() - name.length())) : t("não encontrada") + " · " + m.path);
+            String folder = m.path.substring(0, Math.max(0, m.path.length() - name.length())), audios = audioNote(m);
+            Label where = new Label(ok ? audios + (audios.isEmpty() || folder.isEmpty() ? "" : " · ") + folder : t("não encontrada") + " · " + m.path);
             where.getStyleClass().add(ok ? "dica" : "erro-midia");
             VBox text = new VBox(2, title, where);
             text.setAlignment(Pos.CENTER_LEFT);
@@ -5028,7 +5221,7 @@ public final class EditorApp extends Application {
                 if (tw < 96) { StackPane.setAlignment(see, Pos.CENTER_LEFT); StackPane.setMargin(see, new Insets(0, 0, 0, 4)); } // sem tapar a duração
                 thumb.getChildren().add(see);
                 thumb.setCursor(javafx.scene.Cursor.HAND);
-                thumb.setOnMouseClicked(e -> { if (e.isStillSincePress() && e.getButton() == javafx.scene.input.MouseButton.PRIMARY && e.getClickCount() == 1) MediaPreview.toggle(EditorApp.this, f, thumb); });
+                thumb.setOnMouseClicked(e -> { if (e.isStillSincePress() && e.getButton() == javafx.scene.input.MouseButton.PRIMARY && e.getClickCount() == 1 && !e.isShortcutDown() && !e.isShiftDown()) MediaPreview.toggle(EditorApp.this, f, thumb); });
             }
             // lixeira: aparece com o mouse em cima (ou na mídia escolhida)
             Button remove = new Button(null, Icons.icon(Icons.DELETE));
@@ -5041,13 +5234,13 @@ public final class EditorApp extends Application {
             row.getChildren().add(remove);
             row.setAlignment(Pos.CENTER_LEFT);
             setGraphic(row);
-            setTooltip(new Tooltip(m.path + (m.durationMs != null ? "\n" + Main.fmt(m.durationMs) : "") + "\n" + t("Clique na miniatura para ver ou ouvir antes de pôr") + "\n" + t("Arraste para a timeline")));
-            String mediaId = m.id;
+            setTooltip(new Tooltip(m.path + (m.durationMs != null ? "\n" + Main.fmt(m.durationMs) : "") + "\n" + t("Clique na miniatura para ver ou ouvir antes de pôr") + "\n" + t("Arraste para a timeline (Ctrl ou Shift escolhe vários; Ctrl+A, todos)")));
             setOnDragDetected(e -> {
                 if (getItem() == null) return;
                 javafx.scene.input.Dragboard db = startDragAndDrop(javafx.scene.input.TransferMode.COPY);
                 javafx.scene.input.ClipboardContent cc = new javafx.scene.input.ClipboardContent();
-                cc.putString(DRAG_MEDIA + mediaId);
+                List<String> chosen = chosenMedia();
+                cc.putString(dragText(DRAG_MEDIA, chosen.contains(getItem()) ? chosen : List.of(getItem())));
                 db.setContent(cc);
                 javafx.scene.SnapshotParameters sp = new javafx.scene.SnapshotParameters();
                 sp.setFill(javafx.scene.paint.Color.TRANSPARENT);

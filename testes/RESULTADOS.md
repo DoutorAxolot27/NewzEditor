@@ -1,5 +1,26 @@
 # Resultados dos testes
 
+## 29/12/2026 (60): biblioteca (etapa 4 da lista de 28/12)
+
+Medido na janela de verdade, com a mesma prova antes e depois:
+
+| O quê | Antes | Agora |
+| --- | --- | --- |
+| Escolher vários arquivos na biblioteca | só um | Ctrl, Shift e Ctrl+A, em Mídias e em Pastas |
+| Cena 1, 2 e 3 soltas de uma vez na principal | entravam 3, 2, 1 | 1, 2, 3, sem buraco |
+| Áudio separado na lista de mídias | aparecia, misturado | não aparece; o vídeo diz "+ 1 áudio separado" |
+| 3 vídeos "usados de onde estão" na timeline | 0 áudios separados junto | 3, embaixo de cada um e vinculados |
+| Outro "cena 1.mp4", de outra pasta | nunca ganhava o áudio dele | ganha o dele |
+| Projeto fechado no meio da separação | o que faltava se perdia | termina sozinho ao abrir de novo |
+
+**Tirar e pôr de volta.** Tirar o vídeo da biblioteca tira o áudio separado junto. Áudio apagado da timeline volta pelo botão direito no vídeo, alinhado e vinculado. Um Ctrl+Z desfaz cada coisa inteira.
+
+**O vídeo cujo áudio nunca apareceu.** Foram achadas três causas possíveis (as três últimas linhas da tabela), e o disco cheio de 28/12 é outra. Não dá para saber qual foi a do vídeo do usuário.
+
+**Desempenho.** O primeiro jeito de esconder os áudios gastava de 6 a 16 s por atualização numa biblioteca de 300 arquivos; o que ficou gasta de 0,1 a 0,4 s.
+
+**Testes.** 283 automáticos, 0 falhas (5 novos, e duas operações novas no teste de edições ao acaso). Autoteste completo, com a parte nova `varios`: 690 conferências certas e 6 falhas de tempo, com outro programa ocupando o PC. As partes delas (`tocar`, `som` e `desfoque`) foram repetidas sozinhas e passaram inteiras.
+
 ## 29/12/2026 (59): tamanho e zoom da timeline (etapa 3 da lista de 28/12)
 
 Medido na janela de verdade, com a mesma prova antes e depois:

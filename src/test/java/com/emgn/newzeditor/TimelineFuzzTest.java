@@ -93,7 +93,7 @@ class TimelineFuzzTest {
         String before = ProjectFile.toJson(p);
         ClipEdit.Op op = null;
         String did;
-        switch (r.nextInt(14)) {
+        switch (r.nextInt(16)) {
             case 0, 1 -> { long at = near(r, (long) (r.nextDouble() * total)); did = "dividir em " + at + " -> " + ClipEdit.split(p, at, r.nextBoolean() ? c.id : null); }
             case 2 -> { op = ClipEdit.Op.of(ClipEdit.Kind.TRIM_IN, c.id, near(r, 0)); did = "" + op; }
             case 3 -> { op = ClipEdit.Op.of(ClipEdit.Kind.TRIM_OUT, c.id, near(r, 0)); did = "" + op; }
@@ -129,6 +129,19 @@ class TimelineFuzzTest {
                     did = "apagar " + ids + " -> " + ClipEdit.delete(p, ids, true);
                 }
             }
+            case 14 -> { // soltar vários arquivos numa faixa extra (ou nova)
+                int next = all.stream().filter(x -> x.id.matches("r\\d+")).mapToInt(x -> Integer.parseInt(x.id.substring(1))).max().orElse(0) + 1;
+                List<Project.Clip> run = new ArrayList<>();
+                long at = Math.max(0, near(r, (long) (r.nextDouble() * total)));
+                for (int i = 0; i < 1 + r.nextInt(3); i++) {
+                    Project.Clip x = clip(p, "r" + (next + i), new String[]{"m1", "m3", "m4"}[r.nextInt(3)], at, 0, 300 + r.nextInt(4000));
+                    at += x.durationMs();
+                    run.add(x);
+                }
+                String to = p.tracks.get(r.nextInt(p.tracks.size())).id, near = r.nextBoolean() ? null : p.tracks.get(r.nextInt(p.tracks.size())).id;
+                did = "soltar " + run.size() + " em " + to + " -> " + ClipEdit.placeRun(p, run, r.nextBoolean() ? Project.TrackKind.AUDIO : Project.TrackKind.VIDEO, near == null ? to : null, near).id;
+            }
+            case 15 -> did = "áudio de volta em " + c.id + " -> " + ClipEdit.placeSplits(p, c);
             default -> {
                 if (p.trackOf(c).locked || c.isText() || p.trackOf(c).clips.size() > 40) return "nada";
                 p.trackOf(c).clips.remove(c);

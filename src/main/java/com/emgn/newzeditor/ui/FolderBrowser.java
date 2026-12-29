@@ -12,6 +12,7 @@ import javafx.scene.control.Button;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
 import javafx.scene.control.MenuItem;
+import javafx.scene.control.SelectionMode;
 import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.Tooltip;
 import javafx.scene.control.TreeCell;
@@ -41,13 +42,13 @@ final class FolderBrowser {
     final TreeView<Path> tree = new TreeView<>();
     private final TreeItem<Path> root = new TreeItem<>();
     private final VBox box;
-    /** Pôr no projeto: arquivo e tipo de faixa (null = o padrão do arquivo). */
-    private final BiConsumer<Path, Project.TrackKind> use;
+    /** Pôr no projeto: arquivos (um depois do outro) e tipo de faixa (null = o padrão de cada arquivo). */
+    private final BiConsumer<List<Path>, Project.TrackKind> use;
     private final java.util.function.Consumer<String> status;
 
     private final EditorApp app;
 
-    FolderBrowser(EditorApp app, LinkedFolders linked, BiConsumer<Path, Project.TrackKind> use, java.util.function.Consumer<String> status) {
+    FolderBrowser(EditorApp app, LinkedFolders linked, BiConsumer<List<Path>, Project.TrackKind> use, java.util.function.Consumer<String> status) {
         this.app = app;
         this.linked = linked;
         this.use = use;
@@ -56,10 +57,17 @@ final class FolderBrowser {
         tree.setShowRoot(false);
         tree.setFocusTraversable(false);
         tree.setCellFactory(tv -> new Cell());
+        // Ctrl, Shift e Ctrl+A escolhem vários arquivos, como na aba Mídias
+        tree.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
+        found.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
+        for (Node list : List.of(tree, found)) {
+            list.addEventHandler(javafx.scene.input.MouseEvent.MOUSE_CLICKED, e -> app.sayChosen(chosen().size()));
+            list.addEventHandler(javafx.scene.input.KeyEvent.KEY_RELEASED, e -> { if (e.isShiftDown() || e.getCode() == javafx.scene.input.KeyCode.A) app.sayChosen(chosen().size()); });
+        }
         tree.setOnMouseClicked(e -> {
             if (e.getButton() == MouseButton.PRIMARY && e.getClickCount() == 2) {
                 Path p = selected();
-                if (p != null && Files.isRegularFile(p)) use.accept(p, null);
+                if (p != null && Files.isRegularFile(p)) use.accept(List.of(p), null);
             }
         });
         tree.setContextMenu(menu());
@@ -84,7 +92,7 @@ final class FolderBrowser {
         found.setOnMouseClicked(e -> {
             if (e.getButton() == MouseButton.PRIMARY && e.getClickCount() == 2) {
                 Path p = selected();
-                if (p != null && Files.isRegularFile(p)) use.accept(p, null);
+                if (p != null && Files.isRegularFile(p)) use.accept(List.of(p), null);
             }
         });
         found.setContextMenu(menu());
@@ -168,17 +176,43 @@ final class FolderBrowser {
         return it == null ? null : it.getValue();
     }
 
+    /** Os arquivos escolhidos (as pastas ficam de fora), na ordem em que aparecem. */
+    List<Path> chosen() {
+        List<Path> all = found.isVisible()
+                ? found.getSelectionModel().getSelectedIndices().stream().sorted().map(i -> i < found.getItems().size() ? found.getItems().get(i) : null).toList()
+                : tree.getSelectionModel().getSelectedIndices().stream().sorted().map(tree::getTreeItem)
+                        .map(it -> it == null || it instanceof DirItem ? null : it.getValue()).toList();
+        return all.stream().filter(p -> p != null && Files.isRegularFile(p)).toList();
+    }
+
+    /** O que vai no arrasto que começou neste arquivo: todos os escolhidos, se ele é um deles; senão, só ele. */
+    private void startDrag(Node cell, Path f, javafx.scene.input.MouseEvent e) {
+        if (f == null || !Files.isRegularFile(f)) return;
+        List<Path> all = chosen();
+        if (!all.contains(f)) all = List.of(f);
+        javafx.scene.input.Dragboard db = cell.startDragAndDrop(javafx.scene.input.TransferMode.COPY);
+        javafx.scene.input.ClipboardContent cc = new javafx.scene.input.ClipboardContent();
+        cc.putString(EditorApp.dragText(EditorApp.DRAG_FILE, all.stream().map(p -> p.toAbsolutePath().normalize()).toList()));
+        db.setContent(cc);
+        e.consume();
+    }
+
     private boolean isLinkedRoot(Path p) {
         return p != null && linked.folders().stream().anyMatch(f -> f.dir().equals(p));
     }
 
+    private void useChosen(Project.TrackKind kind) {
+        List<Path> files = chosen();
+        if (!files.isEmpty()) use.accept(files, kind);
+    }
+
     private ContextMenu menu() {
         MenuItem add = new MenuItem(t("Pôr no projeto"));
-        add.setOnAction(e -> { Path p = selected(); if (p != null && Files.isRegularFile(p)) use.accept(p, null); });
+        add.setOnAction(e -> useChosen(null));
         MenuItem music = new MenuItem(t("Pôr como música (no cursor)"));
-        music.setOnAction(e -> { Path p = selected(); if (p != null && Files.isRegularFile(p)) use.accept(p, Project.TrackKind.AUDIO); });
+        music.setOnAction(e -> useChosen(Project.TrackKind.AUDIO));
         MenuItem over = new MenuItem(t("Pôr por cima (no cursor)"));
-        over.setOnAction(e -> { Path p = selected(); if (p != null && Files.isRegularFile(p)) use.accept(p, Project.TrackKind.VIDEO); });
+        over.setOnAction(e -> useChosen(Project.TrackKind.VIDEO));
         MenuItem show = new MenuItem(t("Mostrar no Explorador"));
         show.setOnAction(e -> {
             Path p = selected();
@@ -204,10 +238,10 @@ final class FolderBrowser {
         ContextMenu m = new ContextMenu(add, music, over, new SeparatorMenuItem(), show, unlink);
         m.setOnShowing(e -> {
             Path p = selected();
-            boolean file = p != null && Files.isRegularFile(p);
-            add.setDisable(!file);
-            music.setDisable(!file);
-            over.setDisable(!file || EditorApp.isAudioOnly(p.toString()));
+            List<Path> files = chosen();
+            add.setDisable(files.isEmpty());
+            music.setDisable(files.isEmpty());
+            over.setDisable(files.isEmpty() || files.stream().anyMatch(f -> EditorApp.isAudioOnly(f.toString())));
             show.setDisable(p == null);
             unlink.setVisible(isLinkedRoot(p));
         });
@@ -288,16 +322,8 @@ final class FolderBrowser {
             setText(name);
             // o ícone do arquivo é o botão de ver ou ouvir antes de pôr
             setGraphic(dir ? Icons.icon(Icons.OPEN) : MediaPreview.button(app, p));
-            setTooltip(new Tooltip(dir ? p.toString() : p + "\n" + t("Clique duplo: pôr no projeto (sem copiar)") + "\n" + t("Arraste para a timeline")));
-            setOnDragDetected(e -> {
-                Path f = getItem();
-                if (f == null || getTreeItem() instanceof DirItem || !Files.isRegularFile(f)) return;
-                javafx.scene.input.Dragboard db = startDragAndDrop(javafx.scene.input.TransferMode.COPY);
-                javafx.scene.input.ClipboardContent cc = new javafx.scene.input.ClipboardContent();
-                cc.putString(EditorApp.DRAG_FILE + f.toAbsolutePath().normalize());
-                db.setContent(cc);
-                e.consume();
-            });
+            setTooltip(new Tooltip(dir ? p.toString() : p + "\n" + t("Clique duplo: pôr no projeto (sem copiar)") + "\n" + t("Arraste para a timeline (Ctrl ou Shift escolhe vários; Ctrl+A, todos)")));
+            setOnDragDetected(e -> { if (!(getTreeItem() instanceof DirItem)) startDrag(this, getItem(), e); });
         }
     }
 
@@ -360,16 +386,8 @@ final class FolderBrowser {
             row.setAlignment(Pos.CENTER_LEFT);
             setText(null);
             setGraphic(row);
-            setTooltip(new Tooltip(p + "\n" + t("Clique duplo: pôr no projeto (sem copiar)") + "\n" + t("Arraste para a timeline")));
-            setOnDragDetected(e -> {
-                Path f = getItem();
-                if (f == null || !Files.isRegularFile(f)) return;
-                javafx.scene.input.Dragboard db = startDragAndDrop(javafx.scene.input.TransferMode.COPY);
-                javafx.scene.input.ClipboardContent cc = new javafx.scene.input.ClipboardContent();
-                cc.putString(EditorApp.DRAG_FILE + f.toAbsolutePath().normalize());
-                db.setContent(cc);
-                e.consume();
-            });
+            setTooltip(new Tooltip(p + "\n" + t("Clique duplo: pôr no projeto (sem copiar)") + "\n" + t("Arraste para a timeline (Ctrl ou Shift escolhe vários; Ctrl+A, todos)")));
+            setOnDragDetected(e -> startDrag(this, getItem(), e));
         }
     }
 }

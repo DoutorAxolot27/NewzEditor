@@ -282,7 +282,7 @@ No NewzEditor (Java):
     - A música abaixa sozinha quando alguém fala.
     - Exportar só um pedaço, teste fora da pasta dos vídeos prontos, uma exportação de cada vez e aviso de falta de memória.
 
-15. **Lista de 28/12/2026 (etapas 1 e 2 FEITAS em 28/12, (56) e (57); publicadas na 0.5.0 em 29/12, (58); etapa 3 FEITA em 29/12, (59), ainda não publicada; faltam as etapas 4 a 6, nesta ordem).** Pedidos do usuário editando na 0.4.0. Ele pediu para anotar e
+15. **Lista de 28/12/2026 (etapas 1 e 2 FEITAS em 28/12, (56) e (57); publicadas na 0.5.0 em 29/12, (58); etapas 3 e 4 FEITAS em 29/12, (59) e (60), ainda não publicadas; faltam as etapas 5 e 6, nesta ordem).** Pedidos do usuário editando na 0.4.0. Ele pediu para anotar e
     organizar primeiro. "Causa" = visto no código ou nos diários; "a conferir" = palpite, reproduzir antes de mexer.
 
     **Etapa 1 — Disco cheio e travadas (é o que impede de trabalhar): FEITA**
@@ -353,14 +353,21 @@ No NewzEditor (Java):
       pegar, uns 10 a 12 px, com o cursor certo e uma marquinha, nos três temas.
       Feito: 12 px. A da timeline tinha 0 px de espessura (as laterais, 6).
 
-    **Etapa 4 — Biblioteca**
-    - [ ] **4.1 Escolher vários arquivos e arrastar todos de uma vez** para a timeline (Ctrl, Shift e Ctrl+A), entrando um depois do
+    **Etapa 4 — Biblioteca: FEITA**
+    - [x] **4.1 Escolher vários arquivos e arrastar todos de uma vez** para a timeline (Ctrl, Shift e Ctrl+A), entrando um depois do
       outro na ordem da lista. Hoje a lista só escolhe um. Vale para Mídias e Pastas.
-    - [ ] **4.2 Áudio separado não aparece na biblioteca,** só na timeline (foi uma das duas opções dele; a outra era apagar junto).
+      Feito. Na principal entram os vídeos; som e imagem que vão junto começam no mesmo ponto, numa faixa cada. Em faixa extra, todos
+      na mesma. Vários arquivos soltos direto do Windows entravam ao contrário; agora entram na ordem. Um Ctrl+Z tira todos.
+    - [x] **4.2 Áudio separado não aparece na biblioteca,** só na timeline (foi uma das duas opções dele; a outra era apagar junto).
       Fazer as duas: esconder, e ao tirar o vídeo da biblioteca tirar também os áudios separados dele. Já existe `LinkedAudio.splitsOf`.
       Precisa de um jeito de pôr o áudio de volta se ele for apagado da timeline.
-    - [ ] **4.3 Bagunça com muitos arquivos:** vídeos e áudios misturados fora da ordem (cada áudio entra quando fica pronto) e um vídeo
+      Feito. A linha do vídeo diz "+ 1 áudio separado". Botão direito no vídeo (na biblioteca ou na timeline): "Pôr de volta o áudio
+      separado". O áudio entra na timeline junto com o vídeo, embaixo dele.
+    - [x] **4.3 Bagunça com muitos arquivos:** vídeos e áudios misturados fora da ordem (cada áudio entra quando fica pronto) e um vídeo
       cujo áudio nunca apareceu (a conferir: disco cheio). Ordem fixa, a da importação.
+      Feito. Três causas achadas para o áudio que some: com "usar de onde está" ele não ia para a timeline com o vídeo; dois vídeos com o
+      mesmo nome disputavam o mesmo áudio; e fechar o projeto no meio da separação perdia o que faltava (agora continua ao abrir). O disco
+      cheio de 28/12 também impediu separações. Não dá para provar qual delas foi a do vídeo dele. Projeto antigo que ficou sem o áudio: botão direito no vídeo, "Separar os áudios do vídeo".
 
     **Etapa 5 — Desfoque de uma parte**
     - [ ] **5.1 Dá para esticar e encurtar o desfoque na timeline.** A conferir: `BlurRegion.follow` acaba com ele no fim do trecho que

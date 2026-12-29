@@ -220,4 +220,82 @@ class LinkedAudioTest {
         assertEquals(2, p.track("t2").clips.size(), "a trilha 2 também");
         assertEquals(4, LinkedAudio.find(p).size());
     }
+
+    private static Project library(String... pathAndMs) {
+        Project p = new Project();
+        for (int i = 0; i < pathAndMs.length; i += 2) {
+            Project.Media m = new Project.Media();
+            m.id = "m" + (i / 2 + 1); m.path = pathAndMs[i]; m.durationMs = Long.parseLong(pathAndMs[i + 1]);
+            p.media.add(m);
+        }
+        return p;
+    }
+
+    private static String videoOf(Project p, String audio) {
+        Project.Media v = LinkedAudio.videoOf(p, p.media(audio));
+        return v == null ? null : v.id;
+    }
+
+    @Test
+    void sabeDeQualVideoEOAudio() {
+        // dois vídeos com o mesmo nome, de pastas diferentes: cada áudio é do seu
+        Project p = library("G:/a/cena 1.mp4", "4000", "G:/b/cena 1.mp4", "5000", "midia/cena 1 (áudio 2).m4a", "4000", "midia/cena 1-2 (áudio 2).m4a", "5000");
+        assertEquals("m1", videoOf(p, "m3"));
+        assertEquals("m2", videoOf(p, "m4"));
+        assertEquals(List.of(p.media("m4")), LinkedAudio.splitsOf(p, p.media("m2")));
+        // com a mesma duração, vale a ordem: o "-2" é do segundo
+        p = library("G:/a/r.mp4", "60000", "G:/b/r.mp4", "60000", "midia/r (áudio 2).m4a", "60000", "midia/r-2 (áudio 2).m4a", "60000");
+        assertEquals("m1", videoOf(p, "m3"));
+        assertEquals("m2", videoOf(p, "m4"));
+        // cópia "-2" que é um vídeo de verdade; microfone que acaba antes; vídeo renomeado; música; sem o vídeo
+        p = library("midia/x.mp4", "9000", "midia/x-2.mp4", "7000", "midia/x-2 (áudio 2).m4a", "6000");
+        assertEquals("m2", videoOf(p, "m3"));
+        p = library("midia/novo nome.mp4", "9000", "midia/velho (áudio 2).m4a", "9010", "midia/musica.m4a", "9000", "midia/outro (áudio 2).m4a", "3000", "midia/foto.png", "3000",
+                "midia/jogo-12345678901234567890 (áudio 2).m4a", "1000");
+        assertEquals("m1", videoOf(p, "m2"));
+        assertNull(videoOf(p, "m3"), "música com o mesmo tamanho continua na biblioteca");
+        assertNull(videoOf(p, "m4"), "o vídeo dele não está no projeto");
+        assertNull(videoOf(p, "m6"));
+    }
+
+    @Test
+    void poeDeVoltaOAudioApagado() {
+        Project p = project();
+        assertTrue(LinkedAudio.missing(p, p.clip("c1")).isEmpty() && LinkedAudio.missing(p, p.clip("c2")).isEmpty(), "não falta nenhum");
+        p.clip("s2").unlinked = true;
+        p.track("a1").clips.remove(p.clip("s2"));
+        assertTrue(LinkedAudio.missing(p, p.clip("c1")).isEmpty());
+        assertEquals(List.of("c2"), LinkedAudio.lacking(p, p.allClips()), "só o c2 ficou sem o áudio dele");
+        p.clip("c2").speed = 2.0;
+        List<String> made = ClipEdit.placeSplits(p, p.clip("c2"));
+        assertEquals(1, made.size());
+        Project.Clip a = p.clip(made.get(0));
+        assertEquals(List.of(4000L, 7000L, 12000L, 2.0), List.of(a.timelineStartMs, a.sourceInMs, a.sourceOutMs, a.speed), "no mesmo lugar e pedaço do vídeo");
+        assertTrue(p.isBelowMain(p.trackOf(a)) && LinkedAudio.find(p).contains(new LinkedAudio.Link(a.id, "c2")), "embaixo e vinculado");
+        assertTrue(ClipEdit.placeSplits(p, p.clip("c2")).isEmpty(), "de novo: já está lá");
+        assertTrue(LinkedAudio.missing(p, p.clip("s1")).isEmpty(), "som não tem áudio separado");
+        // vídeo por cima: também ganha o dele
+        Project.Clip over = new Project.Clip();
+        over.id = "o1"; over.mediaId = "m1"; over.sourceInMs = 1000; over.sourceOutMs = 3000; over.timelineStartMs = 500L;
+        ClipEdit.placeOnFreeTrack(p, over, Project.TrackKind.VIDEO);
+        Project.Clip oa = p.clip(ClipEdit.placeSplits(p, over).get(0));
+        assertEquals(List.of(500L, 1000L, 3000L), List.of(oa.timelineStartMs, oa.sourceInMs, oa.sourceOutMs));
+    }
+
+    @Test
+    void variosUmDepoisDoOutroNaMesmaFaixa() {
+        Project p = project();
+        List<Project.Clip> run = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            Project.Clip c = new Project.Clip();
+            c.id = "n" + i; c.mediaId = "m3"; c.sourceOutMs = 1000; c.timelineStartMs = 9000L + i * 1000;
+            run.add(c);
+        }
+        assertSame(p.track("a2"), ClipEdit.placeRun(p, run, Project.TrackKind.AUDIO, "a2", null), "cabem depois da música: na faixa dela");
+        p.track("a2").clips.removeAll(run);
+        for (Project.Clip c : run) c.timelineStartMs -= 1500; // o primeiro cai em cima da música
+        Project.Track fresh = ClipEdit.placeRun(p, run, Project.TrackKind.AUDIO, "a2", null);
+        assertEquals(p.tracks.indexOf(p.track("a2")) + 1, p.tracks.indexOf(fresh), "um não cabe: todos numa faixa nova logo acima");
+        assertEquals(List.of("n0", "n1", "n2"), fresh.clips.stream().map(c -> c.id).toList());
+    }
 }
