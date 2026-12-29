@@ -1,5 +1,14 @@
 # Resultados dos testes
 
+## 29/12/2026 (58): versão 0.5.0 para baixar
+
+Leva as etapas 1 e 2 da lista de 28/12 (disco e travadas; timeline). O formato do projeto continua o v15.
+
+- 276 testes automáticos, 0 falhas.
+- `.zip` (231 MB) e instalador (162 MB): 6.338 itens vasculhados, nenhum dado pessoal; Defender sem ameaças nos dois e no programa instalado.
+- `.zip` extraído numa pasta vazia, com o PATH só do Windows (sem Java nem ffmpeg): autoteste completo no próprio `NewzEditor.exe`, numa área de trabalho separada, com 646 conferências certas e nenhuma falha.
+- Instalador: instalou em 21 s numa pasta de teste, com os mesmos arquivos do `.zip`; validou e exportou um projeto e desinstalou sem deixar nada. O editor feito do código não foi tocado.
+
 ## 28/12/2026 (57): cortar, arrastar e inserir na timeline (etapa 2 da lista de 28/12)
 
 **Tesoura no escolhido.** Com algo escolhido, S corta só isso e o que está vinculado; sem nada escolhido, corta tudo. Escolhido fora da agulha: não corta nada e avisa. Esc tira a escolha.

@@ -282,7 +282,7 @@ No NewzEditor (Java):
     - A música abaixa sozinha quando alguém fala.
     - Exportar só um pedaço, teste fora da pasta dos vídeos prontos, uma exportação de cada vez e aviso de falta de memória.
 
-15. **Lista de 28/12/2026 (etapa 1 FEITA em 28/12, (56); faltam as etapas 2 a 6, nesta ordem).** Pedidos do usuário editando na 0.4.0. Ele pediu para anotar e
+15. **Lista de 28/12/2026 (etapas 1 e 2 FEITAS em 28/12, (56) e (57); publicadas na 0.5.0 em 29/12, (58); faltam as etapas 3 a 6, nesta ordem).** Pedidos do usuário editando na 0.4.0. Ele pediu para anotar e
     organizar primeiro. "Causa" = visto no código ou nos diários; "a conferir" = palpite, reproduzir antes de mexer.
 
     **Etapa 1 — Disco cheio e travadas (é o que impede de trabalhar): FEITA**
