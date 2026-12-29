@@ -43,7 +43,7 @@ import java.util.function.LongConsumer;
 /**
  * Timeline com várias faixas: régua, legendas, faixas de vídeo (as de cima cobrem as de baixo) e de áudio.
  * Cada faixa tem cabeçalho com olho (escondida), cadeado (travada), M (mudo) e S (solo).
- * Zoom: + e −, Ctrl+roda; "ajustar à tela" mostra tudo. Trechos com miniaturas e forma de onda.
+ * Zoom: + e −, Ctrl+roda; "ajustar à tela" mostra tudo, e dá para afastar mais que isso. Trechos com miniaturas e forma de onda.
  * Arrastar: o meio do trecho move (na principal, muda a ordem), as bordas cortam; o mesmo vale para as legendas.
  * Durante o arrasto a timeline mostra o resultado numa cópia; ao soltar, a edição vai para o editor (com desfazer).
  * O arrasto gruda no cursor e no começo e fim dos outros trechos e legendas (com Alt, não gruda).
@@ -150,7 +150,7 @@ public final class TimelineView extends Pane {
         canvas.setOnScroll(e -> {
             if (timeline == null) return;
             if (e.isControlDown() || e.isShortcutDown()) {
-                zoomAt(e.getDeltaY() > 0 ? 1.25 : 0.8, e.getX());
+                if (e.getDeltaY() != 0) zoomAt(e.getDeltaY() > 0 ? 1.25 : 0.8, e.getX());
             } else if (e.isAltDown()) {
                 // Alt + roda: faixas mais altas ou mais baixas
                 double d = e.getDeltaY() != 0 ? e.getDeltaY() : e.getDeltaX();
@@ -322,12 +322,25 @@ public final class TimelineView extends Pane {
         zoomAt(f, x);
     }
 
+    /** O mais longe que dá para afastar: o vídeo inteiro com um décimo da largura da timeline. */
+    static final double MIN_ZOOM = 0.1;
+    private static final double MAX_PX = 2.0; // 2 px por ms já mostra cada quadro bem largo
+
+    /** Zoom seguinte: vai de um décimo de "tudo na tela" ({@code fit}) até o máximo e, passando por "tudo na tela", para nele. */
+    static double nextZoom(double now, double f, double fit) {
+        double next = clamp(now * f, fit * MIN_ZOOM, Math.max(MAX_PX, fit));
+        if (f < 1 ? next > now : next < now) return now; // já passou do limite (o vídeo mudou de tamanho): não anda ao contrário
+        boolean atFit = isFitPx(now, fit);
+        return !atFit && (now > fit) != (next > fit) || isFitPx(next, fit) ? fit : next;
+    }
+
+    private static boolean isFitPx(double px, double fit) { return Math.abs(px - fit) <= fit * 0.0001; }
+
     private void zoomAt(double f, double x) {
         if (timeline == null) return;
-        double anchorMs = xToMsRaw(x);
-        double min = fitPx(), max = 2.0; // 2 px por ms já mostra cada quadro bem largo
-        double next = clamp(pxPerMs * f, min, max);
-        if (next <= min * 1.0001) { fit(); return; }
+        double anchorMs = xToMsRaw(x), next = nextZoom(pxPerMs, f, fitPx());
+        if (next == pxPerMs) return;
+        if (next == fitPx()) { fit(); return; }
         fit = false;
         pxPerMs = next;
         setScroll(anchorMs - (x - HEAD_W) / pxPerMs);
@@ -345,8 +358,8 @@ public final class TimelineView extends Pane {
         if (s.equals("tudo")) { fit(); return; }
         String[] p = s.split(";");
         try {
-            double px = clamp(Double.parseDouble(p[0]), fitPx(), 2.0);
-            if (px <= fitPx() * 1.0001) { fit(); return; }
+            double px = clamp(Double.parseDouble(p[0]), fitPx() * MIN_ZOOM, MAX_PX);
+            if (isFitPx(px, fitPx()) && (p.length < 2 || Double.parseDouble(p[1]) <= 0)) { fit(); return; }
             fit = false;
             pxPerMs = px;
             relayout();
@@ -369,10 +382,11 @@ public final class TimelineView extends Pane {
         if (s < 0) return false;
         boolean zoomed = false;
         if ((e - s) * pxPerMs < REVEAL_MIN_PX) {
-            double next = clamp(REVEAL_PX / Math.max(1.0, e - s), fitPx(), 2.0);
+            double next = clamp(REVEAL_PX / Math.max(1.0, e - s), fitPx(), MAX_PX);
             if (next > pxPerMs * 1.0001) { fit = false; pxPerMs = next; zoomed = true; }
         }
-        if (zoomed || (!fit && (s < scrollMs || e > scrollMs + visibleMs()))) {
+        double seen = (Math.min(e, scrollMs + visibleMs()) - Math.max(s, scrollMs)) * pxPerMs; // quanto dele já aparece
+        if (zoomed || (!fit && seen < Math.min(REVEAL_MIN_PX, (e - s) * pxPerMs * 0.99))) {
             relayout();
             setScroll((s + e) / 2.0 - visibleMs() / 2);
         }
@@ -419,6 +433,11 @@ public final class TimelineView extends Pane {
     /** Altura que mostraria todas as faixas sem rolar. */
     public double neededHeight() { return RULER_H + contentHeight() + (addAudioRect() != null ? ADD_AUDIO_H + GAP + 2 : 0) + (fit ? 0 : BAR_H) + 4; }
 
+    /** Quanto as faixas cresceram (px) desde que tinham a altura {@code scale}; negativo = ficaram mais baixas. */
+    double grownSince(double scale) {
+        return project == null ? 0 : heightOf(rowsAt(rowScale)) - heightOf(rowsAt(scale));
+    }
+
     public void setOnRowScale(java.util.function.DoubleConsumer c) { onRowScale = c; }
 
     /** Quanto da tela pode ficar vazio depois do fim do vídeo: rolando até o fim da barra, o fim fica no meio. */
@@ -434,7 +453,7 @@ public final class TimelineView extends Pane {
             relayout(); // a barra de rolagem aparece
         }
         setScroll(scrollMs + ms);
-        if (ms < 0 && scrollMs <= 0 && pxPerMs <= fitPx() * 1.0001) fit();
+        if (ms < 0 && scrollMs <= 0 && isFitPx(pxPerMs, fitPx())) fit();
     }
 
     /** Onde o vídeo acaba na tela (fora da tela, um número maior que a largura). */
@@ -455,7 +474,9 @@ public final class TimelineView extends Pane {
         double w = getWidth(), h = getHeight();
         if (fit) { pxPerMs = fitPx(); scrollMs = 0; }
         boolean showBar = !fit;
-        hbar.setVisible(showBar);
+        // o vídeo ficou mais curto do que o lugar onde a tela estava: ela volta só até ainda aparecer alguma coisa
+        if (!fit && timeline != null && !dragging) scrollMs = Math.min(scrollMs, maxScroll());
+        hbar.setVisible(showBar && maxScroll() > 0); // bem afastado não há para onde rolar (o lugar da barra fica, para nada pular)
         hbar.setManaged(showBar);
         double barH = showBar ? BAR_H : 0;
         canvas.setWidth(w);
@@ -465,7 +486,7 @@ public final class TimelineView extends Pane {
         hbar.resizeRelocate(HEAD_W, h - barH, Math.max(0, w - HEAD_W - RIGHT), barH);
         if (showBar && timeline != null) {
             hbar.setMin(0);
-            hbar.setMax(maxScroll());
+            hbar.setMax(Math.max(1, maxScroll()));
             // o JavaFX divide por (máximo − mínimo): assim o pegador tem o tamanho certo e nunca enche a barra inteira
             hbar.setVisibleAmount(maxScroll() * visibleMs() / (maxScroll() + visibleMs()));
             hbar.setUnitIncrement(visibleMs() / 20);
@@ -482,16 +503,25 @@ public final class TimelineView extends Pane {
     private void buildRows() {
         rows.clear();
         if (project == null) return;
+        rows.addAll(rowsAt(rowScale));
+        // nada acima da principal: linha tracejada "+ Adicionar texto" no lugar (como no Clipchamp)
+        addTextY = nothingAbove() ? rows.get(0).h() + GAP : -1;
+        scrollY = clamp(scrollY, 0, Math.max(0, contentHeight() - rowsViewHeight()));
+    }
+
+    private boolean nothingAbove() { return project.tracks.indexOf(project.main) == project.tracks.size() - 1; }
+
+    /** As linhas com a altura de faixa {@code scale} (só a conta, não muda a tela). */
+    private List<Row> rowsAt(double scale) {
+        List<Row> rows = new ArrayList<>();
         // altura escolhida pelo usuário (a das legendas cresce menos: é só uma linha de texto)
-        double capH = Math.round(CAP_H * Math.min(rowScale, 1.5)), videoH = Math.round(VIDEO_H * rowScale),
+        double capH = Math.round(CAP_H * Math.min(scale, 1.5)), videoH = Math.round(VIDEO_H * scale),
                 audioH = Math.max(30, Math.round(videoH * LOW_RATIO)); // texto e som: pouco mais da metade do vídeo
         double y = 0;
         rows.add(new Row(null, y, capH));
         y += capH + GAP;
         List<Project.Track> tr = project.tracks;
-        // nada acima da principal: linha tracejada "+ Adicionar texto" no lugar (como no Clipchamp)
-        addTextY = tr.indexOf(project.main) < tr.size() - 1 ? -1 : y;
-        if (addTextY >= 0) y += ADD_AUDIO_H + GAP;
+        if (nothingAbove()) y += ADD_AUDIO_H + GAP; // lugar do "+ Adicionar texto"
         // faixas livres: a lista é a ordem das camadas (a de depois fica por cima), então na tela vai de trás para frente.
         // Faixa só de som ou de texto fica mais baixa; vazia abaixo da principal também.
         for (int i = tr.size() - 1; i >= 0; i--) {
@@ -502,10 +532,12 @@ public final class TimelineView extends Pane {
             rows.add(new Row(t, y, hh));
             y += hh + GAP;
         }
-        scrollY = clamp(scrollY, 0, Math.max(0, contentHeight() - rowsViewHeight()));
+        return rows;
     }
 
-    private double contentHeight() {
+    private double contentHeight() { return heightOf(rows); }
+
+    private static double heightOf(List<Row> rows) {
         if (rows.isEmpty()) return 0;
         Row last = rows.get(rows.size() - 1);
         return last.y() + last.h();
@@ -1598,6 +1630,16 @@ public final class TimelineView extends Pane {
 
     private void fire(javafx.event.EventType<MouseEvent> type, double x, double y, boolean alt) { fire(type, x, y, false, false, alt, 1); }
 
+    /** Para o autoteste: a roda do mouse em cima da timeline (notches > 0 = para a frente), com ou sem Ctrl. */
+    void wheelForTest(double x, int notches, boolean ctrl) {
+        javafx.geometry.Point2D sc = canvas.localToScene(x, RULER_H + 10);
+        for (int i = 0; i < Math.abs(notches); i++)
+            Event.fireEvent(canvas, new javafx.scene.input.ScrollEvent(javafx.scene.input.ScrollEvent.SCROLL, sc.getX(), sc.getY(), 0, 0, false, ctrl, false, false, true, false,
+                    0, notches > 0 ? 40 : -40, 0, 0, javafx.scene.input.ScrollEvent.HorizontalTextScrollUnits.NONE, 0,
+                    javafx.scene.input.ScrollEvent.VerticalTextScrollUnits.NONE, 0, 0, new PickResult(canvas, sc.getX(), sc.getY())));
+    }
+    double fitPxForTest() { return fitPx(); }
+
     javafx.scene.control.ScrollBar vbarForTest() { return vbar; }
     double scrollYForTest() { return scrollY; }
 
@@ -1881,7 +1923,7 @@ public final class TimelineView extends Pane {
         g.fillRect(0, 0, HEAD_W, RULER_H);
         g.setTextBaseline(VPos.CENTER);
         g.setFill(theme.ruler());
-        g.fillText(fit ? t("tudo") : String.format(java.util.Locale.ROOT, "zoom %.0f×", pxPerMs / fitPx()), 12, RULER_H / 2);
+        g.fillText(fit ? t("tudo") : zoomText(pxPerMs / fitPx()), 12, RULER_H / 2);
         g.setStroke(theme.rulerTick());
         g.strokeLine(0, RULER_H - 0.5, w, RULER_H - 0.5);
     }
@@ -2436,11 +2478,16 @@ public final class TimelineView extends Pane {
         g.setLineWidth(1);
     }
 
+    /** "zoom 3×"; mais longe que tudo na tela, com uma casa: "zoom 0,5×". */
+    static String zoomText(double times) {
+        return times > 0.95 ? String.format(java.util.Locale.ROOT, "zoom %.0f×", times) : String.format(java.util.Locale.getDefault(), "zoom %.1f×", times);
+    }
+
     /** Passo da régua: marcas a pelo menos ~80 px. */
     private static long niceStep(double pxPerMs) {
-        long[] steps = {40, 100, 200, 250, 500, 1000, 2000, 5000, 10000, 15000, 30000, 60000, 120000, 300000, 600000, 1800000};
+        long[] steps = {40, 100, 200, 250, 500, 1000, 2000, 5000, 10000, 15000, 30000, 60000, 120000, 300000, 600000, 1800000, 3600000, 7200000};
         for (long s : steps) if (s * pxPerMs >= 80) return s;
-        return 3600000;
+        return 18000000;
     }
 
     private static double clamp(double v, double lo, double hi) { return Math.max(lo, Math.min(hi, v)); }

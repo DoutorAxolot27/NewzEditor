@@ -1,6 +1,8 @@
 ﻿# Roda o autoteste numa area de trabalho separada do Windows: nenhuma janela dele aparece, toma a frente ou recebe o seu mouse.
 # Uso: powershell -ExecutionPolicy Bypass -File testes\autoteste-escondido.ps1 -Partes "montar,faixas"   (sem -Partes = todas)
-param([string]$Partes = "", [string]$Projeto = "exemplos\corte-simples\projeto.newz.json", [int]$Minutos = 8)
+# Varios ao mesmo tempo: de um -Nome a cada um (pasta testes\autoteste-<Nome> e area de trabalho so dele). Falha de tempo (som, quadros)
+# com outros rodando junto so conta se repetir sozinha.
+param([string]$Partes = "", [string]$Projeto = "exemplos\corte-simples\projeto.newz.json", [int]$Minutos = 8, [string]$Nome = "")
 $raiz = Split-Path $PSScriptRoot
 Add-Type -TypeDefinition @'
 using System; using System.Runtime.InteropServices;
@@ -15,10 +17,10 @@ public static class Escondido {
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
   // -1 = nao abriu; -2 = passou do tempo (pid em Pid)
   public static int Pid;
-  public static int Rodar(string comando, string pasta, uint ms) {
-    IntPtr d = CreateDesktop("newz-autoteste", IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero);
+  public static int Rodar(string comando, string pasta, uint ms, string area) {
+    IntPtr d = CreateDesktop(area, IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero);
     if (d == IntPtr.Zero) return -1;
-    var s = new SI(); s.cb = Marshal.SizeOf(typeof(SI)); s.desktop = "WinSta0\\newz-autoteste";
+    var s = new SI(); s.cb = Marshal.SizeOf(typeof(SI)); s.desktop = "WinSta0\\" + area;
     PI p;
     if (!CreateProcess(null, new System.Text.StringBuilder(comando), IntPtr.Zero, IntPtr.Zero, false, 0x08000000, IntPtr.Zero, pasta, ref s, out p)) { CloseDesktop(d); return -1; }
     Pid = p.pid;
@@ -30,13 +32,15 @@ public static class Escondido {
 }
 '@
 $env:NEWZ_AUTOTESTE_QUIETO = "1"
-$saida = Join-Path $env:TEMP "newz-autoteste-saida.txt"
-$arg = "autoteste $Projeto" + $(if ($Partes) { " --partes=$Partes" } else { "" })
+$area = "newz-autoteste" + $(if ($Nome) { "-$Nome" } else { "" })
+$pasta = if ($Nome) { "testes\autoteste-$Nome" } else { "testes" }
+$saida = Join-Path $env:TEMP "$area-saida.txt"
+$arg = "autoteste $Projeto $pasta" + $(if ($Partes) { " --partes=$Partes" } else { "" })
 # --no-daemon: o Gradle que ja esta aberto poria as janelas na sua area de trabalho
 $cmd = "cmd.exe /s /c `"`"$raiz\gradlew.bat`" --no-daemon run --console=plain -q `"--args=$arg`" > `"$saida`" 2>&1`""
 $antes = Get-Date
-$codigo = [Escondido]::Rodar($cmd, $raiz, [uint32]($Minutos * 60000))
-$r = Join-Path $raiz "testes\autoteste-resultado.txt"
+$codigo = [Escondido]::Rodar($cmd, $raiz, [uint32]($Minutos * 60000), $area)
+$r = Join-Path $raiz "$pasta\autoteste-resultado.txt"
 if ($codigo -eq -2) { Write-Output "NAO ACABOU em $Minutos min (processo $([Escondido]::Pid))" }
 elseif (-not (Test-Path $r) -or (Get-Item $r).LastWriteTime -lt $antes) { Write-Output "NAO RODOU (codigo $codigo)"; Get-Content $saida -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 25 }
 else { Get-Content $r -Encoding UTF8 | Where-Object { $_ -cmatch 'FALH|erro:|RESULTADO|TEMPO DE' }; "conferencias certas: " + @(Get-Content $r -Encoding UTF8 | Where-Object { $_ -match '\[OK\]' }).Count }

@@ -282,7 +282,7 @@ No NewzEditor (Java):
     - A música abaixa sozinha quando alguém fala.
     - Exportar só um pedaço, teste fora da pasta dos vídeos prontos, uma exportação de cada vez e aviso de falta de memória.
 
-15. **Lista de 28/12/2026 (etapas 1 e 2 FEITAS em 28/12, (56) e (57); publicadas na 0.5.0 em 29/12, (58); faltam as etapas 3 a 6, nesta ordem).** Pedidos do usuário editando na 0.4.0. Ele pediu para anotar e
+15. **Lista de 28/12/2026 (etapas 1 e 2 FEITAS em 28/12, (56) e (57); publicadas na 0.5.0 em 29/12, (58); etapa 3 FEITA em 29/12, (59), ainda não publicada; faltam as etapas 4 a 6, nesta ordem).** Pedidos do usuário editando na 0.4.0. Ele pediu para anotar e
     organizar primeiro. "Causa" = visto no código ou nos diários; "a conferir" = palpite, reproduzir antes de mexer.
 
     **Etapa 1 — Disco cheio e travadas (é o que impede de trabalhar): FEITA**
@@ -339,14 +339,19 @@ No NewzEditor (Java):
       mídia (133759)" e o item fica vermelho. Fazer: ao abrir, trocar de mídia ou recarregar, encurtar até onde o arquivo vai e avisar.
       Feito. O que está inteiro depois do fim do arquivo continua com o erro: não há o que mostrar.
 
-    **Etapa 3 — Tamanho e zoom da timeline**
-    - [ ] **3.1 Ctrl+rodinha afasta mais que "tudo na tela".** O vídeo pode ficar menor que a largura da timeline. Causa: `zoomAt` não
+    **Etapa 3 — Tamanho e zoom da timeline: FEITA**
+    - [x] **3.1 Ctrl+rodinha afasta mais que "tudo na tela".** O vídeo pode ficar menor que a largura da timeline. Causa: `zoomAt` não
       deixa passar de `fitPx()`.
-    - [ ] **3.2 A área da timeline cresce e não volta.** Causa: `rowScaleChanged` sobe a divisória quando as faixas crescem e nunca
+      Feito. Afasta até o vídeo ter um décimo da largura; passando por "tudo na tela", para nele uma volta da roda. Vale para a roda,
+      os botões e as teclas.
+    - [x] **3.2 A área da timeline cresce e não volta.** Causa: `rowScaleChanged` sobe a divisória quando as faixas crescem e nunca
       desce; `applyDividers` mexe de novo quando a janela muda de tamanho. Fazer: o tamanho que ele escolheu manda; se crescer
       sozinha, volta sozinha.
-    - [ ] **3.3 Lugar de puxar muito fino.** A divisória entre a prévia e a timeline (e as dos lados) precisa de uma área maior para
+      Feito. Havia mais duas causas: o tamanho escolhido na divisória não era guardado (a divisória das laterais, que fica por fora,
+      atendia no lugar dela), e o JavaFX repartia a altura do jeito dele quando a janela mudava (`ui/SteadySplit.java`).
+    - [x] **3.3 Lugar de puxar muito fino.** A divisória entre a prévia e a timeline (e as dos lados) precisa de uma área maior para
       pegar, uns 10 a 12 px, com o cursor certo e uma marquinha, nos três temas.
+      Feito: 12 px. A da timeline tinha 0 px de espessura (as laterais, 6).
 
     **Etapa 4 — Biblioteca**
     - [ ] **4.1 Escolher vários arquivos e arrastar todos de uma vez** para a timeline (Ctrl, Shift e Ctrl+A), entrando um depois do
@@ -365,6 +370,16 @@ No NewzEditor (Java):
     **Etapa 6 — Velocidade até 100x.** Hoje o máximo é 4x (`Project.Clip.MAX_SPEED`, `ProjectValidator`, `SpeedPanel.PRESETS`). Régua que
     continue boa de usar perto de 1x. Muda o formato (versão nova, porque o editor antigo recusa). Conferir a prévia pulando quadros,
     o som (`atempo` em cadeia; talvez mudo acima de certa velocidade) e o MP4.
+
+    **Ideia guardada (29/12/2026, fazer só quando ele pedir): abrir mais rápido e sem abrir dois.** Ele clicou, nada apareceu, achou
+    estranho e abriu de novo. No diário daquele momento: programa aberto às 10:52:29 e a janela ainda montando às 10:53:03, uns 35 s,
+    com o computador carregado (dois Minecraft de teste e um vídeo sendo gerado). Falta medir com o computador livre.
+    - [ ] **Mostrar na hora do clique que está abrindo.** Hoje não aparece nada até a janela inteira ficar pronta (`EditorApp.start`).
+    - [ ] **Abrir de novo traz a janela que já está aberta,** em vez de abrir outro editor. Hoje não há nenhuma trava para isso.
+      Cuidado para não atrapalhar `validar`, `exportar`, o autoteste, nem o programa baixado junto com o do código.
+    - [ ] **Tirar o que atrasa.** Visto em `travadas.log`: ler o CSS inteiro e carregar as classes dos .jar enquanto monta a tela toda do
+      editor, mesmo quando só o menu inicial vai aparecer. O Java que vai no programa está sem o arquivo de classes prontas (CDS,
+      `classes.jsa`). A conferir: quanto se ganha gerando esse arquivo e montando o editor só quando um projeto abre.
 
     **Depois da versão 1.0 (nesta ordem):** vídeo de apresentação; Mac e Linux; celular. Ele quer os ports junto com a 1.0 ou logo
     depois. Hoje presos ao Windows: `ajudantes/SomDoPC.cs`, `WindowChrome`, fontes e emoji do Windows, o instalador e o ffmpeg que vai junto.

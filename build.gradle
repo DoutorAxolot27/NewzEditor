@@ -38,6 +38,7 @@ tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 
 tasks.named('test') {
     useJUnitPlatform()
+    maxParallelForks = Math.max(1, Runtime.runtime.availableProcessors().intdiv(3)) // várias classes por vez
     systemProperty 'newz.root', rootDir.absolutePath
     systemProperty 'newz.idioma', 'pt'
     systemProperty 'newz.semPreferencias', 'true' // as pastas que você escolheu nas Configurações não entram nos testes

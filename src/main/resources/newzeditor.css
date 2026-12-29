@@ -262,7 +262,6 @@
 .tab-pane > .tab-content-area { -fx-background-color: -superficie; }
 
 .split-pane { -fx-background-color: -fundo; -fx-padding: 0; }
-.split-pane > .split-pane-divider { -fx-background-color: -borda; -fx-padding: 0 1 0 0; }
 .scroll-pane, .scroll-pane > .viewport { -fx-background-color: transparent; }
 /* janela menor (exportar): a área que rola é a janela inteira, então é ela que pinta o fundo */
 .scroll-pane.janela-menor { -fx-background-color: -fundo; }
@@ -332,8 +331,14 @@
 .tab-pane.lateral > .tab-content-area { -fx-background-radius: 10; }
 .area-previa { -fx-background-color: -fundo; }
 .area-previa > .video { -fx-background-radius: 8; }
-.split-pane:horizontal > .split-pane-divider { -fx-background-color: -fundo; -fx-padding: 0 3 0 3; }
-.split-pane:vertical > .split-pane-divider { -fx-background-color: -fundo; -fx-padding: 3 0 3 0; }
+/* divisórias de puxar: 12 px de espessura. O JavaFX usa o espaço dos LADOS como espessura também na divisória deitada
+   (com "3 0 3 0" ela tinha 0 px e quase não dava para pegar) */
+.split-pane > .split-pane-divider { -fx-background-color: -fundo; -fx-padding: 0 6 0 6; }
+.split-pane > .split-pane-divider > .horizontal-grabber, .split-pane > .split-pane-divider > .vertical-grabber { -fx-background-color: -texto-2; -fx-background-radius: 2; -fx-opacity: 0.6; }
+.split-pane > .split-pane-divider > .horizontal-grabber { -fx-padding: 20 1.5 20 1.5; }
+.split-pane > .split-pane-divider > .vertical-grabber { -fx-padding: 1.5 20 1.5 20; }
+.split-pane > .split-pane-divider:hover > .horizontal-grabber, .split-pane > .split-pane-divider:hover > .vertical-grabber,
+.split-pane > .split-pane-divider:pressed > .horizontal-grabber, .split-pane > .split-pane-divider:pressed > .vertical-grabber { -fx-background-color: -destaque-claro; -fx-opacity: 1; }
 .split-pane { -fx-padding: 0 0 6 0; }
 .button.tocar { -fx-min-width: 36; -fx-min-height: 36; -fx-max-width: 36; -fx-max-height: 36; }
 .barra { -fx-background-color: -fundo; -fx-border-color: transparent; }

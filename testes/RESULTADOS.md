@@ -1,5 +1,26 @@
 # Resultados dos testes
 
+## 29/12/2026 (59): tamanho e zoom da timeline (etapa 3 da lista de 28/12)
+
+Medido na janela de verdade, com a mesma prova antes e depois:
+
+| O quê | Antes | Agora |
+| --- | --- | --- |
+| Ctrl+roda para trás com tudo na tela | não afastava (100% da largura) | afasta até o vídeo ter 10% da largura |
+| Área da timeline com as faixas no máximo e de volta | 318 → 744 → 743 px (não voltava) | 312 → 738 → 312 px |
+| 8 faixas que não cabem, 10% mais altas | a área crescia 104 px | cresce 26 px |
+| Tamanho escolhido na divisória, depois de a janela mudar e voltar | 673 → 849 px | 242 → 242 px |
+| Espessura da divisória da timeline | 0 px | 12 px, com marquinha |
+| Espessura das laterais | 6 px, sem marquinha | 12 px, com marquinha |
+
+**Causas achadas.** O JavaFX usa o espaço dos lados como espessura também na divisória deitada: com o estilo antigo, ela tinha 0 px. A altura escolhida não era guardada, porque a divisória das laterais, que fica por fora, atendia no lugar dela. E o JavaFX repartia a altura do jeito dele quando a janela mudava de tamanho.
+
+**Mudou junto.** Item solto num lugar que já aparece não faz mais a tela pular. Projeto aberto pela primeira vez mostra tudo, e não o zoom do projeto anterior (esta parte não tem prova automática).
+
+**Testes.** 278 automáticos, 0 falhas (2 novos). Autoteste completo: 672 conferências certas, 0 falhas, com a parte nova `tamanho`.
+
+**Testes mais rápidos.** Os automáticos rodam várias classes por vez (1min31; em fila, uns 4min40). O autoteste escondido aceita `-Nome`, e o completo pode ir em três grupos ao mesmo tempo (2min26).
+
 ## 29/12/2026 (58): versão 0.5.0 para baixar
 
 Leva as etapas 1 e 2 da lista de 28/12 (disco e travadas; timeline). O formato do projeto continua o v15.

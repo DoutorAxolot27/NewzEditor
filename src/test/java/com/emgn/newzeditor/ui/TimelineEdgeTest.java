@@ -42,4 +42,29 @@ class TimelineEdgeTest {
         assertEquals(1, TimelineView.clapOpen(1000), "longe do corte: aberta");
         assertEquals(1, TimelineView.clapOpen(-1));
     }
+
+    @Test
+    void zoomPassaDeTudoNaTelaEParaNele() {
+        double fit = 0.02;
+        assertEquals(fit * 0.8, TimelineView.nextZoom(fit, 0.8, fit), 1e-9, "com tudo na tela, dá para afastar mais");
+        assertEquals(fit, TimelineView.nextZoom(fit * 1.1, 0.8, fit), "de perto para longe: para em tudo na tela");
+        assertEquals(fit, TimelineView.nextZoom(fit * 0.9, 1.25, fit), "de longe para perto: também");
+        assertEquals(fit, TimelineView.nextZoom(fit * 1.25, 1 / 1.25, fit), "cai bem em cima dele");
+        double px = fit;
+        for (int i = 0; i < 60; i++) px = TimelineView.nextZoom(px, 0.8, fit);
+        assertEquals(fit * TimelineView.MIN_ZOOM, px, 1e-9, "para em um décimo da largura");
+        for (int i = 0; i < 60; i++) px = TimelineView.nextZoom(px, 1.25, fit);
+        assertEquals(2.0, px, 1e-9, "e no máximo de perto");
+        // o vídeo mudou de tamanho e o zoom ficou fora dos limites: afastar nunca aproxima, aproximar nunca afasta
+        assertEquals(fit * 0.05, TimelineView.nextZoom(fit * 0.05, 0.8, fit), 1e-9);
+        assertEquals(2.4, TimelineView.nextZoom(2.4, 1.25, 2.4), 1e-9, "vídeo de 1 s numa tela larga");
+        assertEquals(2.4, TimelineView.nextZoom(2.4 * 0.8, 1.25, 2.4), 1e-9, "e dá para voltar a tudo na tela");
+    }
+
+    @Test
+    void textoDoZoom() {
+        assertEquals("zoom 3×", TimelineView.zoomText(3.1));
+        assertEquals("zoom 1×", TimelineView.zoomText(1));
+        assertEquals("zoom 0.5×", TimelineView.zoomText(0.512).replace(',', '.'));
+    }
 }

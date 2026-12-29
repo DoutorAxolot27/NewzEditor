@@ -52,7 +52,7 @@ final class AutoTest {
 
     /** As partes, na ordem em que rodam. */
     static final List<String> PARTS = List.of("tocar", "ia", "marcadores", "som", "posicao", "desfoque", "visual", "telacheia", "velocidade",
-            "faixas", "montar", "camadas", "biblioteca", "blocos", "diferente", "cores", "zoom", "fala", "modelos", "texto", "audios", "projeto", "espaco", "exportar", "janelas", "telapequena");
+            "faixas", "montar", "tamanho", "camadas", "biblioteca", "blocos", "diferente", "cores", "zoom", "fala", "modelos", "texto", "audios", "projeto", "espaco", "exportar", "janelas", "telapequena");
     /** Pedidas em --partes= (vazio = todas). */
     static List<String> only = List.of();
     private final java.util.ArrayDeque<String> todo = new java.util.ArrayDeque<>();
@@ -89,6 +89,7 @@ final class AutoTest {
             case "velocidade" -> this::phaseSpeed;
             case "faixas" -> this::phaseF;
             case "montar" -> this::assembleTest;
+            case "tamanho" -> this::sizeTest;
             case "camadas" -> () -> layersTest(this::nextPart);
             case "biblioteca" -> () -> { testMusic(); namesTest(); linkedFoldersTest(() -> libraryDropTest(() -> gifTest(() -> previewBeforeTest(this::nextPart)))); };
             case "blocos" -> () -> blocksTest(() -> shiftVolumeTest(this::nextPart));
@@ -2147,8 +2148,10 @@ final class AutoTest {
         press(KeyCode.EQUALS);
         check(!tv.isFit() && Math.abs(tv.pxPerMs() - px0 * 1.5) < px0 * 0.01, "= aproxima a timeline (1,5×)");
         press(KeyCode.MINUS);
+        check(tv.isFit(), "− afasta e para em tudo na tela");
         press(KeyCode.MINUS);
-        check(tv.isFit(), "− afasta até mostrar tudo (não passa disso)");
+        check(!tv.isFit() && tv.pxPerMs() < px0 * 0.7, "− de novo afasta mais que isso");
+        tv.fit();
         press(KeyCode.EQUALS);
         press(KeyCode.EQUALS);
         press(KeyCode.Z, "shift");
@@ -2725,6 +2728,222 @@ final class AutoTest {
                 });
             });
         });
+    }
+
+    /** Tamanho e zoom: afastar além de "tudo na tela", área que cresce com as faixas e volta, divisórias fáceis de pegar. */
+    private void sizeTest() {
+        line("");
+        line("TAMANHO: zoom além de tudo na tela, altura da timeline e divisórias");
+        TimelineView tv = app.timelineView;
+        tv.fit();
+        double fit = tv.pxPerMs(), right = tv.rightEdgeForTest(), wide = right - TimelineView.HEAD_W, x = TimelineView.HEAD_W + wide / 2;
+        tv.wheelForTest(x, -2, true);
+        double part = (tv.endXForTest() - TimelineView.HEAD_W) / wide;
+        check(part < 0.7 && !tv.isFit() && tv.scrollForTest() == 0, String.format(java.util.Locale.ROOT, "Ctrl+roda para trás, com tudo na tela: o vídeo fica menor que a timeline (%.0f%% da largura)", part * 100));
+        after(300, () -> {
+            shot("prova-zoom-afastado.png");
+            after(300, () -> {
+                tv.wheelForTest(x, -1, false);
+                tv.wheelForTest(x, 1, false);
+                check(Math.abs(tv.pxPerMs() - fit * 0.64) < fit * 0.001, "rolar para os lados não muda o zoom");
+                String kept = tv.zoomState();
+                tv.fit();
+                tv.restoreZoom(kept);
+                check(Math.abs(tv.pxPerMs() - fit * 0.64) < fit * 0.001, "o zoom afastado volta igual quando o projeto abre de novo (" + kept + ")");
+                // solta um vídeo no vazio que sobrou à direita
+                Project.Media m = app.project.media.get(0);
+                double free = right - 200;
+                TimelineView.Drop d = tv.dropAt(free, tv.yOf(null), Project.TrackKind.VIDEO, false, 12000);
+                String put = app.dropMedia(new EditorApp.Dragged(m, List.of(), false, Project.TrackKind.VIDEO, false, 12000, "t"), d);
+                Project.Clip there = put == null ? null : app.project.clip(put);
+                check(there != null && Math.abs(tv.xOf(there.timelineStartMs) - free) < 2 && Math.abs(tv.pxPerMs() - fit * 0.64) < fit * 0.001,
+                        "vídeo solto no espaço vazio: fica onde caiu e a tela não muda (" + (there == null ? "não entrou" : Math.round(tv.xOf(there.timelineStartMs)) + " de " + Math.round(free)) + " px)");
+                app.undo();
+                tv.wheelForTest(x, -40, true);
+                double least = (tv.endXForTest() - TimelineView.HEAD_W) / wide;
+                check(least > 0.05 && least < 0.15, String.format(java.util.Locale.ROOT, "rodando muito, para em um décimo da largura (%.0f%%)", least * 100));
+                int steps = 0;
+                while (!tv.isFit() && steps++ < 40) tv.wheelForTest(x, 1, true);
+                check(tv.isFit() && Math.abs(tv.pxPerMs() - fit) < fit * 0.001, "voltando, para em tudo na tela (" + steps + " voltas da roda)");
+                tv.wheelForTest(x, 1, true);
+                check(tv.pxPerMs() > fit * 1.2, "e mais uma volta aproxima");
+                tv.wheelForTest(x, -1, true);
+                check(tv.isFit(), "afastando de perto, também para em tudo na tela");
+                sizeAreaTest();
+            });
+        });
+    }
+
+    private double areaHeight() { return app.vsplit.getItems().get(1).getBoundsInParent().getHeight(); }
+
+    /** Segura a divisória e arrasta dy (ou dx) pixels, como o mouse. */
+    private void dragDivider(javafx.scene.Node divider, double dx, double dy) {
+        javafx.geometry.Bounds b = divider.localToScene(divider.getLayoutBounds());
+        double x = b.getCenterX(), y = b.getCenterY();
+        for (int i = 0; i <= 7; i++) {
+            var type = i == 0 ? javafx.scene.input.MouseEvent.MOUSE_PRESSED : i == 7 ? javafx.scene.input.MouseEvent.MOUSE_RELEASED : javafx.scene.input.MouseEvent.MOUSE_DRAGGED;
+            double at = Math.min(i, 6) / 6.0, px = x + dx * at, py = y + dy * at;
+            javafx.event.Event.fireEvent(divider, new javafx.scene.input.MouseEvent(type, px, py, px, py, javafx.scene.input.MouseButton.PRIMARY, 1,
+                    false, false, false, false, i != 7, false, false, true, false, i == 0, new javafx.scene.input.PickResult(divider, px, py)));
+        }
+    }
+
+    private static List<javafx.scene.Node> dividers(javafx.scene.control.SplitPane sp) {
+        return sp.getChildrenUnmodifiable().stream().filter(n -> n.getStyleClass().contains("split-pane-divider")).toList();
+    }
+
+    private void sizeAreaTest() {
+        TimelineView tv = app.timelineView;
+        app.edit("teste: muitas faixas", () -> {
+            for (int i = 0; i < 6; i++) {
+                Project.Track t = new Project.Track();
+                t.id = "cheia" + i;
+                t.kind = Project.TrackKind.ANY;
+                t.clips.add(TextRenderer.newTextClip("tx" + i, 500, 2000, "texto " + i));
+                app.project.tracks.add(t);
+            }
+        });
+        after(400, () -> {
+            double h0 = areaHeight();
+            tv.setRowScale(1.1);
+            after(400, () -> {
+                double little = areaHeight();
+                check(little - h0 < 60, "8 faixas que não cabem, 10% mais altas: a área cresce só um pouco (" + Math.round(h0) + " → " + Math.round(little) + " px)");
+                for (int i = 0; i < 20; i++) tv.setRowScale(1.1 + i * 0.1); // puxando a régua depressa
+                after(500, () -> {
+                    double tall = areaHeight(), all = app.vsplit.getHeight();
+                    check(tall > h0 + 30 && tall <= all * 0.76, "faixas no máximo: a área cresce até três quartos (" + Math.round(h0) + " → " + Math.round(tall) + " de " + Math.round(all) + " px)");
+                    double wh = app.stage.getHeight();
+                    app.chrome.setMaximized(false);
+                    after(500, () -> {
+                        app.chrome.setMaximized(true);
+                        after(700, () -> {
+                            check(Math.abs(app.stage.getHeight() - wh) < 2 && Math.abs(areaHeight() - tall) < 3, "a janela mudou de tamanho e voltou: a área continua igual (" + Math.round(areaHeight()) + " px)");
+                            for (int i = 20; i >= 0; i--) tv.setRowScale(1.0 + i * 0.1);
+                            after(500, () -> {
+                                check(Math.abs(areaHeight() - h0) < 2, "faixas de volta à altura normal: a área volta sozinha (" + Math.round(areaHeight()) + " px, era " + Math.round(h0) + ")");
+                                sizeChosenTest();
+                            });
+                        });
+                    });
+                });
+            });
+        });
+    }
+
+    /** O tamanho que você escolheu na divisória manda. */
+    private void sizeChosenTest() {
+        TimelineView tv = app.timelineView;
+        double before = areaHeight();
+        javafx.scene.Node bar = dividers(app.vsplit).get(0);
+        dragDivider(bar, 0, 70);
+        after(400, () -> {
+            double mine = areaHeight();
+            check(Math.abs(before - mine - 70) < 3, "puxar a divisória 70 px para baixo (" + Math.round(before) + " → " + Math.round(mine) + " px)");
+            tv.setRowScale(1.5);
+            after(400, () -> {
+                double grown = areaHeight();
+                dragDivider(bar, 0, 0); // só um clique nela
+                after(200, () -> {
+                    tv.setRowScale(1.0);
+                    after(400, () -> {
+                        check(grown > mine + 10 && Math.abs(areaHeight() - mine) < 2, "faixas altas e de volta: a área volta ao tamanho que eu escolhi, mesmo com um clique na divisória no meio ("
+                                + Math.round(mine) + " → " + Math.round(grown) + " → " + Math.round(areaHeight()) + " px)");
+                        app.chrome.setMaximized(false);
+                        after(500, () -> {
+                            app.chrome.setMaximized(true);
+                            after(700, () -> {
+                                check(Math.abs(areaHeight() - mine) < 3, "a janela mudou de tamanho: continua o que eu escolhi (" + Math.round(areaHeight()) + " px)");
+                                tv.setRowScale(2.0);
+                                after(400, () -> {
+                                    dragDivider(bar, 0, 60);
+                                    after(300, () -> {
+                                        double last = areaHeight();
+                                        tv.setRowScale(1.0);
+                                        after(400, () -> {
+                                            check(Math.abs(areaHeight() - last) < 2, "escolhi o tamanho com as faixas altas: baixar as faixas não mexe nele (" + Math.round(last) + " → " + Math.round(areaHeight()) + " px)");
+                                            dragDivider(bar, 0, -2000);
+                                            after(300, () -> biggestTest(bar, areaHeight(), before));
+                                        });
+                                    });
+                                });
+                            });
+                        });
+                    });
+                });
+            });
+        });
+    }
+
+    /** A maior timeline que a divisória deixa: também fica quando a janela muda de tamanho. */
+    private void biggestTest(javafx.scene.Node bar, double most, double before) {
+        app.chrome.setMaximized(false);
+        after(500, () -> {
+            app.chrome.setMaximized(true);
+            after(700, () -> {
+                check(Math.abs(areaHeight() - most) < 3, "a maior timeline possível (" + Math.round(most) + " de " + Math.round(app.vsplit.getHeight()) + " px) fica igual quando a janela muda e volta (" + Math.round(areaHeight()) + ")");
+                dragDivider(bar, 0, areaHeight() - before);
+                after(300, () -> dividerTest(new java.util.ArrayDeque<>(List.of(Theme.Look.values())), app.theme.look(), app.theme.dark()));
+            });
+        });
+    }
+
+    /** As divisórias em cada tema, claro e escuro: grossas o bastante, com a marquinha à vista e o cursor de puxar. */
+    private void dividerTest(java.util.ArrayDeque<Theme.Look> looks, Theme.Look was, boolean wasDark) {
+        Theme.Look look = looks.poll();
+        if (look == null) {
+            app.theme.setLook(was);
+            if (app.theme.dark() != wasDark) app.theme.setDark(wasDark);
+            app.applyTheme();
+            after(300, this::nextPart);
+            return;
+        }
+        app.theme.setLook(look);
+        app.theme.setDark(true);
+        app.applyTheme();
+        after(500, () -> {
+            checkDividers(look + " escuro");
+            shot("prova-divisorias-" + look.name().toLowerCase(java.util.Locale.ROOT) + "-escuro.png");
+            after(400, () -> {
+                app.theme.setDark(false);
+                app.applyTheme();
+                after(500, () -> {
+                    checkDividers(look + " claro");
+                    shot("prova-divisorias-" + look.name().toLowerCase(java.util.Locale.ROOT) + "-claro.png");
+                    after(400, () -> dividerTest(looks, was, wasDark));
+                });
+            });
+        });
+    }
+
+    private void checkDividers(String theme) {
+        List<String> bad = new ArrayList<>(), sizes = new ArrayList<>();
+        for (javafx.scene.control.SplitPane sp : List.of(app.hsplit, app.vsplit)) {
+            boolean side = sp == app.hsplit;
+            List<javafx.scene.Node> all = dividers(sp);
+            if (all.size() != (side ? 2 : 1)) bad.add("faltam divisórias");
+            for (javafx.scene.Node n : all) {
+                double thick = side ? n.getLayoutBounds().getWidth() : n.getLayoutBounds().getHeight();
+                sizes.add(Math.round(thick) + " px");
+                if (thick < 10) bad.add((side ? "lateral" : "da timeline") + " com " + Math.round(thick) + " px");
+                // na beirada dela ainda é ela que o mouse pega
+                javafx.geometry.Bounds b = n.localToScene(n.getLayoutBounds());
+                for (double at : new double[]{1.5, thick - 1.5}) {
+                    javafx.scene.Node hit = side ? pickAt(b.getMinX() + at, b.getCenterY() + 60) : pickAt(b.getCenterX() + 120, b.getMinY() + at);
+                    if (!inside(hit, n)) bad.add("o mouse não pega a " + (side ? "lateral" : "da timeline") + " a " + at + " px");
+                }
+                if (n.getCursor() != (side ? javafx.scene.Cursor.H_RESIZE : javafx.scene.Cursor.V_RESIZE)) bad.add("cursor " + n.getCursor());
+                javafx.scene.layout.Region mark = (javafx.scene.layout.Region) ((javafx.scene.Parent) n).getChildrenUnmodifiable().get(0);
+                double w = mark.getWidth(), h = mark.getHeight();
+                if (Math.max(w, h) < 20 || Math.min(w, h) < 2 || mark.getBackground() == null) { bad.add("sem marquinha"); continue; }
+                var ink = (javafx.scene.paint.Color) mark.getBackground().getFills().get(0).getFill();
+                var back = (javafx.scene.paint.Color) ((javafx.scene.layout.Region) n).getBackground().getFills().get(0).getFill();
+                double c = contrast(back.interpolate(ink, mark.getOpacity()), back);
+                sizes.set(sizes.size() - 1, sizes.get(sizes.size() - 1) + String.format(java.util.Locale.ROOT, " (contraste %.1f)", c));
+                if (c < 2) bad.add(String.format(java.util.Locale.ROOT, "marquinha apagada: contraste %.1f", c));
+            }
+        }
+        check(bad.isEmpty(), theme + ": divisórias " + String.join(", ", sizes) + (bad.isEmpty() ? "" : " — " + bad));
     }
 
     /** Vídeo que passa do fim do arquivo, vindo de fora (como uma IA que errou a conta). */
@@ -4501,10 +4720,15 @@ final class AutoTest {
             }
             if (!seen) continue;
             if (back == null) back = behind instanceof javafx.scene.paint.Color c ? c : javafx.scene.paint.Color.WHITE;
-            double a = light(ink), b = light(back), ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+            double ratio = contrast(ink, back);
             if (ratio < 3) bad.add(String.format(java.util.Locale.ROOT, "\"%s\" (%.1f)", x.getText().length() > 24 ? x.getText().substring(0, 24) : x.getText(), ratio));
         }
         return bad;
+    }
+
+    private static double contrast(javafx.scene.paint.Color x, javafx.scene.paint.Color y) {
+        double a = light(x), b = light(y);
+        return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
     }
 
     private static double light(javafx.scene.paint.Color c) {

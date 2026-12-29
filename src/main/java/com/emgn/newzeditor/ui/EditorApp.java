@@ -124,8 +124,10 @@ public final class EditorApp extends Application {
     String lastSelection = "clip";
 
     // janela em 4 áreas: biblioteca | prévia | detalhes, e a timeline embaixo
-    final SplitPane hsplit = new SplitPane();
-    final SplitPane vsplit = new SplitPane();
+    final SteadySplit hsplit = new SteadySplit();
+    final SteadySplit vsplit = new SteadySplit();
+    /** A linha dos botões em cima da timeline. */
+    private HBox timelineHead;
     Node libraryPane, previewPane, detailsPane;
     /** No autoteste as teclas não usam as suas trocas (começam no padrão). */
     Shortcuts keys;
@@ -282,10 +284,15 @@ public final class EditorApp extends Application {
         vsplit.setOrientation(javafx.geometry.Orientation.VERTICAL);
         vsplit.getItems().setAll(previewPane, timelinePane);
         // tamanhos: só guarda quando VOCÊ arrasta um divisor; quando a janela muda de tamanho, volta ao que você deixou
+        if (!autotest) {
+            timelinePx = PREFS.getDouble("pxTimeline", -1);
+            timelineGrown = PREFS.getDouble("pxTimelineCresceu", 0);
+            timelineScale = PREFS.getDouble("alturaFaixasBase", timelineView.rowScale());
+        }
         watchDividerDrag(hsplit, this::saveSideWidths);
         watchDividerDrag(vsplit, this::saveTimelineHeight);
-        hsplit.widthProperty().addListener((o, a, b) -> { if (!draggingDivider) applyDividers(); });
-        vsplit.heightProperty().addListener((o, a, b) -> { if (!draggingDivider) applyDividers(); });
+        hsplit.setPlace(() -> { if (!draggingDivider) applySideWidths(); });
+        vsplit.setPlace(() -> { if (!draggingDivider) applyTimelineHeight(); });
         layoutTopRow();
         root.setLeft(buildLeftRail());
         root.setRight(buildRightRail());
@@ -790,36 +797,79 @@ public final class EditorApp extends Application {
 
     /** Você está arrastando um divisor agora (aí a janela não repõe os tamanhos guardados). */
     private boolean draggingDivider;
+    /** Onde estava a divisória que você apertou: um clique sem arrastar não escolhe tamanho nenhum. */
+    private double[] dividerFrom;
+    private SplitPane dividerOf;
 
     /** Guarda o tamanho quando você solta um divisor que arrastou (e só aí). */
     private void watchDividerDrag(SplitPane sp, Runnable save) {
+        // a divisória da timeline fica dentro do painel das laterais: cada um só cuida das suas (antes a de fora
+        // atendia as duas, e a altura da timeline não era guardada)
         sp.addEventFilter(javafx.scene.input.MouseEvent.MOUSE_PRESSED, e -> {
             for (Node n = e.getPickResult().getIntersectedNode(); n != null && n != sp; n = n.getParent())
-                if (n.getStyleClass().contains("split-pane-divider")) { draggingDivider = true; return; }
+                if (n.getStyleClass().contains("split-pane-divider") && n.getParent() == sp) { draggingDivider = true; dividerOf = sp; dividerFrom = sp.getDividerPositions(); return; }
         });
         sp.addEventFilter(javafx.scene.input.MouseEvent.MOUSE_RELEASED, e -> {
-            if (!draggingDivider) return;
+            if (!draggingDivider || dividerOf != sp) return;
             draggingDivider = false;
-            if (!AutoTest.running) save.run();
+            if (!java.util.Arrays.equals(dividerFrom, sp.getDividerPositions())) save.run();
         });
     }
 
     private void saveSideWidths() {
         boolean lib = hsplit.getItems().contains(libraryPane), det = hsplit.getItems().contains(detailsPane);
         double w = hsplit.getWidth();
-        if (w <= 200) return;
+        if (w <= 200 || AutoTest.running) return;
         double[] pos = hsplit.getDividerPositions();
         if (lib && pos.length > 0) PREFS.putDouble("pxBiblioteca", pos[0] * w);
         if (det && pos.length > 0) PREFS.putDouble("pxDetalhes", (1 - pos[pos.length - 1]) * w);
     }
 
+    /**
+     * Altura (px) que você escolheu para a área da timeline (-1 = a padrão) e a altura das faixas naquela hora. Faixas mais altas
+     * que isso fazem a área crescer {@link #timelineGrown} px; voltando, ela volta ao tamanho escolhido.
+     */
+    private double timelinePx = -1, timelineGrown, timelineScale = 1;
+
     private void saveTimelineHeight() {
         double h = vsplit.getHeight();
-        if (h > 200 && vsplit.getDividers().size() == 1) PREFS.putDouble("pxTimeline", (1 - vsplit.getDividerPositions()[0]) * h);
+        if (h <= 200 || vsplit.getDividers().size() != 1) return;
+        timelinePx = (1 - vsplit.getDividerPositions()[0]) * h;
+        timelineGrown = 0;
+        timelineScale = timelineView.rowScale();
+        keepTimelineHeight();
+    }
+
+    private void keepTimelineHeight() {
+        if (AutoTest.running) return;
+        if (timelinePx > 0) PREFS.putDouble("pxTimeline", timelinePx);
+        PREFS.putDouble("pxTimelineCresceu", timelineGrown);
+        PREFS.putDouble("alturaFaixasBase", timelineScale);
+    }
+
+    /** A altura escolhida, sem o que cresceu por causa das faixas. */
+    private double chosenTimeline(double hh) {
+        double usual = hh < 560 ? 0.56 : hh < 720 ? 0.62 : 0.68; // tela baixa: mais espaço para as faixas
+        double t = AutoTest.running ? usual : PREFS.getDouble("divTimeline", usual);
+        return timelinePx > 0 ? timelinePx : (1 - (t < 0.2 || t > 0.9 ? 0.68 : t)) * hh;
+    }
+
+    private void applyTimelineHeight() {
+        double hh = vsplit.getHeight();
+        if (hh <= 0 || vsplit.getDividers().size() != 1) return;
+        double chosen = chosenTimeline(hh);
+        // crescer sozinha vai até três quartos; o tamanho escolhido por você pode passar disso
+        double px = timelineGrown > 0 ? Math.max(chosen, Math.min(chosen + timelineGrown, hh * 0.75)) : chosen;
+        vsplit.setDividerPositions(Math.max(0.1, Math.min(0.9, 1 - px / hh)));
     }
 
     /** Põe os divisores onde você deixou da última vez. */
     private void applyDividers() {
+        applySideWidths();
+        applyTimelineHeight();
+    }
+
+    private void applySideWidths() {
         boolean lib = hsplit.getItems().contains(libraryPane), det = hsplit.getItems().contains(detailsPane);
         // o autoteste sempre parte das larguras padrão (não das que o usuário deixou)
         double l = AutoTest.running ? 0.17 : PREFS.getDouble("divEsquerda", 0.17), r = AutoTest.running ? 0.74 : PREFS.getDouble("divDireita", 0.74);
@@ -836,11 +886,6 @@ public final class EditorApp extends Application {
         if (lib && det) hsplit.setDividerPositions(l, r);
         else if (lib) hsplit.setDividerPositions(l);
         else if (det) hsplit.setDividerPositions(r);
-        double hh = vsplit.getHeight(), usual = hh > 0 && hh < 560 ? 0.56 : hh > 0 && hh < 720 ? 0.62 : 0.68; // tela baixa: mais espaço para as faixas
-        double t = AutoTest.running ? usual : PREFS.getDouble("divTimeline", usual);
-        double tpx = AutoTest.running ? -1 : PREFS.getDouble("pxTimeline", -1);
-        if (tpx > 0 && hh > 200) t = Math.max(0.2, Math.min(0.9, 1 - tpx / hh));
-        if (vsplit.getDividers().size() == 1) vsplit.setDividerPositions(t < 0.2 || t > 0.9 ? 0.68 : t);
     }
 
     void togglePane(String pref) {
@@ -1101,6 +1146,7 @@ public final class EditorApp extends Application {
         StackPane.setAlignment(right, Pos.CENTER_RIGHT);
         for (StackPane side : List.of(leftSide, rightSide)) HBox.setHgrow(side, Priority.ALWAYS);
         HBox head = new HBox(8, leftSide, transport, rightSide);
+        timelineHead = head;
         head.setAlignment(Pos.CENTER);
         head.setPadding(new Insets(6, 10, 4, 10));
         // (a linha não exige largura: assim nunca empurra a biblioteca e os detalhes; o que não cabe some antes)
@@ -1132,18 +1178,18 @@ public final class EditorApp extends Application {
         return box;
     }
 
-    /** Faixas mudaram de altura: lembra, acerta a régua e, se as faixas não cabem, sobe a divisória (até 75% da altura). */
+    /** Faixas mudaram de altura: lembra, acerta a régua e, se elas não cabem, a área cresce só o que elas cresceram (e volta com elas). */
     private void rowScaleChanged(double s) {
         if (!AutoTest.running) PREFS.putDouble("alturaFaixas", s);
         if (Math.abs(rowHeight.getValue() - s) > 1e-6) rowHeight.setValue(s);
         setStatus(t("Altura das faixas: {0}%", Math.round(s * 100)));
-        javafx.application.Platform.runLater(() -> {
-            double extra = timelineView.neededHeight() - timelineView.getHeight();
-            if (extra <= 1 || vsplit.getDividers().size() != 1 || vsplit.getHeight() <= 0) return;
-            double pos = vsplit.getDividerPositions()[0];
-            double next = Math.max(0.25, pos - extra / vsplit.getHeight());
-            if (next < pos) vsplit.setDividerPositions(next);
-        });
+        double hh = vsplit.getHeight();
+        if (hh <= 0 || project == null) return;
+        // o que falta para caber todas (contando a linha dos botões e a divisória), mas nunca mais do que as faixas cresceram
+        double missing = timelineView.neededHeight() + timelineHead.getHeight() + 14 - chosenTimeline(hh);
+        timelineGrown = Math.max(0, Math.min(missing, timelineView.grownSince(timelineScale)));
+        applyTimelineHeight();
+        keepTimelineHeight();
     }
 
     private Button iconText(String text, String tip, String shortcut) {
@@ -4862,7 +4908,7 @@ public final class EditorApp extends Application {
     private void restoreZoomSoon() {
         if (AutoTest.running || file == null) return;
         String z = PREFS.node("zoom").get(zoomKey(file), null);
-        if (z == null) return;
+        if (z == null) { timelineView.fit(); return; } // projeto novo: mostra tudo, e não o zoom do projeto anterior
         Path f = file;
         javafx.animation.PauseTransition p = new javafx.animation.PauseTransition(javafx.util.Duration.millis(layoutReady ? 50 : 1400));
         p.setOnFinished(e -> { if (f.equals(file)) timelineView.restoreZoom(z); });
