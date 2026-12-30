@@ -259,10 +259,11 @@ final class AudioPanel {
         if (v > 0) beforeMute = v;
         Project.Track tr = app.project == null ? null : app.project.trackOf(c);
         double tv = tr == null || tr.volume == null ? 1 : tr.volume;
-        see(totalNote, tr != null && (tr.muted || Math.abs(tv - 1) > 0.0005));
+        see(totalNote, tr != null && (tr.muted || Math.abs(tv - 1) > 0.0005 || c.tooFastForSound()));
         if (totalNote.isVisible()) {
             String name = tr.id.toUpperCase(java.util.Locale.ROOT);
-            totalNote.setText(tr.muted ? t("A faixa {0} está muda: este trecho não toca.", name)
+            totalNote.setText(c.tooFastForSound() ? t("A {0} este trecho fica sem som (só até {1} ele toca).", TimelineView.speedLabel(c.speed()), TimelineView.speedLabel(Project.Clip.MAX_SOUND_SPEED))
+                    : tr.muted ? t("A faixa {0} está muda: este trecho não toca.", name)
                     : t("Com o volume da faixa {0} ({1}), fica {2} no total.", name, Decibels.label(tv), Decibels.label(tv * v)));
         }
         mute.setGraphic(Icons.icon(v == 0 ? Icons.MUTED : Icons.VOLUME));

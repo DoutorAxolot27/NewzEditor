@@ -2991,29 +2991,52 @@ public final class EditorApp extends Application {
 
     /**
      * Velocidade do trecho (v6): 1 = normal (sem campo no arquivo). As legendas do trecho acompanham o mesmo pedaço
-     * do vídeo; numa faixa extra, se o trecho ficar maior e encostar no próximo, vai para uma faixa livre.
+     * do vídeo; numa faixa extra, se o trecho ficar maior e encostar no próximo, vai para uma faixa livre. Trecho curto
+     * vai só até onde ainda aparece na timeline ({@link #speedLimit}).
      */
     void setClipSpeed(String clipId, double s) {
         Project.Clip clip = project == null ? null : project.clip(clipId);
         if (clip == null || !SpeedPanel.accepts(project, clip)) return;
         double v = Math.max(Project.Clip.MIN_SPEED, Math.min(Project.Clip.MAX_SPEED, s));
-        Double nv = Math.abs(v - 1) < 1e-9 ? null : v;
-        List<String> ids = speedTargets(clipId).stream().filter(o -> !Objects.equals(nv, o.speed) && !locked(o)).map(o -> o.id).toList();
-        if (ids.isEmpty()) { fillClipForm(); return; }
-        if (ids.size() > 1) {
-            edit(t("velocidade de {0} itens: {1}", ids.size(), TimelineView.speedLabel(v)), () -> { for (String id : ids) applySpeed(id, v, nv); });
-            setStatus(t("Velocidade de {0} itens: {1}", ids.size(), TimelineView.speedLabel(v)) + undoHint());
+        java.util.Map<String, Double> to = new java.util.LinkedHashMap<>(); // cada item e a velocidade a que ele vai
+        int limited = 0;
+        for (Project.Clip o : speedTargets(clipId)) {
+            double s1 = Math.min(v, Math.max(speedLimit(o), Math.min(v, o.speed()))); // o que já está mais rápido que o limite pode ficar
+            if (s1 < v) limited++;
+            if (Math.abs(s1 - o.speed()) > 1e-9 && !locked(o)) to.put(o.id, s1);
+        }
+        String few = limited == 0 ? "" : ". " + n(limited, "Um trecho é curto e foi só até onde ainda aparece", "{0} trechos são curtos e foram só até onde ainda aparecem");
+        if (to.isEmpty()) {
+            fillClipForm();
+            if (limited == 1) setStatus(t("Este trecho é curto: vai até {0}.", TimelineView.speedLabel(clip.speed())));
+            else if (limited > 1) setStatus(few.substring(2));
             return;
         }
-        String id = ids.get(0);
-        edit(t("velocidade do trecho {0}: {1}", nameOf(id), TimelineView.speedLabel(v)), () -> applySpeed(id, v, nv));
-        setStatus(t("Velocidade do {0}: {1} (na timeline: {2})", nameOf(id), TimelineView.speedLabel(v),
-                Main.fmt(project.clip(id).durationMs())) + undoHint());
+        if (to.size() > 1) {
+            edit(t("velocidade de {0} itens: {1}", to.size(), TimelineView.speedLabel(v)), () -> to.forEach(this::applySpeed));
+            setStatus(t("Velocidade de {0} itens: {1}", to.size(), TimelineView.speedLabel(v)) + few + undoHint());
+            return;
+        }
+        String id = to.keySet().iterator().next(), label = TimelineView.speedLabel(to.get(id));
+        edit(t("velocidade do trecho {0}: {1}", nameOf(id), label), () -> to.forEach(this::applySpeed));
+        setStatus(t("Velocidade do {0}: {1} (na timeline: {2})", nameOf(id), label, Main.fmt(project.clip(id).durationMs())) + few + undoHint());
+    }
+
+    /**
+     * Até que velocidade o trecho pode ir ({@link Project.Clip#speedLimit}). O áudio separado vale pelo tamanho do vídeo
+     * dele: com velocidades diferentes, os dois se soltariam.
+     */
+    double speedLimit(Project.Clip c) {
+        if (audioFollows())
+            for (com.emgn.newzeditor.model.LinkedAudio.Link l : com.emgn.newzeditor.model.LinkedAudio.find(project))
+                if (l.audioId().equals(c.id)) { c = project.clip(l.videoId()); break; }
+        return Project.Clip.speedLimit(c.sourceSpanMs());
     }
 
     /** Muda a velocidade de um item (dentro de um edit): legendas acompanham; numa faixa extra, se encostar no próximo, vai para uma faixa livre. */
-    private void applySpeed(String clipId, double v, Double nv) {
+    private void applySpeed(String clipId, double v) {
         {
+            Double nv = Math.abs(v - 1) < 1e-9 ? null : v;
             Project.Clip c = project.clip(clipId);
             double factor = c.speed() / v; // quanto o trecho cresce na timeline
             c.speed = nv;

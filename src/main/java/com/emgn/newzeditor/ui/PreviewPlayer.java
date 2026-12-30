@@ -267,7 +267,8 @@ public final class PreviewPlayer {
         long src = pos.sourceMs();
         if (src < reader.startMs - 20) return false;
         long shownMs = shown == null || shownBy != reader || reader.startMs > shown.srcMs() ? reader.startMs : shown.srcMs();
-        return src >= shownMs - 40 && src <= Math.max(shownMs, reader.readyUntilMs()) + 600;
+        double k = Math.max(1, project.clips.get(readerClip).speed()); // as folgas são em tempo de tela
+        return src >= shownMs - Math.max(40, reader.stepMs / 2) && src <= Math.max(shownMs, reader.readyUntilMs()) + 600 * k;
     }
 
     private FrameReader open(int index, long srcMs) {
@@ -403,7 +404,7 @@ public final class PreviewPlayer {
         Timeline.Position pos = timeline.locate(tlMs);
         if (pos == null) return;
         if (reader != null) reader.close();
-        if (next != null && nextClip == pos.clipIndex() && Math.abs(next.startMs - pos.sourceMs()) < 60) {
+        if (next != null && nextClip == pos.clipIndex() && Math.abs(next.startMs - pos.sourceMs()) < 60 * Math.max(1, project.clips.get(nextClip).speed())) {
             reader = next;
         } else {
             if (next != null) next.close();
@@ -468,7 +469,7 @@ public final class PreviewPlayer {
         if (idx != readerClip) {
             // corte: usa o leitor do próximo trecho, que já está lendo desde antes
             if (playing) { cutAtNs = now; cutTo = idx; cutPreloaded = next != null && nextClip == idx && next.started(); }
-            if (next != null && nextClip == idx && src >= next.startMs - 20 && src <= next.startMs + 1500) {
+            if (next != null && nextClip == idx && src >= next.startMs - 20 && src <= next.startMs + 1500 * Math.max(1, project.clips.get(idx).speed())) {
                 if (reader != null) reader.close();
                 reader = next;
                 readerClip = idx;

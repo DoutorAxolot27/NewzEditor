@@ -11,6 +11,8 @@ import javafx.scene.layout.Region;
  * Com valores diferentes nos itens escolhidos ({@link Adjust#RANGE}), a cor vai do menor ao maior deles.
  */
 public class FillSliderSkin extends SliderSkin {
+    /** Na régua que não é igual dos dois lados do zero (velocidade): a cor também sai do zero. */
+    static final String FROM_ZERO = "newz-do-zero";
     private final Region fill = new Region();
     private final Node track, thumb;
 
@@ -52,7 +54,12 @@ public class FillSliderSkin extends SliderSkin {
             fill.resizeRelocate(a, track.getLayoutY(), Math.max(3, b - a), high);
             return;
         }
-        double from = s.getMin() < 0 && Math.abs(s.getMin() + s.getMax()) < 1e-6 ? left + wide / 2 : left;
+        double from = left;
+        if (s.getMin() < 0 && Math.abs(s.getMin() + s.getMax()) < 1e-6) from = left + wide / 2;
+        else if (s.getProperties().containsKey(FROM_ZERO)) {
+            double half = thumb.getLayoutBounds().getWidth() / 2;
+            from = snappedLeftInset() + half + (s.getWidth() - snappedLeftInset() - snappedRightInset() - 2 * half) * share(s, 0);
+        }
         fill.resizeRelocate(Math.min(from, at), track.getLayoutY(), Math.abs(at - from), high);
     }
 }

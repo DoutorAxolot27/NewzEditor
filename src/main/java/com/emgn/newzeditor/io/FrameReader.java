@@ -94,6 +94,15 @@ public final class FrameReader implements AutoCloseable {
         t.start();
     }
 
+    /**
+     * A partir desta velocidade só os quadros-chave são lidos (a cópia leve tem um a cada 0,5 s, e aqui os quadros mostrados
+     * já ficam mais longe um do outro do que isso). Lendo todos, a cópia não passa de uns 35× e o original de uns 9×: a
+     * imagem ficava cada vez mais para trás.
+     */
+    static final double KEYS_FROM = 15, KEYS_FROM_LIGHT = 8;
+
+    static boolean keysOnly(double speed) { return speed >= (PerfProfile.current() == PerfProfile.LEVE ? KEYS_FROM_LIGHT : KEYS_FROM); }
+
     /** Vídeos que não abriram do jeito rápido (a placa de vídeo não soube ler, por exemplo): estes vão sempre pelo jeito comum. */
     private static final java.util.Set<String> SLOW_ONLY = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
@@ -122,12 +131,17 @@ public final class FrameReader implements AutoCloseable {
         if (quick && !image && !loop) cmd.addAll(quickInput(file, traits));
         if (!image && !loop) cmd.addAll(List.of("-ss", String.format(Locale.ROOT, "%.3f", (startMs - lead) / 1000.0)));
         cmd.addAll(List.of("-threads", String.valueOf(threadsFor(file))));
+        boolean keys = !image && !loop && frames == 0 && keysOnly(speed);
+        // começa no quadro-chave de antes do ponto (sem noaccurate_seek seria o de depois, e no fim do arquivo não há outro)
+        if (keys) cmd.addAll(List.of("-noaccurate_seek", "-discard:v", "nokey", "-skip_frame", "nokey"));
         cmd.addAll(traits.input());
         cmd.addAll(List.of("-i", file.toString(), "-map", "0:v:0", "-an", "-sn", "-dn"));
-        String fps = String.format(Locale.ROOT, "%.4f", FPS / speed);
+        String fps = String.format(Locale.ROOT, "%.6f", FPS / speed);
+        // acelerado, o último quadro lido fica: perto do fim do arquivo sobra menos do que o espaço entre dois mostrados
+        String fast = speed <= 1 ? "" : String.format(Locale.ROOT, "tpad=stop_mode=clone:stop_duration=%.3f,", 2 * stepMs / 1000);
         String before = loop ? gifLoop(String.format(Locale.ROOT, "%.0f", FPS), String.format(Locale.ROOT, "%.3f", startMs / 1000.0))
                 : VideoTraits.packed(file) ? VideoTraits.UNPACK : traits.fill(lead);
-        cmd.addAll(List.of("-vf", before + (image ? "scale='min(" + maxWidth + ",iw)':-2" : "fps=" + fps + ",scale='min(" + maxWidth + ",iw)':-2") + this.filters));
+        cmd.addAll(List.of("-vf", before + (image ? "scale='min(" + maxWidth + ",iw)':-2" : fast + "fps=" + fps + (keys ? ":start_time=0" : "") + ",scale='min(" + maxWidth + ",iw)':-2") + this.filters));
         if (image || frames > 0) cmd.addAll(List.of("-frames:v", String.valueOf(image ? 1 : frames)));
         cmd.addAll(List.of("-f", "rawvideo", "-pix_fmt", "bgra"));
         return cmd;
@@ -298,7 +312,7 @@ public final class FrameReader implements AutoCloseable {
         if (head == null) {
             // ainda antes do primeiro quadro (ex.: a agulha voltou um pouco): mostra o primeiro que tiver
             Frame first = queue.peek();
-            if (first != null && first.srcMs - srcMs < 400) head = queue.poll();
+            if (first != null && first.srcMs - srcMs < 400 * stepMs * FPS / 1000) head = queue.poll(); // 0,4 s na tela
         }
         return head;
     }

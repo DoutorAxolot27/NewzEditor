@@ -2167,7 +2167,8 @@ public final class TimelineView extends Pane {
             byte[] wave = cache.waveSoFar(WorkFolder.of(projectDir), file);
             double wy = thumbH > 0 ? top + thumbH : top + 16;
             double wh = top + hgt - wy;
-            if (wave != null && wave.length > 0) drawWave(g, c, wave, x0 + 1, x1 - 1, wy, wh, onFilm || theme.dark());
+            if (wave != null && wave.length > 0 && c.tooFastForSound()) drawNote(g, t("sem som"), x0, x1, wy, wh, 50, onFilm || theme.dark());
+            else if (wave != null && wave.length > 0) drawWave(g, c, wave, x0 + 1, x1 - 1, wy, wh, onFilm || theme.dark());
             else if (wave == null) drawPreparing(g, x0, x1, wy, wh, onFilm || theme.dark());
         }
         // nome por cima
@@ -2448,14 +2449,19 @@ public final class TimelineView extends Pane {
 
     /** "preparando…" onde a miniatura ou a onda ainda não chegou: o trecho vazio parecia defeito. */
     private void drawPreparing(GraphicsContext g, double x0, double x1, double top, double h, boolean light) {
+        if (drawNote(g, t("preparando…"), x0, x1, top, h, 90, light)) preparingForTest++;
+    }
+
+    /** Palavra apagada no meio da área de um item (se couber): "preparando…" ou "sem som". */
+    private boolean drawNote(GraphicsContext g, String words, double x0, double x1, double top, double h, double need, boolean light) {
         double left = Math.max(x0, HEAD_W), right = Math.min(x1, canvas.getWidth());
-        if (h < 12 || right - left < 90) return;
-        preparingForTest++;
+        if (h < 12 || right - left < need) return false;
         g.setFont(theme.font(11));
         g.setTextBaseline(VPos.CENTER);
         g.setTextAlign(TextAlignment.CENTER);
         g.setFill(light ? Color.color(1, 1, 1, 0.6) : Color.color(0, 0, 0, 0.55));
-        g.fillText(t("preparando…"), (left + right) / 2, top + h / 2);
+        g.fillText(words, (left + right) / 2, top + h / 2);
+        return true;
     }
 
     /**

@@ -55,7 +55,7 @@ class TimelineFuzzTest {
         List<Project.Clip> sound = new ArrayList<>();
         for (int i = 0; i < 6; i++) {
             Project.Clip c = clip(p, "c" + (i + 1), "m1", null, i * 9000L, i * 9000L + 5000 + i * 300);
-            c.speed = new Double[]{null, 0.25, null, 2.0, 1.7, 3.0}[i];
+            c.speed = new Double[]{null, 0.25, null, 2.0, 37.0, 3.0}[i];
             p.clips.add(c);
             Project.Clip a = clip(p, "a" + (i + 1), "m2", at, c.sourceInMs, c.sourceOutMs);
             a.speed = c.speed;
@@ -119,7 +119,7 @@ class TimelineFuzzTest {
                     String id = "n" + (all.stream().filter(x -> x.id.startsWith("n")).mapToInt(x -> Integer.parseInt(x.id.substring(1))).max().orElse(0) + 1);
                     long in = r.nextInt(50000);
                     Project.Clip x = clip(p, id, "m1", null, in, in + 200 + r.nextInt(6000));
-                    x.speed = r.nextInt(3) == 0 ? 1.7 : null;
+                    x.speed = new Double[]{null, null, null, 1.7, 9.0, 100.0}[r.nextInt(6)]; // a 100×, às vezes dura só uns ms
                     int at = r.nextInt(p.clips.size() + 1);
                     did = "pôr " + id + " na posição " + at + " -> " + ClipEdit.insert(p, at, x, true);
                 } else {

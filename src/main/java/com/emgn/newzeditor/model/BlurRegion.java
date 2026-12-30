@@ -154,7 +154,7 @@ public final class BlurRegion {
     private static boolean continues(Project p, Project.Clip a, Project.Clip sa, Project.Clip b, Project.Clip sb) {
         if (!Objects.equals(a.mediaId, b.mediaId)) return false;
         boolean still = isImage(p, a);
-        if (!still && (Math.abs(a.speed() - b.speed()) > 1e-6 || Math.abs(a.sourceOutMs - b.sourceInMs) > 3)) return false;
+        if (!still && (Math.abs(a.speed() - b.speed()) > 1e-6 || Math.abs(a.sourceOutMs - b.sourceInMs) > 3 * Math.max(1, a.speed()))) return false;
         return sa == sb || !(still && sa.hasZooms()) && sameImage(sa.tf(), sb.tf()) && zooms(sa).equals(zooms(sb)) && look(sa).equals(look(sb));
     }
 
@@ -484,6 +484,8 @@ public final class BlurRegion {
             if (s0 == null) continue; // não era janelinha: é um item comum do usuário
             String was0 = landed.contains(c) ? "" : state(c);
             Project.Clip s = sourceOf(p, tl, c);
+            // o trecho dela foi apagado e o seguinte, que veio para o lugar, começa a poucos ms dali no original: não é o dela
+            if (s != null && !fresh && p.clip(s0.id) == null && !changedPlace(c0, c) && !isImage(p, c) && (c.sourceOutMs <= s.sourceInMs || c.sourceInMs >= s.sourceOutMs)) s = null;
             if (s == null) {
                 s = p.clip(s0.id);
                 if ((fresh || changedPlace(c0, c)) && !stillOn(before, p, c0, c, s0)) continue; // levada para onde não há nada embaixo: fica como está

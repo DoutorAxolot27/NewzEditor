@@ -12,7 +12,7 @@ import java.util.List;
  */
 public final class Project {
     public static final String FORMAT = "newzeditor-project";
-    public static final int FORMAT_VERSION = 15;
+    public static final int FORMAT_VERSION = 16;
     public static final String TIME_UNIT = "ms";
 
     public String title;
@@ -281,8 +281,21 @@ public final class Project {
         /** Velocidade (v6): 0.5 = metade (fica o dobro do tempo na timeline), 2 = o dobro; null = 1. Só vídeo e som. */
         public Double speed;
 
-        /** Menor e maior velocidade aceitas (v6). */
-        public static final double MIN_SPEED = 0.25, MAX_SPEED = 4;
+        /** Menor e maior velocidade aceitas (v6). Até a v15 o máximo era {@link #MAX_SPEED_V15}. */
+        public static final double MIN_SPEED = 0.25, MAX_SPEED = 100, MAX_SPEED_V15 = 4;
+        /** Mais rápido que isto o trecho fica sem som, na prévia e no MP4: fala e música viram só chiado. */
+        public static final double MAX_SOUND_SPEED = 10;
+
+        /** Rápido demais para ter som? */
+        public boolean tooFastForSound() { return speed() > MAX_SOUND_SPEED; }
+
+        /**
+         * Até que velocidade um trecho com este tanto do original pode ir sem sumir da timeline: ele fica com pelo menos
+         * {@link ClipEdit#MIN_MS} (3 s do original a 100× durariam menos de um quadro). Até 4× vale sempre.
+         */
+        public static double speedLimit(long sourceSpanMs) {
+            return Math.max(MAX_SPEED_V15, Math.min(MAX_SPEED, Math.floor(sourceSpanMs / (double) ClipEdit.MIN_MS)));
+        }
 
         public double speed() { return speed == null || speed <= 0 ? 1 : speed; }
 
@@ -290,7 +303,10 @@ public final class Project {
         public long sourceSpanMs() { return sourceOutMs - sourceInMs; }
 
         /** Quanto o trecho dura na timeline (o original dividido pela velocidade). */
-        public long durationMs() { return speed == null ? sourceOutMs - sourceInMs : toTimeline(sourceOutMs - sourceInMs); }
+        public long durationMs() {
+            long span = sourceOutMs - sourceInMs;
+            return speed == null ? span : span > 0 ? Math.max(1, toTimeline(span)) : toTimeline(span); // a 100×, 40 ms do original davam 0
+        }
 
         /** Tempo do original → tempo na timeline, com a velocidade deste trecho. */
         public long toTimeline(long sourceMs) { return speed == null ? sourceMs : Math.round(sourceMs / speed()); }

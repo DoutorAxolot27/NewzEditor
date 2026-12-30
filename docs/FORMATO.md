@@ -1,4 +1,4 @@
-# Formato de projeto NewzEditor, versão 15
+# Formato de projeto NewzEditor, versão 16
 
 Um projeto é **um arquivo `.newz.json`** dentro de uma pasta, com as mídias ao lado (normalmente em `midia/`).
 
@@ -9,7 +9,7 @@ meu-video/
     └── clipe.mp4
 ```
 
-Esquema: `formato/newzeditor-projeto.v15.schema.json`. A v15 é a v14 com a **cor do vídeo todo** (`color` na raiz) e cores mais completas (veja [Cor do vídeo todo](#cor-do-vídeo-todo-e-cores-novas-v15)), o **zoom no trecho** (`zooms`; veja [Zoom](#zoom-v15)) e o som que **abaixa quando alguém fala** (`duck`; veja [Abaixar na fala](#abaixar-quando-alguém-fala-v15)). A v14 é a v13 com os **efeitos na voz** (`voice`) e o **volume do trecho até +40 dB** (veja [Volume e efeitos na voz](#volume-e-efeitos-na-voz-v14)). A v13 é a v12 com o **recorte** da imagem (`transform.crop`: mostrar só uma parte do vídeo ou imagem; veja [Recorte](#recorte-v13)). A v12 é a v11 com o **áudio desvinculado** (`unlinked`: o áudio separado de um vídeo não anda mais junto com ele; veja [Áudio vinculado](#áudio-vinculado-e-desvinculado-v12)). A v11 é a v10 com o **texto colorido** (`text.colorCycle`: o texto troca de cor sozinho; veja [Texto colorido](#texto-colorido-v11)). A v10 é a v9 com os **filtros** em `color` (`blur` desfoque, `sepia` amarelar, `hue` girar a cor) e os **marcadores pessoais** (`personal`: anotação só para o usuário; veja [Filtros e marcadores pessoais](#filtros-e-marcadores-pessoais-v10)). A v9 é a v8 com a **perspectiva e os 4 cantos** da imagem (`transform.corners`: "deixar de lado" e distorcer livre; veja [Perspectiva e 4 cantos](#perspectiva-e-4-cantos-v9)). A v8 trouxe a **posição e o tamanho** da imagem (`transform`: mover, redimensionar, girar e espelhar; veja [Posição e tamanho](#posição-e-tamanho-v8)). A v7 trouxe o **fade** do trecho (`fadeInMs`, `fadeOutMs`: som e imagem, em vídeo, imagem, som e texto; veja [Fade](#fade-v7)). A v6 trouxe a **velocidade do trecho** (`speed`; veja [Velocidade](#velocidade-v6)). A v5 trouxe os **marcadores** (pedidos deixados na timeline para a IA; veja [Marcadores](#marcadores-v5)). A v4 trouxe as **faixas livres** (qualquer item em qualquer faixa extra) e **Ajustar cores** nos trechos (veja [Faixas livres e cores](#faixas-livres-e-cores-v4)). As versões 1 a 14 (`newzeditor-projeto.v1.schema.json` … `v14`) continuam abrindo; ao salvar, o editor grava na v15 e guarda o original como `.v14.bak` (ou `.v1.bak` … `.v13.bak`).
+Esquema: `formato/newzeditor-projeto.v16.schema.json`. A v16 é a v15 com a **velocidade do trecho até 100×** (antes, até 4×; veja [Velocidade](#velocidade-v6)). A v15 é a v14 com a **cor do vídeo todo** (`color` na raiz) e cores mais completas (veja [Cor do vídeo todo](#cor-do-vídeo-todo-e-cores-novas-v15)), o **zoom no trecho** (`zooms`; veja [Zoom](#zoom-v15)) e o som que **abaixa quando alguém fala** (`duck`; veja [Abaixar na fala](#abaixar-quando-alguém-fala-v15)). A v14 é a v13 com os **efeitos na voz** (`voice`) e o **volume do trecho até +40 dB** (veja [Volume e efeitos na voz](#volume-e-efeitos-na-voz-v14)). A v13 é a v12 com o **recorte** da imagem (`transform.crop`: mostrar só uma parte do vídeo ou imagem; veja [Recorte](#recorte-v13)). A v12 é a v11 com o **áudio desvinculado** (`unlinked`: o áudio separado de um vídeo não anda mais junto com ele; veja [Áudio vinculado](#áudio-vinculado-e-desvinculado-v12)). A v11 é a v10 com o **texto colorido** (`text.colorCycle`: o texto troca de cor sozinho; veja [Texto colorido](#texto-colorido-v11)). A v10 é a v9 com os **filtros** em `color` (`blur` desfoque, `sepia` amarelar, `hue` girar a cor) e os **marcadores pessoais** (`personal`: anotação só para o usuário; veja [Filtros e marcadores pessoais](#filtros-e-marcadores-pessoais-v10)). A v9 é a v8 com a **perspectiva e os 4 cantos** da imagem (`transform.corners`: "deixar de lado" e distorcer livre; veja [Perspectiva e 4 cantos](#perspectiva-e-4-cantos-v9)). A v8 trouxe a **posição e o tamanho** da imagem (`transform`: mover, redimensionar, girar e espelhar; veja [Posição e tamanho](#posição-e-tamanho-v8)). A v7 trouxe o **fade** do trecho (`fadeInMs`, `fadeOutMs`: som e imagem, em vídeo, imagem, som e texto; veja [Fade](#fade-v7)). A v6 trouxe a **velocidade do trecho** (`speed`; veja [Velocidade](#velocidade-v6)). A v5 trouxe os **marcadores** (pedidos deixados na timeline para a IA; veja [Marcadores](#marcadores-v5)). A v4 trouxe as **faixas livres** (qualquer item em qualquer faixa extra) e **Ajustar cores** nos trechos (veja [Faixas livres e cores](#faixas-livres-e-cores-v4)). As versões 1 a 14 (`newzeditor-projeto.v1.schema.json` … `v14`) continuam abrindo; ao salvar, o editor grava na v15 e guarda o original como `.v14.bak` (ou `.v1.bak` … `.v13.bak`).
 
 ## Regras principais
 
@@ -196,7 +196,7 @@ Qualquer trecho (vídeo, imagem, som ou texto) pode aparecer e sumir devagar com
 
 ## Velocidade (v6)
 
-Trecho de vídeo ou de som pode tocar mais lento ou mais rápido com `"speed"` (de `0.25` a `4`; sem o campo = 1):
+Trecho de vídeo ou de som pode tocar mais lento ou mais rápido com `"speed"` (de `0.25` a `100`; até a v15, `4`; sem o campo = 1):
 
 ```json
 { "id": "c2", "mediaId": "m1", "sourceInMs": 7000, "sourceOutMs": 12000, "speed": 0.5 }
@@ -204,7 +204,9 @@ Trecho de vídeo ou de som pode tocar mais lento ou mais rápido com `"speed"` (
 
 - `sourceInMs` e `sourceOutMs` continuam sendo do **arquivo original**. Na timeline o trecho dura `(sourceOutMs - sourceInMs) / speed`: no exemplo, 5 s do original a 0,5× ocupam **10 s** da timeline. A 2×, 4 s do original ocupam 2 s.
 - Na faixa principal, isso empurra os trechos seguintes (ela é magnética). Nas outras faixas, confira que o trecho mais longo não passa por cima do próximo da mesma faixa.
-- O som acompanha sem mudar o tom. Imagem e texto não têm velocidade.
+- O som acompanha sem mudar o tom **até 10×**; acima disso o trecho fica sem som, na prévia e no MP4 (ponha uma música por baixo, se precisar). Imagem e texto não têm velocidade.
+- Bem rápido, cuidado com o tamanho na timeline: 3 s do original a 100× duram 0,03 s e quase não aparecem (o `validar` avisa). Deixe pelo menos 0,1 s: `speed` até `(sourceOutMs - sourceInMs) / 100`. É o limite que o editor usa.
+- Um trecho acelerado muito comprido demora para exportar: o vídeo original inteiro precisa ser lido.
 - Legendas (`startMs`/`endMs`) continuam contadas na **timeline**, a partir do início do trecho: ao mudar a velocidade, ajuste-as para o pedaço certo (o editor faz isso sozinho).
 - Áudio separado do vídeo (`vídeo (áudio N).m4a`) alinhado com ele usa a mesma velocidade.
 
@@ -253,7 +255,7 @@ Marcadores são **pedidos que o usuário deixa em pontos do vídeo** para a IA f
 
 ## Modelos (blocos prontos)
 
-Um modelo fica em `modelos/<nome>/modelo.newz.json`, na pasta do editor (vale para todos os projetos), com as cópias das mídias em `modelos/<nome>/midia/`. O arquivo é um **projeto comum (v15)** com a faixa principal vazia (`"clips": []`) e `title` com o nome do modelo. Os itens ficam nas faixas extras, com `timelineStartMs` contado do **começo do modelo** (o 1º item começa em 0); com 2 ou mais itens, todos ficam num bloco (`groups` com um item, `label` = nome do modelo).
+Um modelo fica em `modelos/<nome>/modelo.newz.json`, na pasta do editor (vale para todos os projetos), com as cópias das mídias em `modelos/<nome>/midia/`. O arquivo é um **projeto comum (v16)** com a faixa principal vazia (`"clips": []`) e `title` com o nome do modelo. Os itens ficam nas faixas extras, com `timelineStartMs` contado do **começo do modelo** (o 1º item começa em 0); com 2 ou mais itens, todos ficam num bloco (`groups` com um item, `label` = nome do modelo).
 
 Para pôr um modelo num projeto a partir do instante `T` (ms):
 
@@ -301,7 +303,7 @@ O trecho de 4000 a 7000 do arquivo foi removido. Uma legenda com `clipId: "c2"` 
 | Campo | Obrigatório | Descrição |
 | --- | --- | --- |
 | `format` | sim | Sempre `"newzeditor-project"` |
-| `formatVersion` | sim | `15` nesta versão (1 a 14 também abrem) |
+| `formatVersion` | sim | `16` nesta versão (1 a 15 também abrem) |
 | `timeUnit` | sim | Sempre `"ms"` |
 | `title`, `createdBy`, `notes` | não | Texto livre. `createdBy`: `claude`, `gpt`, `editor` ou `humano` |
 | `output.width`, `height`, `fps` | não (os três juntos) | Tamanho e fps do MP4. Largura e altura pares, de 16 a 7680; fps de 1 a 120. Sem `output`, vale o da 1ª mídia de vídeo |
@@ -319,7 +321,7 @@ O trecho de 4000 a 7000 do arquivo foi removido. Uma legenda com `clipId: "c2"` 
 | `color` (raiz), `clips[].skipVideoColor` | não (v15) | Cor do vídeo todo, e o trecho que não usa ela |
 | `clips[].zooms` | não (v15) | Zooms: `fromMs`, `toMs` (no arquivo original), `scale` e, se precisar, `x`, `y`, `inMs`, `outMs`. Só vídeo e imagem |
 | `clips[].duck` | não (v15) | Quantos dB a música abaixa quando alguém fala. Só som das faixas extras |
-| `clips[].speed` | não (v6) | Velocidade do trecho de vídeo ou som, de 0.25 a 4 (1 = normal). Na timeline o trecho dura `(sourceOutMs - sourceInMs) / speed` |
+| `clips[].speed` | não (v6) | Velocidade do trecho de vídeo ou som, de 0.25 a 100 (1 = normal; até a v15, 4; acima de 10, sem som). Na timeline o trecho dura `(sourceOutMs - sourceInMs) / speed` |
 | `clips[].fadeInMs`, `fadeOutMs` | não (v7) | Fade de entrada e de saída (som e imagem), em ms da timeline (somados, no máximo a duração do trecho). Vídeo, imagem, som e texto |
 | `clips[].transform` | não (v8) | Posição e tamanho da imagem: `x`, `y` (meio da imagem, fração do quadro), `scale`, `rotation` (graus), `flipH`, `flipV`. Só vídeo e imagem |
 | trecho de texto: `id`, `timelineStartMs`, `durationMs`, `text.content` | sim (v3) | Texto na tela; `animIn`, `animOut` e o resto de `text` são opcionais |
@@ -329,7 +331,7 @@ O trecho de 4000 a 7000 do arquivo foi removido. Uma legenda com `clipId: "c2"` 
 
 ## O que o editor confere ao abrir e ao salvar
 
-- Estrutura igual ao esquema v15 (ou v1 a v14, para arquivos antigos). Ao abrir um arquivo v1 a v3, as faixas de áudio vão para antes da principal e as de vídeo e texto para depois, todas viram `"any"` e os nomes automáticos ("Música", "Texto"…) saem.
+- Estrutura igual ao esquema v16 (ou v1 a v15, para arquivos antigos). Ao abrir um arquivo v1 a v3, as faixas de áudio vão para antes da principal e as de vídeo e texto para depois, todas viram `"any"` e os nomes automáticos ("Música", "Texto"…) saem.
 - Texto: conteúdo, tamanho, posição, cores e tipos de animação válidos; `groupId` que existe em `groups` (bloco vazio gera aviso).
 - IDs repetidos; `mediaId` e `clipId` que não existem.
 - Uma, e só uma, faixa principal de vídeo.
@@ -337,7 +339,7 @@ O trecho de 4000 a 7000 do arquivo foi removido. Uma legenda com `clipId: "c2"` 
 - `sourceOutMs` maior que `sourceInMs`, e não passando da duração da mídia (imagens não têm duração).
 - `endMs` maior que `startMs`, e a legenda terminando dentro da montagem.
 - Volume do trecho de 0 a 100 (até a v13, 2) e da faixa de 0 a 2; efeito na voz conhecido, com força de 0 a 100, só em vídeo e som; `output` com tamanho par e fps de 1 a 120.
-- Velocidade de 0.25 a 4, e só em vídeo ou som (imagem com `speed` é erro).
+- Velocidade de 0.25 a 100 (até a v15, 4), e só em vídeo ou som (imagem com `speed` é erro). Trecho acelerado que dura menos de um quadro na timeline gera aviso.
 - Fade não negativo e, somado, no máximo a duração do trecho.
 - Posição: tamanho de 0,05 a 10, `x`/`y` de −0,5 a 1,5, giro de −360 a 360, só em vídeo e imagem; cantos de −1 a 2, sem se cruzar e sem perspectiva forte demais.
 - Cores dentro dos limites; `color` da raiz sem `blur` nem `transparency`; texto ou som na faixa principal é erro.

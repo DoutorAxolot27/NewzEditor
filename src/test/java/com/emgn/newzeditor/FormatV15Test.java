@@ -52,7 +52,7 @@ class FormatV15Test {
         Project p = read(good);
         assertEquals(List.of(), errors(p));
         String out = ProjectFile.toJson(p);
-        assertTrue(schema.validate(json.readTree(out)).isEmpty(), out);
+        assertTrue(FormatV2Test.schema(FormatV16Test.SCHEMA).validate(json.readTree(out)).isEmpty(), out);
         assertEquals(out, ProjectFile.toJson(read(out)), "ler e gravar de novo não muda nada");
         assertEquals(12.0, p.clip("s1").duck);
         assertEquals(2, p.clip("c1").zooms.size());

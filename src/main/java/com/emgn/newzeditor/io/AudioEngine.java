@@ -206,7 +206,7 @@ public final class AudioEngine implements AutoCloseable {
     public boolean listening() { return !listening.isEmpty(); }
 
     private void add(List<Voice> out, Project p, Path dir, Project.Track t, Project.Clip c, long tlStartMs) {
-        if (c.isText()) return;
+        if (c.isText() || c.tooFastForSound()) return;
         Project.Media m = p.media(c.mediaId);
         if (m == null || MediaPaths.anyLength(m.path)) return;
         Path f = MediaPaths.resolve(dir, m.path);

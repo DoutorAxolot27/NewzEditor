@@ -41,6 +41,8 @@ public final class ProjectFile {
     static { ROOT_KEYS_V15.add("color"); }
     /** v15: cor do vídeo todo, cores mais completas, zoom no trecho e música que abaixa sozinha. */
     private static final ThreadLocal<Boolean> V15 = ThreadLocal.withInitial(() -> false);
+    /** v16: velocidade do trecho até 100×. */
+    private static final ThreadLocal<Boolean> V16 = ThreadLocal.withInitial(() -> false);
     private static final Set<String> MARKER_KEYS = Set.of("id", "atMs", "durationMs", "note", "done", "reply");
     private static final Set<String> MARKER_KEYS_V10 = Set.of("id", "atMs", "durationMs", "note", "done", "reply", "personal");
     /** Versão do arquivo sendo lido é 10 ou mais (filtros e marcadores pessoais). */
@@ -153,6 +155,7 @@ public final class ProjectFile {
         V11.set(version != null && version >= 11);
         V13.set(version != null && version >= 13);
         V15.set(version != null && version >= 15);
+        V16.set(version != null && version >= 16);
         f.unknown(root, v1 ? ROOT_KEYS_V1 : V15.get() ? ROOT_KEYS_V15 : v5 ? ROOT_KEYS_V5 : v3 ? ROOT_KEYS_V3 : ROOT_KEYS_V2, "raiz");
         if (unit != null && !Project.TIME_UNIT.equals(unit))
             problems.add(Problem.error(Kind.STRUCTURE, "raiz", "timeUnit deve ser \"ms\" (milissegundos inteiros)"));
@@ -384,7 +387,11 @@ public final class ProjectFile {
                 c.zooms = readZooms(f, o, w);
                 c.duck = f.number(o, "duck", w, false);
             }
-            if (keys.contains("speed")) c.speed = f.number(o, "speed", w, false);
+            if (keys.contains("speed")) {
+                c.speed = f.number(o, "speed", w, false);
+                if (!V16.get() && c.speed != null && c.speed > Project.Clip.MAX_SPEED_V15)
+                    f.problems().add(Problem.error(Kind.RANGE, w, "speed precisa ficar entre 0.25 e 4 até a versão 15; para mais (até 100), use \"formatVersion\": 16 (veio " + c.speed + ")"));
+            }
             if (keys.contains("fadeInMs")) { c.fadeInMs = f.integer(o, "fadeInMs", w, false); c.fadeOutMs = f.integer(o, "fadeOutMs", w, false); }
             c.label = f.str(o, "label", w, false);
             if (c.id != null && c.mediaId != null && in != null && out != null) {

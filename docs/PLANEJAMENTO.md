@@ -282,7 +282,7 @@ No NewzEditor (Java):
     - A música abaixa sozinha quando alguém fala.
     - Exportar só um pedaço, teste fora da pasta dos vídeos prontos, uma exportação de cada vez e aviso de falta de memória.
 
-15. **Lista de 28/12/2026 (etapas 1 e 2 FEITAS em 28/12, (56) e (57); publicadas na 0.5.0 em 29/12, (58); etapas 3 e 4 FEITAS em 29/12, (59) e (60), ainda não publicadas; faltam as etapas 5 e 6, nesta ordem).** Pedidos do usuário editando na 0.4.0. Ele pediu para anotar e
+15. **Lista de 28/12/2026 (etapas 1 e 2 FEITAS em 28/12, (56) e (57); publicadas na 0.5.0 em 29/12, (58); etapas 3 e 4 FEITAS em 29/12, (59) e (60), e etapas 5 e 6 em 30/12, (61) e (62), ainda não publicadas: lista completa).** Pedidos do usuário editando na 0.4.0. Ele pediu para anotar e
     organizar primeiro. "Causa" = visto no código ou nos diários; "a conferir" = palpite, reproduzir antes de mexer.
 
     **Etapa 1 — Disco cheio e travadas (é o que impede de trabalhar): FEITA**
@@ -378,9 +378,15 @@ No NewzEditor (Java):
     - [x] **5.2 Desfoque fácil de reconhecer na timeline:** azul, escrito "Desfoque", em vez da miniatura e do nome do vídeo.
       Feito, igual nos três temas. Faixa só de desfoque fica baixa, como a de texto.
 
-    **Etapa 6 — Velocidade até 100x.** Hoje o máximo é 4x (`Project.Clip.MAX_SPEED`, `ProjectValidator`, `SpeedPanel.PRESETS`). Régua que
-    continue boa de usar perto de 1x. Muda o formato (versão nova, porque o editor antigo recusa). Conferir a prévia pulando quadros,
-    o som (`atempo` em cadeia; talvez mudo acima de certa velocidade) e o MP4.
+    **Etapa 6 — Velocidade até 100x: FEITA (formato v16)**
+    - [x] **6.1 Até 100×** (era 4×), com botões 5×, 10×, 20×, 50× e 100×. De 0,25× a 4× a régua continua a mesma e ocupa dois terços
+      dela; de 4× a 100× fica no último terço.
+    - [x] **6.2 Trecho curto não some.** 3 s a 100× durariam menos de um quadro: o trecho vai até onde ainda dura 0,1 s, e o editor avisa.
+    - [x] **6.3 Som até 10×;** acima disso o trecho fica mudo na prévia e no MP4, com aviso nos painéis e "sem som" na timeline.
+    - [x] **6.4 Prévia sem atrasar.** Lendo todos os quadros, a cópia leve não passa de uns 35× e o original de uns 9×. A partir de 15×
+      (8× no modo Leve) só os quadros-chave são lidos.
+    - Fica assim: um trecho acelerado muito comprido demora para exportar, porque o original inteiro precisa ser lido (10 min de 1080p60
+      a 100× = 71 s). Só com os quadros-chave seria rápido, mas a imagem do MP4 pularia (as gravações têm um a cada 4 s).
 
     **Ideia guardada (29/12/2026, fazer só quando ele pedir): abrir mais rápido e sem abrir dois.** Ele clicou, nada apareceu, achou
     estranho e abriu de novo. No diário daquele momento: programa aberto às 10:52:29 e a janela ainda montando às 10:53:03, uns 35 s,

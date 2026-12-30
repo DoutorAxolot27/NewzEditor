@@ -2003,9 +2003,44 @@ final class AutoTest {
                     after(500, () -> {
                         app.undo();
                         check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z volta a velocidade normal");
-                        app.dirty = false;
-                        after(300, this::nextPart);
+                        fastSpeed(c1, start);
                     });
+                });
+            });
+        });
+    }
+
+    /** Até 100× (v16): o trecho curto não some, fica mudo acima de 10×, e o corte depois dele mostra a imagem certa. */
+    private void fastSpeed(String c1, String start) {
+        app.selectClip(c1);
+        app.setClipSpeed(c1, 20);
+        Project.Clip c = app.project.clip(c1);
+        check(c.speed() == 20 && c.durationMs() == 200 && Math.abs(app.speedPanel.slider.getValue() - 3) < 1e-9, "20×: 4 s viram " + c.durationMs() + " ms, e a régua vai para a marca de 20×");
+        check(app.speedPanel.silent.isVisible() && app.audio.gainAt(c1, 100) <= 0, "acima de 10× o painel avisa que fica sem som, e fica");
+        app.setClipSpeed(c1, 100);
+        check(c.speed() == 40 && c.durationMs() == com.emgn.newzeditor.model.ClipEdit.MIN_MS && app.statusLabel.getText().contains(TimelineView.speedLabel(40)),
+                "100× num trecho de 4 s: vai só até 40×, para não sumir da timeline, e avisa (" + app.statusLabel.getText() + ")");
+        String c2 = app.project.clips.get(1).id;
+        app.timelineView.select(List.of(c1, c2));
+        app.setClipSpeed(c1, 10);
+        check(app.project.clip(c1).speed() == 10 && app.project.clip(c2).speed() == 10 && !app.speedPanel.silent.isVisible(), "dois escolhidos: os dois a 10×, ainda com som");
+        app.undo();
+        app.timelineView.select(List.of(c1));
+        app.selectClip(c1);
+        app.player.seek(0);
+        after(900, () -> {
+            app.player.play();
+            after(1100, () -> {
+                app.player.pause();
+                long at = app.player.positionMs(), shown = app.player.mediaMsForTest();
+                Timeline.Position pos = new Timeline(app.project).locate(at);
+                check(pos.clipIndex() == 1 && Math.abs(shown - pos.sourceMs()) < 150, "tocou o trecho a 40× e o corte: a imagem é a do trecho seguinte (" + app.player.currentForTest() + ", esperado " + pos.sourceMs() + ")");
+                shot("prova-velocidade-rapida.png");
+                after(500, () -> {
+                    for (int i = 0; i < 5 && !ProjectFile.toJson(app.project).equals(start); i++) app.undo();
+                    check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z desfaz tudo");
+                    app.dirty = false;
+                    after(300, this::nextPart);
                 });
             });
         });
@@ -3711,7 +3746,8 @@ final class AutoTest {
                     after(4000, () -> {
                         long got = app.player.mediaMsForTest();
                         line("   pausado em " + Main.fmt(at) + ": o player está em " + Main.fmt(got) + " do original (esperado " + Main.fmt(pos.sourceMs()) + ")");
-                        check(Math.abs(got - pos.sourceMs()) < 150, "pausado: a imagem vai para o ponto clicado (" + Main.fmt(at) + ")");
+                        // acelerado, o quadro lido pode ser o vizinho (meio quadro de tela); a imagem parada, no instante exato, vem logo depois
+                        check(Math.abs(got - pos.sourceMs()) < Math.max(150, 1000 * speed / com.emgn.newzeditor.io.FrameReader.FPS / 2), "pausado: a imagem vai para o ponto clicado (" + Main.fmt(at) + ")");
                         shot("prova-vel-busca-" + i[0] + ".png");
                         after(400, next[0]);
                     });

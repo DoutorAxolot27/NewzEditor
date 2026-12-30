@@ -315,7 +315,8 @@ public final class ClipEdit {
             return null;
         }
         if (op.kind() == Kind.MOVE) return move(p, c, from, op, audioFollows);
-        long min = Math.min(MIN_MS, c.sourceSpanMs()); // pedaço já menor que o mínimo (cortado bem curto) não cresce sozinho por cima do vizinho
+        // o mínimo é na timeline: a 100×, 0,1 s do original não chega a um quadro
+        long min = Math.min(Math.max(MIN_MS, c.toSource(MIN_MS)), c.sourceSpanMs()); // pedaço já menor que o mínimo (cortado bem curto) não cresce sozinho por cima do vizinho
 
         if (op.kind() == Kind.TRIM_IN) {
             long in = c.sourceInMs + c.toSource(d);

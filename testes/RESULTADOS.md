@@ -1,5 +1,29 @@
 # Resultados dos testes
 
+## 30/12/2026 (62): velocidade até 100× (etapa 6 da lista de 28/12, formato v16)
+
+Vídeo de 10 minutos em 1080p60 a 100× (6 s na timeline), com outro a 50× por cima e um corte depois:
+
+| O quê | Resultado |
+| --- | --- |
+| Prévia tocando, na janela de verdade | 10 min em 6 s, sem voltar e sem pular; o corte entra na hora, com e sem a cópia leve pronta |
+| Maior atraso da imagem (de 4× a 100×, medido em tempo de tela) | 17 ms |
+| MP4 em 1 s, 3 s e 5,5 s | 1:40, 5:00 e 9:10 do original, como deve ser |
+| Som do MP4 | mudo no trecho a 100×, normal no seguinte |
+| Tempo para exportar | 71 s: o original inteiro precisa ser lido |
+
+**Por que a prévia não atrasa.** Lendo todos os quadros, a cópia leve não passa de uns 35× e o original de uns 9×. A partir de 15× (8× no modo Leve) só os quadros-chave são lidos, um a cada 0,5 s na cópia: chega a uns 250×. Parado, a imagem é a do instante exato.
+
+**Som.** Até 10× acompanha, sem mudar o tom. Acima disso o trecho fica mudo na prévia e no MP4, e o editor diz isso no painel Velocidade, no Áudio e na timeline ("sem som").
+
+**Trecho curto.** 100× num trecho de 4 s vai só até 40×, para durar 0,1 s em vez de sumir, e o editor avisa. O `validar` avisa quando um arquivo passa disso.
+
+**Defeito antigo achado no caminho.** Apagar um trecho muito curto (44 ms) com desfoque por cima deixava a cópia do desfoque para trás, em cima da seguinte, e o projeto ficava com erro. Quem achou foi o teste de edições ao acaso, que agora também usa velocidades altas. Corrigido, com teste próprio.
+
+**Projetos de verdade (só lidos).** Os 15 projetos e os 11 modelos abrem iguais na v16, sem erro.
+
+**Testes.** 300 automáticos, 0 falhas (7 novos). Autoteste completo, em três grupos ao mesmo tempo: 725 conferências certas e 4 falhas, em `velocidade` e `faixas`. As duas partes foram repetidas sozinhas e passaram inteiras.
+
 ## 30/12/2026 (61): desfoque de uma parte (etapa 5 da lista de 28/12)
 
 Cortes em 4 s e 7 s; o desfoque vai de 0 a 4 s:

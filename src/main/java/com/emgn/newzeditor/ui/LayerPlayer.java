@@ -412,7 +412,7 @@ final class LayerPlayer {
         FrameReader r = f.reader;
         if (src < r.startMs - 20) return false;
         long shown = f.shown == null || f.shownBy != r ? r.startMs : f.shown.srcMs();
-        return src >= shown - 40 && src <= Math.max(shown, r.readyUntilMs()) + 600;
+        return src >= shown - Math.max(40, r.stepMs / 2) && src <= Math.max(shown, r.readyUntilMs()) + 600 * Math.max(1, f.speed); // folgas em tempo de tela
     }
 
     /** Tocando, o leitor novo começa um pouco à frente, o tanto que ele demora a abrir: a imagem já chega na hora certa. */

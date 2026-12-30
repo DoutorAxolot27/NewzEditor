@@ -147,9 +147,11 @@ public final class ProjectValidator {
                 }
                 if (c.speed != null) {
                     if (!(c.speed >= Project.Clip.MIN_SPEED && c.speed <= Project.Clip.MAX_SPEED))
-                        out.add(Problem.error(Kind.RANGE, w, "speed precisa ficar entre 0.25 e 4 (veio " + c.speed + ")"));
+                        out.add(Problem.error(Kind.RANGE, w, "speed precisa ficar entre 0.25 e 100 (veio " + c.speed + ")"));
                     else if (m != null && MediaPaths.isImage(m.path))
                         out.add(Problem.error(Kind.STRUCTURE, w, "imagem não tem velocidade: tire \"speed\""));
+                    else if (c.speed > Project.Clip.MAX_SPEED_V15 && c.sourceSpanMs() > 0 && c.sourceSpanMs() / c.speed < 33)
+                        out.add(Problem.warning(Kind.RANGE, w, "com speed " + c.speed + " o trecho dura só " + c.durationMs() + " ms na timeline (menos de um quadro): quase não aparece"));
                 }
                 checkTransform(c, m, w, out);
                 checkFades(c, w, out);

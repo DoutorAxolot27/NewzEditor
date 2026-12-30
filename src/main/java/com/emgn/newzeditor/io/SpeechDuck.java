@@ -61,7 +61,7 @@ public final class SpeechDuck {
             for (Project.Track t : p.tracks) {
                 if (t.muted || t.volume != null && t.volume <= 0.0005) continue;
                 for (Project.Clip c : t.clips) {
-                    Project.Media m = c.isText() || c.duck != null || c.volume != null && c.volume <= 0.0005 ? null : p.media(c.mediaId);
+                    Project.Media m = c.isText() || c.tooFastForSound() || c.duck != null || c.volume != null && c.volume <= 0.0005 ? null : p.media(c.mediaId);
                     if (m == null || MediaPaths.anyLength(m.path)) continue;
                     talk.add(new Talker(MediaPaths.resolve(dir, m.path).toAbsolutePath(), c.sourceInMs, c.sourceOutMs, c.speed(), t.main ? tl.clipStartMs(c.id) : c.timelineStartMs));
                 }

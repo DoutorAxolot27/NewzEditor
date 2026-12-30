@@ -47,7 +47,7 @@ class FormatV6Test {
         String out = ProjectFile.toJson(p);
         assertEquals(out, ProjectFile.toJson(ProjectFile.parse(out, new ArrayList<>())));
         assertTrue(out.contains("\"speed\": 2.0") || out.contains("\"speed\": 2"), out);
-        assertTrue(FormatV2Test.schema(FormatV15Test.SCHEMA).validate(new ObjectMapper().readTree(out)).isEmpty());
+        assertTrue(FormatV2Test.schema(FormatV16Test.SCHEMA).validate(new ObjectMapper().readTree(out)).isEmpty());
         // velocidade 1 não vai para o arquivo
         c1.speed = 1.0;
         assertFalse(ProjectFile.toJson(p).contains("\"speed\": 1"), "1× não aparece");
@@ -93,10 +93,10 @@ class FormatV6Test {
     @Test
     void exportarUsaSetptsEAtempo() {
         Project.Clip c = new Project.Clip();
-        assertEquals("", com.emgn.newzeditor.io.Exporter.speedVideo(c));
+        assertEquals("", com.emgn.newzeditor.io.Exporter.speedVideo(c, "60"));
         assertEquals("", com.emgn.newzeditor.io.Exporter.speedAudio(c));
         c.speed = 0.25;
-        assertEquals("setpts=(PTS-STARTPTS)/0.25000,", com.emgn.newzeditor.io.Exporter.speedVideo(c));
+        assertEquals("setpts=(PTS-STARTPTS)/0.25000,", com.emgn.newzeditor.io.Exporter.speedVideo(c, "60"));
         assertEquals(",atempo=0.5,atempo=0.50000", com.emgn.newzeditor.io.Exporter.speedAudio(c));
         c.speed = 3.0;
         assertEquals(",atempo=2,atempo=1.50000", com.emgn.newzeditor.io.Exporter.speedAudio(c));

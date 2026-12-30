@@ -588,12 +588,12 @@ public final class Exporter {
             Project.Clip c = project.clips.get(i);
             Project.Media m = project.media(c.mediaId);
             Path file = MediaPaths.resolve(projectDir, m.path).toAbsolutePath();
-            boolean real = infos.get(c.mediaId).hasAudio() && !MediaPaths.anyLength(m.path);
+            boolean real = infos.get(c.mediaId).hasAudio() && !MediaPaths.anyLength(m.path) && !c.tooFastForSound();
             String in;
             if (real && inGraph) in = movieSource(pre, file.toString(), c.sourceInMs, c.sourceSpanMs(), false, true, i - from, VideoTraits.NONE)[1];
             else {
                 if (real) cmd.addAll(List.of("-vn", "-ss", secs(c.sourceInMs), "-t", secs(c.sourceSpanMs()), "-i", file.toString()));
-                else cmd.addAll(List.of("-f", "lavfi", "-t", secs(c.sourceSpanMs()), "-i", "anullsrc=r=48000:cl=stereo"));
+                else cmd.addAll(List.of("-f", "lavfi", "-t", secs(c.durationMs()), "-i", "anullsrc=r=48000:cl=stereo"));
                 in = "[" + input++ + ":a:0]";
             }
             graph.append(in).append(clipSound(grid, i, fps, real, file)).append("[a").append(i).append("];");
@@ -806,7 +806,7 @@ public final class Exporter {
      */
     private String clipSound(Timeline grid, int i, double fps, boolean real, Path file) {
         Project.Clip c = project.clips.get(i);
-        StringBuilder g = new StringBuilder("aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo").append(speedAudio(c)).append(real ? voiceFilters(c, file) : "")
+        StringBuilder g = new StringBuilder("aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo").append(real ? speedAudio(c) + voiceFilters(c, file) : "")
                 .append(",apad,atrim=duration=").append(audioLen(grid, i, fps)).append(",asetpts=PTS-STARTPTS").append(VoiceFilters.volume(volumeOf(c)));
         // corte suave: fade de 10 ms no som de cada lado de um corte (evita o "estalo"); juntas contínuas ficam sem fade
         // (a emenda entre um pedaço e o próximo também conta como corte: fadeInFirst / fadeOutLast)
@@ -972,9 +972,9 @@ public final class Exporter {
         return Math.max(0, (t.volume == null ? 1 : t.volume) * (c.volume == null ? 1 : c.volume));
     }
 
-    /** Volume de um trecho de faixa extra: faixa muda = 0; senão volume da faixa × do trecho. */
+    /** Volume de um trecho de faixa extra: faixa muda (ou trecho rápido demais para ter som) = 0; senão volume da faixa × do trecho. */
     static double extraVolume(Project.Track t, Project.Clip c) {
-        if (t.muted) return 0;
+        if (t.muted || c.tooFastForSound()) return 0;
         return Math.max(0, (t.volume == null ? 1 : t.volume) * (c.volume == null ? 1 : c.volume));
     }
 
@@ -1132,7 +1132,10 @@ public final class Exporter {
     }
 
     /** Num pedaço, cada trecho aberto usa poucas threads: com todas, 20 trechos de 1080p ocupavam vários GB de memória. */
-    private List<String> decoder() { return piece ? List.of("-threads", "3") : List.of(); }
+    private List<String> decoder(Project.Clip c) {
+        // acelerado, quase todo o trabalho é ler o original (1 h a 100× são 216 mil quadros para 36 s de vídeo)
+        return piece ? List.of("-threads", c.speed() > Project.Clip.MAX_SPEED_V15 ? "8" : "3") : List.of();
+    }
 
     /** Repete para sempre o quadro único de uma imagem, na régua de quadros do vídeo. Termina com vírgula. */
     static String stillLoop(String fps) { return "loop=loop=-1:size=1:start=0,setpts=N/(" + fps + ")/TB,fps=" + fps + ","; }
@@ -1171,6 +1174,7 @@ public final class Exporter {
             long lead = traits.lead(c.sourceInMs); // quadros variáveis: lê um pouco antes do corte
             boolean gif = MediaPaths.isGif(project.media(c.mediaId).path);
             boolean image = gif || MediaPaths.isImage(project.media(c.mediaId).path);
+            boolean sound = info.hasAudio() && !image && !c.tooFastForSound(); // sem ele, o som do arquivo nem é lido
             String hold = ""; // imagem: o filtro que a repete pelo tempo do trecho (o arquivo é lido uma vez só)
             if (mainFromPipe) {
                 cmd.addAll(List.of("-f", "mpegts", "-i", "pipe:0"));
@@ -1179,9 +1183,9 @@ public final class Exporter {
                 cmd.addAll(List.of("-i", file));
                 src = input++;
                 hold = gif ? FrameReader.gifLoop(fpsStr, start) : stillLoop(fpsStr);
-            } else if (inGraph) mv = movieSource(pre, file, c.sourceInMs, c.sourceSpanMs(), info.hasVideo(), info.hasAudio(), movies++, traits);
+            } else if (inGraph) mv = movieSource(pre, file, c.sourceInMs, c.sourceSpanMs(), info.hasVideo(), sound, movies++, traits);
             else {
-                cmd.addAll(decoder());
+                cmd.addAll(decoder(c));
                 cmd.addAll(traits.input());
                 cmd.addAll(List.of("-ss", secs(c.sourceInMs - lead), "-t", secs(c.sourceSpanMs() + lead), "-i", file));
                 src = input++;
@@ -1192,15 +1196,15 @@ public final class Exporter {
                 cmd.addAll(List.of("-f", "lavfi", "-t", srcDur, "-i", "color=c=black:s=" + w + "x" + h + ":r=" + fpsStr));
                 v = "[" + input++ + ":v]";
             }
-            if (info.hasAudio() && !image) {
+            if (sound) {
                 a = mv != null ? mv[1] : "[" + src + ":a:0]" + traits.fillSound(lead);
             } else {
-                cmd.addAll(List.of("-f", "lavfi", "-t", srcDur, "-i", "anullsrc=r=48000:cl=stereo"));
+                cmd.addAll(List.of("-f", "lavfi", "-t", dur, "-i", "anullsrc=r=48000:cl=stereo"));
                 a = "[" + input++ + ":a]";
             }
             if (c.transform != null && !c.transform.isIdentity()) {
                 // posição/tamanho (v8): a imagem vai por cima de um fundo preto, no lugar pedido
-                graph.append(v).append(speedVideo(c)).append(fit(c, info, w, h, false)).append(",setsar=1").append(colors(c, info, w, h, false)).append(",fps=").append(fpsStr)
+                graph.append(v).append(speedVideo(c, fpsStr)).append(fit(c, info, w, h, false)).append(",setsar=1").append(colors(c, info, w, h, false)).append(",fps=").append(fpsStr)
                      .append(transformFilters(c.transform, zoomFilters(c, info, w, h, fps))).append(",trim=duration=").append(dur).append(",setpts=PTS-STARTPTS[fg").append(i).append("];");
                 graph.append("color=c=black:s=").append(w).append('x').append(h).append(":r=").append(fpsStr).append(":d=").append(dur)
                      .append(",setsar=1[bg").append(i).append("];[bg").append(i).append("][fg").append(i).append("]overlay=").append(overlayXY(c.transform))
@@ -1209,12 +1213,12 @@ public final class Exporter {
             } else {
             // as cores antes da borda preta: ela é do quadro, não da imagem (com exposição ela ficava cinza, e na prévia não)
             String pad = ",pad=" + w + ":" + h + ":(ow-iw)/2:(oh-ih)/2:black", zoom = zoomFilters(c, info, w, h, fps);
-            graph.append(v).append(speedVideo(c)).append(fit(c, info, w, h, false)).append(colors(c, info, w, h, false)).append(zoom.isEmpty() ? pad : "")
+            graph.append(v).append(speedVideo(c, fpsStr)).append(fit(c, info, w, h, false)).append(colors(c, info, w, h, false)).append(zoom.isEmpty() ? pad : "")
                  .append(",setsar=1,fps=").append(fpsStr).append(zoom).append(zoom.isEmpty() ? "" : pad)
                  .append(",format=yuv420p").append(vEnd).append(",setpts=PTS-STARTPTS")
                  .append(imageFades(c, false)).append("[v").append(i).append("];");
             }
-            graph.append(a).append(clipSound(grid, i, fps, info.hasAudio() && !image, Path.of(file)));
+            graph.append(a).append(clipSound(grid, i, fps, sound, Path.of(file)));
             graph.append("[a").append(i).append("];");
             concatIn.append("[v").append(i).append("][a").append(i).append(']');
         }
@@ -1253,7 +1257,7 @@ public final class Exporter {
                     vIn = mv[0]; aIn = mv[1];
                 } else {
                     if (image) cmd.addAll(List.of("-i", file));
-                    else { cmd.addAll(decoder()); cmd.addAll(traits.input()); cmd.addAll(List.of("-ss", secs(c.sourceInMs - lead), "-t", secs(c.toSource(d) + lead), "-i", file)); }
+                    else { cmd.addAll(decoder(c)); cmd.addAll(traits.input()); cmd.addAll(List.of("-ss", secs(c.sourceInMs - lead), "-t", secs(c.toSource(d) + lead), "-i", file)); }
                     int src = input++;
                     vIn = "[" + src + ":v:0]" + traits.fill(lead); aIn = "[" + src + ":a:0]" + traits.fillSound(lead);
                 }
@@ -1262,7 +1266,7 @@ public final class Exporter {
                     ov++;
                     // igual à prévia: cabe inteiro no quadro, no meio, sem esticar
                     // imagem parada: tamanho, cor e posição são feitos uma vez, e o quadro pronto é que repete
-                    graph.append(';').append(vIn).append(gif ? FrameReader.gifLoop(fpsStr, secs(c.sourceInMs)) : "").append(still ? "" : speedVideo(c))
+                    graph.append(';').append(vIn).append(gif ? FrameReader.gifLoop(fpsStr, secs(c.sourceInMs)) : "").append(still ? "" : speedVideo(c, fpsStr))
                          .append(fit(c, info, w, h, false)).append(still ? "" : ",fps=" + fpsStr)
                          .append(",format=").append(image ? "rgba" : "yuva420p").append(colors(c, info, w, h, true));
                     String zoom = zoomFilters(c, info, w, h, fps), repeat = "," + stillLoop(fpsStr).replaceFirst(",$", "");
@@ -1642,9 +1646,13 @@ public final class Exporter {
         return !(a.mediaId.equals(b.mediaId) && a.sourceOutMs == b.sourceInMs && java.util.Objects.equals(a.speed, b.speed));
     }
 
-    /** Velocidade (v6) no vídeo: os quadros ficam mais perto (rápido) ou mais longe (lento). Vazio em 1×. */
-    public static String speedVideo(Project.Clip c) {
-        return c.speed == null || c.speed == 1 ? "" : "setpts=(PTS-STARTPTS)/" + fmt(c.speed()) + ",";
+    /**
+     * Velocidade (v6) no vídeo: os quadros ficam mais perto (rápido) ou mais longe (lento). Vazio em 1×. Acelerado, os que
+     * não vão aparecer saem já aqui: a 100×, tamanho, cores e desfoque seriam feitos em cem quadros para usar um.
+     */
+    public static String speedVideo(Project.Clip c, String fps) {
+        if (c.speed == null || c.speed == 1) return "";
+        return "setpts=(PTS-STARTPTS)/" + fmt(c.speed()) + "," + (c.speed() > 1 ? "fps=" + fps + "," : "");
     }
 
     /** Velocidade no som sem mudar o tom (atempo; cada filtro aceita de 0,5 a 2, então encadeia). Vazio em 1×. */

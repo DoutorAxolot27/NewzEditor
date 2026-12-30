@@ -237,6 +237,28 @@ class BlurRegionTest {
         assertEquals(ClipEdit.MIN_MS, end(p), "nunca some");
     }
 
+    /** Um trecho de 44 ms apagado: a cópia dele ficava, porque o trecho seguinte continua a 11 ms dali no original. */
+    @Test
+    void apagarUmTrechoCurtinhoLevaACopiaDele() {
+        Project p = cuts();
+        Project.Clip a = p.clip("c1"), b = p.clip("c2"), c = p.clip("c3");
+        a.sourceInMs = 9000; a.sourceOutMs = 9488; b.sourceInMs = 9488; b.sourceOutMs = 9499; c.sourceInMs = 9499; c.sourceOutMs = 12532;
+        for (Project.Clip x : java.util.List.of(a, b, c)) x.speed = 0.25;
+        Project.Clip blur = p.clip("b1");
+        blur.speed = 0.25; blur.sourceInMs = 9000; blur.sourceOutMs = 9488;
+        long[][] parts = {{9488, 9499, 1952}, {9499, 9738, 1996}}; // como ficam depois de dividir o vídeo com o desfoque por cima
+        for (int i = 0; i < 2; i++) {
+            Project.Clip x = ProjectFile.copy(p).clip("b1");
+            x.id = "b" + (i + 2); x.sourceInMs = parts[i][0]; x.sourceOutMs = parts[i][1]; x.timelineStartMs = parts[i][2];
+            p.track("t2").clips.add(x);
+        }
+        assertEquals("0-1952(c1) 1952-1996(c2) 1996-2952(c3) |", shape(p, "t2").replace(") | ", ") "));
+        Project before = ProjectFile.copy(p);
+        ClipEdit.delete(p, java.util.List.of("c2"), true);
+        BlurRegion.follow(before, p);
+        assertEquals("0-1952(c1) 1952-2908(c3) |", shape(p, "t2").replace(") | ", ") "));
+    }
+
     private static long end(Project p) {
         java.util.List<Project.Clip> r = BlurRegion.runs(p, p.track("t2")).get(0);
         return r.get(r.size() - 1).timelineStartMs + r.get(r.size() - 1).durationMs();
@@ -368,7 +390,8 @@ class BlurRegionTest {
             for (int i = 0; i < 6; i++) {
                 Project.Clip c = new Project.Clip();
                 c.id = "k" + i; c.mediaId = "m1"; c.sourceInMs = 26000 + i * 5000L + r.nextInt(500); c.sourceOutMs = c.sourceInMs + 700 + r.nextInt(3500);
-                c.speed = new Double[]{null, 0.37, 1.3, 2.6, 4.0, null}[r.nextInt(6)];
+                c.speed = new Double[]{null, 0.37, 1.3, 2.6, 4.0, 37.0}[r.nextInt(6)];
+                if (c.speed() > 4) c.sourceOutMs = c.sourceInMs + 3700 + r.nextInt(2000); // o editor não deixa passar do que dura 0,1 s
                 p.clips.add(c);
             }
             long total = new com.emgn.newzeditor.model.Timeline(p).totalMs();
