@@ -136,6 +136,8 @@ public final class Project {
      * O código (c47) fica para a IA e para o arquivo do projeto.
      */
     public String titleOf(Clip c) {
+        String blur = BlurRegion.title(this, c);
+        if (blur != null) return blur;
         String given = c.label == null || c.label.isBlank() ? null : c.label.strip();
         String own;
         if (c.isText()) own = c.text.content == null ? "" : c.text.content.strip().replaceAll("\\s+", " ");

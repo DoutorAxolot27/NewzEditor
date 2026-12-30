@@ -288,7 +288,7 @@ final class ColorPanel {
         boolean whole = whole();
         Adjust.see(clipChip, has && !whole);
         if (app.project == null) return;
-        if (has) app.nameChip(clipChip, c, on.size());
+        if (has) app.nameChip(clipChip, c, app.items(on));
         for (Node n : clipOnly) Adjust.see(n, !whole);
         Project p = app.project;
         filling = true;

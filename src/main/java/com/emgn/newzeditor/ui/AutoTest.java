@@ -83,7 +83,7 @@ final class AutoTest {
             case "marcadores" -> this::phaseMarkers;
             case "som" -> this::phaseFrozen;
             case "posicao" -> this::phasePosition;
-            case "desfoque" -> () -> blurRegionTest(this::nextPart);
+            case "desfoque" -> () -> blurRegionTest(() -> blurStretchTest(this::nextPart));
             case "visual" -> () -> lookTest(this::phaseE);
             case "telacheia" -> this::phaseFullScreen;
             case "velocidade" -> this::phaseSpeed;
@@ -1466,7 +1466,9 @@ final class AutoTest {
         check(made, "o botão põe a parte desfocada por cima e ela fica escolhida");
         if (!made) { then.run(); return; }
         String id = b.id;
-        after(1200, () -> {
+        long t0 = System.nanoTime();
+        waitFor(() -> app.visualNodeFor(id) != null && app.handles.shownForTest(), t0, 6, came -> {
+            line("   a parte desfocada apareceu na prévia em " + (System.nanoTime() - t0) / 1_000_000 + " ms");
             check(app.handles.shownForTest() && !app.handles.rotatorShownForTest(), "as alças ficam em volta da parte desfocada (sem girar), mesmo quando a imagem chega depois");
             javafx.scene.Node n = app.visualNodeFor(id);
             check(n != null, "a parte desfocada aparece na prévia");
@@ -1496,6 +1498,143 @@ final class AutoTest {
                 after(300, then);
             });
         });
+    }
+
+    /** Desfoque na timeline: puxar as bordas com o mouse por cima dos cortes, como um item só; azul e com o nome. */
+    private void blurStretchTest(Runnable then) {
+        line("");
+        line("ESTICAR O DESFOQUE NA TIMELINE");
+        String start = ProjectFile.toJson(app.project);
+        app.edit("um corte a mais", () -> { // três trechos, com um pulo no vídeo em cada corte
+            Project.Clip c2 = app.project.clips.get(1), c3 = ProjectFile.copy(app.project).clip(c2.id);
+            c3.id = "corte3";
+            c2.sourceOutMs = c2.sourceInMs + c2.sourceSpanMs() / 2;
+            c3.sourceInMs = c2.sourceOutMs + 400;
+            app.project.clips.add(2, c3);
+        });
+        Timeline tl = new Timeline(app.project);
+        String c1 = app.project.clips.get(0).id;
+        long cut1 = tl.clipEndMs(0), cut2 = tl.clipEndMs(1), total = tl.totalMs();
+        app.player.pause();
+        app.selectClip(c1);
+        app.blurPart(c1);
+        String id = app.selectedClip().id;
+        app.timelineView.fit();
+        TimelineView v = app.timelineView;
+        java.util.function.Supplier<long[]> span = () -> {
+            List<Project.Clip> r = com.emgn.newzeditor.model.BlurRegion.run(app.project, app.selectedClip());
+            return r.isEmpty() ? new long[]{-1, -1, 0} : new long[]{r.get(0).timelineStartMs, r.get(r.size() - 1).timelineStartMs + r.get(r.size() - 1).durationMs(), r.size()};
+        };
+        after(500, () -> {
+            String track = app.project.trackOf(app.project.clip(id)).id;
+            long to = cut2 + (tl.clipEndMs(2) - cut2) / 2;
+            double y = v.yOf(track);
+            v.pressDragForTest(v.xOf(cut1) - 3, y, v.xOf(to) - 3, y, true);
+            after(300, () -> {
+                double shown = v.blurEndXForTest(track);
+                v.releaseForTest(v.xOf(to) - 3, y, true);
+                after(400, () -> {
+                    long[] s = span.get();
+                    line("   cortes em " + cut1 + " e " + cut2 + " ms; puxei o fim até " + to + ": o desfoque foi de " + s[0] + " a " + s[1] + " ms, em " + s[2] + " cópia(s)");
+                    check(Math.abs(s[1] - to) < 40 && s[2] == 3, "puxar a borda passa por cima de dois cortes e fica onde foi solta");
+                    check(Math.abs(shown - v.xOf(s[1])) < 3, "arrastando já aparece do tamanho que vai ficar");
+                    check(v.selectedItems() == 1 && v.selection().size() == 3, "é um item só: fica escolhido inteiro");
+                    check(app.project.titleOf(app.selectedClip()).equals(com.emgn.newzeditor.Idioma.t("Desfoque")), "o nome dele é Desfoque");
+                    javafx.scene.paint.Color c = v.colorForTest(v.xOf((s[0] + s[1]) / 2) + 40, y + 6), over = v.colorForTest(v.xOf(cut1 / 2), v.yOf(app.project.main.id));
+                    check(near(c, TimelineView.BLUR, 0.06) && !near(over, TimelineView.BLUR, 0.2), "na timeline ele é azul (" + c + ") e o vídeo não");
+                    shot("prova-desfoque-timeline.png");
+                    // na agulha, a cópia do trecho seguinte: alças e janelinha valem para o desfoque inteiro
+                    app.player.seek(cut1 + 300);
+                    Project.Clip second = com.emgn.newzeditor.model.BlurRegion.run(app.project, app.project.clip(id)).get(1);
+                    long t0 = System.nanoTime();
+                    waitFor(() -> app.visualNodeFor(second.id) != null && app.handles.shownForTest(), t0, 6, came -> {
+                        line("   depois do corte ela apareceu em " + (System.nanoTime() - t0) / 1_000_000 + " ms");
+                        check(second.id.equals(app.handles.clipId()) && app.handles.shownForTest(), "depois do corte as alças continuam em volta da parte desfocada");
+                        check(app.visualNodeFor(second.id) != null, "e ela aparece borrando na prévia");
+                        blurOverCut(id, cut1, () -> {
+                        Project.Transform tf = app.project.clip(second.id).tf().copy();
+                        tf.crop = new double[]{0.1, 0.2, 0.5, 0.4};
+                        app.setClipTransform(second.id, tf);
+                        app.changeColorOf(app.project.clip(second.id), a -> a.blur = 85);
+                        app.changeClipFades(second.id, 200L, 300L);
+                        List<Project.Clip> r = com.emgn.newzeditor.model.BlurRegion.run(app.project, app.project.clip(id));
+                        check(r.size() == 3 && r.stream().allMatch(x -> x.tf().crop[0] == 0.1 && x.color.blur == 85), "mudar o lugar, o tamanho e a força vale por cima de todos os trechos");
+                        check(r.size() == 3 && r.get(0).fadeIn() == 200 && r.get(2).fadeOut() == 300 && r.get(0).fadeOut() + r.get(1).fadeIn() + r.get(1).fadeOut() + r.get(2).fadeIn() == 0, "o fade fica só nas pontas: no corte ele não some");
+                        // encurtar pelo começo e pelo fim
+                        long[] b = span.get();
+                        v.dragForTest(v.xOf(b[0]) + 3, y, v.xOf(cut1 / 2) + 3, y, true);
+                        after(300, () -> {
+                            long[] in = span.get();
+                            check(Math.abs(in[0] - cut1 / 2) < 40 && in[1] == b[1], "puxar o começo encurta e o fim fica parado (" + in[0] + " a " + in[1] + ")");
+                            v.dragForTest(v.xOf(in[1]) - 3, y, v.xOf(cut1 + 200) - 3, y, true);
+                            after(300, () -> {
+                                long[] out = span.get();
+                                check(Math.abs(out[1] - cut1 - 200) < 40 && out[0] == in[0] && out[2] == 2, "puxar o fim de volta encurta (" + out[0] + " a " + out[1] + ")");
+                                double mid = v.xOf((out[0] + out[1]) / 2);
+                                v.dragForTest(mid, y, mid + v.xOf(cut2) - v.xOf(cut1), v.yOf(app.project.main.id), true);
+                                after(300, () -> {
+                                    long[] m = span.get();
+                                    check(Math.abs(m[0] - out[0] - (cut2 - cut1)) < 40 && Math.abs(m[1] - m[0] - (out[1] - out[0])) < 5, "levar para outro lugar não muda o tamanho (" + m[0] + " a " + m[1] + ")");
+                                    check(track.equals(app.project.trackOf(app.selectedClip()).id), "solto em cima do vídeo, continua na faixa dele");
+                                    check(app.problems.stream().noneMatch(p -> p.isError()), "sem erro de validação");
+                                    v.dragForTest(v.xOf(m[1]) - 3, y, v.xOf(total) + 200, y, false);
+                                    check(span.get()[1] <= new Timeline(app.project).mainTotalMs(), "não passa do fim do vídeo (" + span.get()[1] + ")");
+                                    Theme.Look was = app.theme.look();
+                                    app.theme.setLook(Theme.Look.PELICULA);
+                                    app.applyTheme();
+                                    after(500, () -> {
+                                        shot("prova-desfoque-timeline-pelicula.png");
+                                        after(500, () -> {
+                                        app.theme.setLook(Theme.Look.CLASSICO);
+                                        app.applyTheme();
+                                        after(500, () -> {
+                                            shot("prova-desfoque-timeline-classico.png");
+                                            after(500, () -> {
+                                            app.theme.setLook(was);
+                                            app.applyTheme();
+                                            app.deleteSelected();
+                                            check(app.project.allClips().stream().noneMatch(x -> com.emgn.newzeditor.model.BlurRegion.is(app.project, x)), "Delete apaga o desfoque inteiro");
+                                            for (int i = 0; i < 14 && !ProjectFile.toJson(app.project).equals(start); i++) app.undo();
+                                            check(ProjectFile.toJson(app.project).equals(start), "Ctrl+Z volta tudo");
+                                            after(300, then);
+                                        }); });
+                                    }); });
+                                });
+                            });
+                        });
+                        });
+                    });
+                });
+            });
+        });
+    }
+
+    /** Tocando por cima de um corte: em nenhum momento a parte desfocada fica à mostra. */
+    private void blurOverCut(String id, long cut, Runnable then) {
+        app.player.seek(cut - 900);
+        waitFor(() -> app.visualNodeFor(id) != null, System.nanoTime(), 6, came -> {
+            int[] seen = {0, 0};
+            javafx.animation.AnimationTimer t = new javafx.animation.AnimationTimer() {
+                @Override public void handle(long now) {
+                    seen[0]++;
+                    if (com.emgn.newzeditor.model.BlurRegion.run(app.project, app.project.clip(id)).stream().noneMatch(c -> app.layers.nodeFor(c.id) != null)) seen[1]++;
+                }
+            };
+            app.player.play();
+            t.start();
+            after(2000, () -> {
+                t.stop();
+                app.player.pause();
+                long at = app.player.positionMs();
+                check(at > cut + 300 && seen[0] > 30 && seen[1] == 0, "tocando por cima do corte o desfoque não some (" + seen[1] + " de " + seen[0] + " quadros sem ele, até " + at + " ms)");
+                app.player.seek(cut + 300);
+                after(400, then);
+            });
+        });
+    }
+
+    private static boolean near(javafx.scene.paint.Color a, javafx.scene.paint.Color b, double d) {
+        return Math.abs(a.getRed() - b.getRed()) < d && Math.abs(a.getGreen() - b.getGreen()) < d && Math.abs(a.getBlue() - b.getBlue()) < d;
     }
 
     /** Visual novo e clássico: troca nos dois sentidos, sem perder o estilo e a cor de cada um. */

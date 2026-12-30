@@ -369,10 +369,14 @@ No NewzEditor (Java):
       mesmo nome disputavam o mesmo áudio; e fechar o projeto no meio da separação perdia o que faltava (agora continua ao abrir). O disco
       cheio de 28/12 também impediu separações. Não dá para provar qual delas foi a do vídeo dele. Projeto antigo que ficou sem o áudio: botão direito no vídeo, "Separar os áudios do vídeo".
 
-    **Etapa 5 — Desfoque de uma parte**
-    - [ ] **5.1 Dá para esticar e encurtar o desfoque na timeline.** A conferir: `BlurRegion.follow` acaba com ele no fim do trecho que
+    **Etapa 5 — Desfoque de uma parte: FEITA**
+    - [x] **5.1 Dá para esticar e encurtar o desfoque na timeline.** A conferir: `BlurRegion.follow` acaba com ele no fim do trecho que
       borra e pode desfazer o ajuste das bordas.
-    - [ ] **5.2 Desfoque fácil de reconhecer na timeline:** azul, escrito "Desfoque", em vez da miniatura e do nome do vídeo.
+      Feito. Era isso mesmo: o desfoque não passava do corte, e puxar a borda não fazia nada. Num projeto dele havia 17 desfoques, um
+      por corte, refeitos à mão. Agora ele continua por cima dos cortes, do tamanho que for puxado, e age como um item só: escolher,
+      levar, mudar a janelinha, a força, o fade e apagar valem para ele inteiro. No arquivo é uma cópia por trecho (o formato não mudou).
+    - [x] **5.2 Desfoque fácil de reconhecer na timeline:** azul, escrito "Desfoque", em vez da miniatura e do nome do vídeo.
+      Feito, igual nos três temas. Faixa só de desfoque fica baixa, como a de texto.
 
     **Etapa 6 — Velocidade até 100x.** Hoje o máximo é 4x (`Project.Clip.MAX_SPEED`, `ProjectValidator`, `SpeedPanel.PRESETS`). Régua que
     continue boa de usar perto de 1x. Muda o formato (versão nova, porque o editor antigo recusa). Conferir a prévia pulando quadros,

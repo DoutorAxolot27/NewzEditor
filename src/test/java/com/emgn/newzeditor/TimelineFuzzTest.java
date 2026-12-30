@@ -93,7 +93,7 @@ class TimelineFuzzTest {
         String before = ProjectFile.toJson(p);
         ClipEdit.Op op = null;
         String did;
-        switch (r.nextInt(16)) {
+        switch (r.nextInt(17)) {
             case 0, 1 -> { long at = near(r, (long) (r.nextDouble() * total)); did = "dividir em " + at + " -> " + ClipEdit.split(p, at, r.nextBoolean() ? c.id : null); }
             case 2 -> { op = ClipEdit.Op.of(ClipEdit.Kind.TRIM_IN, c.id, near(r, 0)); did = "" + op; }
             case 3 -> { op = ClipEdit.Op.of(ClipEdit.Kind.TRIM_OUT, c.id, near(r, 0)); did = "" + op; }
@@ -142,6 +142,17 @@ class TimelineFuzzTest {
                 did = "soltar " + run.size() + " em " + to + " -> " + ClipEdit.placeRun(p, run, r.nextBoolean() ? Project.TrackKind.AUDIO : Project.TrackKind.VIDEO, near == null ? to : null, near).id;
             }
             case 15 -> did = "áudio de volta em " + c.id + " -> " + ClipEdit.placeSplits(p, c);
+            case 16 -> { // o desfoque inteiro: esticar, encurtar e levar
+                List<Project.Clip> blurs = all.stream().filter(x -> BlurRegion.is(p, x)).toList();
+                if (blurs.isEmpty()) return "nada";
+                String id = blurs.get(r.nextInt(blurs.size())).id;
+                op = switch (r.nextInt(4)) {
+                    case 0 -> ClipEdit.Op.of(ClipEdit.Kind.TRIM_IN, id, 2 * near(r, 0));
+                    case 1, 2 -> ClipEdit.Op.of(ClipEdit.Kind.TRIM_OUT, id, 2 * near(r, 0));
+                    default -> ClipEdit.Op.move(id, near(r, 0), r.nextInt(3) == 0 ? ClipEdit.NEW_TRACK : null);
+                };
+                did = "" + op;
+            }
             default -> {
                 if (p.trackOf(c).locked || c.isText() || p.trackOf(c).clips.size() > 40) return "nada";
                 p.trackOf(c).clips.remove(c);

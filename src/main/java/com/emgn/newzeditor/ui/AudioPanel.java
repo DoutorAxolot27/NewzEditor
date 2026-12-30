@@ -247,7 +247,7 @@ final class AudioPanel {
         List<Project.Clip> on = app.volumeTargets(c.id);
         c = Adjust.shown(c, on);
         clipId = c.id;
-        app.nameChip(clipChip, c, on.size());
+        app.nameChip(clipChip, c, app.items(on));
         filling = true;
         double v = c.volume == null ? 1 : c.volume;
         volume.setValue(Math.max(Decibels.MIN, Decibels.of(v)));

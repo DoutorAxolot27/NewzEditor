@@ -138,7 +138,7 @@ final class SpeedPanel {
         List<Project.Clip> on = app.speedTargets(c.id);
         c = Adjust.shown(c, on);
         clipId = c.id;
-        app.nameChip(clipChip, c, on.size());
+        app.nameChip(clipChip, c, app.items(on));
         filling = true;
         slider.setValue(toSlider(c.speed()));
         boolean differ = Adjust.show(value, slider, on.stream().mapToDouble(o -> toSlider(o.speed())).toArray(), v -> TimelineView.speedLabel(exact(v)));

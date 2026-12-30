@@ -80,6 +80,8 @@ final class FadePanel {
         return String.format(java.util.Locale.getDefault(), "%.1f s", v);
     }
 
+    private static double longest(Project.Clip c) { return Math.max(0.1, Math.min(10, c.durationMs() / 1000.0)); }
+
     private static long ms(Slider s) { return Math.round(s.getValue() * 1000); }
 
     Node node() { return root; }
@@ -108,13 +110,16 @@ final class FadePanel {
         List<Project.Clip> on = app.targets(c.id, o -> true);
         c = Adjust.shown(c, on);
         clipId = c.id;
-        app.nameChip(clipChip, c, on.size());
+        app.nameChip(clipChip, c, app.items(on));
         filling = true;
-        double max = Math.max(0.1, Math.min(10, c.durationMs() / 1000.0));
-        fadeIn.setMax(max); fadeOut.setMax(max);
-        fadeIn.setValue(c.fadeIn() / 1000.0); fadeOut.setValue(c.fadeOut() / 1000.0);
-        boolean differ = Adjust.show(fadeInText, fadeIn, on.stream().mapToDouble(o -> o.fadeIn() / 1000.0).toArray(), FadePanel::secs)
-                | Adjust.show(fadeOutText, fadeOut, on.stream().mapToDouble(o -> o.fadeOut() / 1000.0).toArray(), FadePanel::secs);
+        // o desfoque que passa por cima de cortes tem uma cópia por trecho: a entrada é a da primeira, e a saída, a da última
+        List<Project.Clip> starts = on.stream().filter(o -> app.wholeBlur(o).get(0) == o).toList();
+        List<Project.Clip> ends = on.stream().filter(o -> app.wholeBlur(o).get(app.wholeBlur(o).size() - 1) == o).toList();
+        Project.Clip a = Adjust.shown(c, starts), b = Adjust.shown(c, ends);
+        fadeIn.setMax(longest(a)); fadeOut.setMax(longest(b));
+        fadeIn.setValue(a.fadeIn() / 1000.0); fadeOut.setValue(b.fadeOut() / 1000.0);
+        boolean differ = Adjust.show(fadeInText, fadeIn, starts.stream().mapToDouble(o -> o.fadeIn() / 1000.0).toArray(), FadePanel::secs)
+                | Adjust.show(fadeOutText, fadeOut, ends.stream().mapToDouble(o -> o.fadeOut() / 1000.0).toArray(), FadePanel::secs);
         Adjust.notice(different, differ, on.size());
         hint.setText(hintFor(c));
         filling = false;

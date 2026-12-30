@@ -2151,6 +2151,11 @@ public final class EditorApp extends Application {
         // posição, tamanho, giro e espelho (v8) do trecho da principal
         Project.Clip under = pos == null ? null : project.clips.get(pos.clipIndex());
         frame.apply(mediaView, under == null ? null : under.transform, under == null ? null : under.zoomAt(ms - tl.clipStartMs(pos.clipIndex())));
+        // a agulha passou para a cópia do desfoque que fica em cima do trecho seguinte: as alças vão junto
+        if (liveTfId == null && timelineView.blur(handles.clipId()).size() > 1) {
+            Project.Clip now = onScreen(project.clip(handles.clipId()));
+            if (now != null && !now.id.equals(handles.clipId())) { handles.setClip(now.id); positionPanel.show(now); }
+        }
         handles.refresh();
         zoomPanel.position();
         sourceLabel.setText(pos == null ? "" : t("original {0}", Main.fmt(pos.sourceMs())));
@@ -2386,11 +2391,11 @@ public final class EditorApp extends Application {
         speedPanel.show(moving);
         fadePanel.show(c);
         if (fadeRailB != null) fadeRailB.setDisable(c == null);
-        positionPanel.show(c);
+        positionPanel.show(onScreen(c));
         if (positionRailB != null) positionRailB.setDisable(!PositionPanel.accepts(project, c));
         zoomPanel.show(c);
         if (zoomRailB != null) zoomRailB.setDisable(!PositionPanel.accepts(project, c));
-        handles.setClip(PositionPanel.accepts(project, c) ? c.id : null);
+        handles.setClip(PositionPanel.accepts(project, c) ? onScreen(c).id : null);
         if (speedRailB != null) speedRailB.setDisable(!SpeedPanel.accepts(project, moving));
         if (colorRailB != null) colorRailB.setDisable(project == null || project.clips.isEmpty()); // sem trecho escolhido: a cor do vídeo todo
         if (textRailB != null) textRailB.setDisable(c == null || !c.isText());
@@ -2410,6 +2415,28 @@ public final class EditorApp extends Application {
     /** Os itens em que o painel Velocidade mexe (vídeos e sons). */
     List<Project.Clip> speedTargets(String clipId) { return targets(clipId, o -> SpeedPanel.accepts(project, o)); }
 
+    /** O desfoque inteiro de que o item faz parte (uma cópia por trecho que ele cobre), ou só o item. */
+    List<Project.Clip> wholeBlur(Project.Clip c) {
+        List<Project.Clip> run = BlurRegion.run(project, c);
+        return run.isEmpty() ? List.of(c) : run;
+    }
+
+    /** Quantos itens são estes para o usuário: as cópias de um desfoque contam como um só. */
+    int items(List<Project.Clip> on) {
+        java.util.Set<Project.Clip> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        int count = 0;
+        for (Project.Clip c : on) if (!seen.contains(c)) { seen.addAll(wholeBlur(c)); count++; }
+        return count;
+    }
+
+    /** Num desfoque que passa por cima de cortes: a cópia que aparece na agulha, que é onde se mexe nele na prévia. Senão, o próprio item. */
+    private Project.Clip onScreen(Project.Clip c) {
+        long now = player == null ? 0 : player.positionMs();
+        if (c != null) for (Project.Clip o : timelineView.blur(c.id))
+            if (now >= o.timelineStartMs && now < o.timelineStartMs + o.durationMs()) return project.clip(o.id);
+        return c;
+    }
+
     private Project.Clip forPanel(Project.Clip c, java.util.function.Predicate<Project.Clip> fits) {
         if (c == null || fits.test(c)) return c;
         return targets(c.id, fits).stream().filter(fits).findFirst().orElse(c);
@@ -2423,7 +2450,7 @@ public final class EditorApp extends Application {
         Project.Clip c = project == null ? null : project.clip(clipId);
         if (c == null) return List.of();
         java.util.Set<String> sel = timelineView.selection();
-        if (sel.size() < 2 || !sel.contains(clipId)) return List.of(c);
+        if (sel.size() < 2 || !sel.contains(clipId)) return wholeBlur(c);
         List<Project.Clip> out = new ArrayList<>();
         for (String id : sel) {
             Project.Clip o = project.clip(id);
@@ -2605,7 +2632,9 @@ public final class EditorApp extends Application {
         Project.Transform nv = tf == null || tf.isIdentity() ? null : tf.copy();
         if (Objects.equals(nv, c.transform)) { onPosition(player.positionMs()); positionPanel.show(c); return; }
         if (locked(c)) { onPosition(player.positionMs()); fillClipForm(); return; }
-        edit(t("posição e tamanho do trecho {0}", project.titleOf(c)), () -> c.transform = nv);
+        java.util.Map<Project.Clip, Project.Transform> mates = new java.util.LinkedHashMap<>(); // o desfoque inteiro muda, por cima de todos os trechos
+        if (nv != null) for (Project.Clip o : BlurRegion.run(project, c)) if (o != c) mates.put(o, BlurRegion.onto(BlurRegion.sourceOf(project, o).tf(), nv.crop));
+        edit(t("posição e tamanho do trecho {0}", project.titleOf(c)), () -> { c.transform = nv; mates.forEach((o, m) -> o.transform = m); });
         onPosition(player.positionMs());
         if (BlurRegion.is(project, c)) { setStatus(t("{0}: a parte desfocada mudou de lugar ou de tamanho", project.titleOf(c)) + undoHint()); return; }
         setStatus((nv == null ? t("{0} voltou ao normal (no meio, inteiro, sem giro)", project.titleOf(c))
@@ -2621,8 +2650,10 @@ public final class EditorApp extends Application {
         if (c == null) return;
         java.util.Map<String, long[]> to = new java.util.LinkedHashMap<>();
         for (Project.Clip o : targets(clipId, x -> true)) {
-            long d = o.durationMs(), in = Math.max(0, Math.min(inMs == null ? o.fadeIn() : inMs, d));
-            long out = Math.max(0, Math.min(outMs == null ? o.fadeOut() : outMs, d - in));
+            List<Project.Clip> blur = wholeBlur(o); // num desfoque, só nas pontas: no corte ele não pode sumir
+            boolean first = blur.get(0) == o, last = blur.get(blur.size() - 1) == o;
+            long d = o.durationMs(), in = Math.max(0, Math.min(inMs == null || !first ? o.fadeIn() : inMs, d));
+            long out = Math.max(0, Math.min(outMs == null || !last ? o.fadeOut() : outMs, d - in));
             if ((in != o.fadeIn() || out != o.fadeOut()) && !locked(o)) to.put(o.id, new long[]{in, out});
         }
         if (to.isEmpty()) { fadePanel.show(c); return; }
@@ -2788,9 +2819,9 @@ public final class EditorApp extends Application {
         changeColor(clipId, colorTargets(clipId), o -> ownFor(o, changed(project.colorOf(o), change)));
     }
 
-    /** O mesmo, só neste item (a força do desfoque da janelinha, no painel Posição). */
+    /** O mesmo, só neste item (a força do desfoque da janelinha, no painel Posição: em cima de todos os trechos que ele cobre). */
     void changeColorOf(Project.Clip c, java.util.function.Consumer<Project.ColorAdjust> change) {
-        changeColor(c.id, List.of(c), o -> ownFor(o, changed(project.colorOf(o), change)));
+        changeColor(c.id, wholeBlur(c), o -> ownFor(o, changed(project.colorOf(o), change)));
     }
 
     /** Liga ou desliga a cor do vídeo todo no trecho e nos outros escolhidos. */
@@ -3236,7 +3267,7 @@ public final class EditorApp extends Application {
         long now = player.positionMs(), s = project.clip(id).timelineStartMs;
         if (now < s || now >= s + project.clip(id).durationMs()) seekTo(s);
         showDetails(POSITION_TAB);
-        setStatus(t("Parte desfocada {0}: na prévia, arraste para cima do que quer esconder e puxe os cantos", id) + undoHint());
+        setStatus(t("Desfoque: na prévia, arraste para cima do que quer esconder; na timeline, puxe as bordas dele para durar mais ou menos") + undoHint());
     }
 
     void clipMenu(String clipId, double sx, double sy) {
@@ -3305,7 +3336,17 @@ public final class EditorApp extends Application {
         String err = ClipEdit.apply(test, op, audioFollows());
         if (err != null) { setStatus(t("Não deu: {0}", err)); return; }
         if (ProjectFile.toJson(test).equals(ProjectFile.toJson(project))) return; // soltou no mesmo lugar
+        List<String> blur = BlurRegion.run(project, project.clip(op.id())).stream().map(c -> c.id).toList();
         edit(ClipEdit.describe(op), () -> ClipEdit.apply(project, op, audioFollows()));
+        if (!blur.isEmpty()) { // esticou, encurtou ou andou: as cópias podem ser outras, mas é o mesmo desfoque
+            String id = blur.stream().filter(x -> project.clip(x) != null).findFirst().orElse(op.id());
+            timelineView.select(List.of(id));
+            selectClip(id);
+            List<Project.Clip> now = wholeBlur(project.clip(id));
+            Project.Clip last = now.get(now.size() - 1);
+            setStatus(t("{0}: vai de {1} até {2}", project.titleOf(now.get(0)), Main.fmt(now.get(0).timelineStartMs), Main.fmt(last.timelineStartMs + last.durationMs())) + undoHint());
+            return;
+        }
         boolean caption = op.kind() == ClipEdit.Kind.CAP_MOVE || op.kind() == ClipEdit.Kind.CAP_IN || op.kind() == ClipEdit.Kind.CAP_OUT;
         if (caption) { tabs.getSelectionModel().select(1); selectCaption(op.id()); }
         else selectClip(op.kind() == ClipEdit.Kind.MOVE_MANY ? op.ids().get(0) : op.id());

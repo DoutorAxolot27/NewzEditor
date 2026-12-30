@@ -305,7 +305,9 @@ final class LayerPlayer {
         boolean sharpening = !playing && rest(f, c, original, src, now);
         if (f.shown == null) {
             // corte seguido e o trecho novo ainda sem imagem: segura o último quadro do anterior em vez de piscar
-            boolean hold = playing && in < HOLD_MS && before != null && before.id.equals(layer.activeId)
+            // (o desfoque de uma parte segura até a imagem chegar: ele está escondendo alguma coisa)
+            boolean hides = c.color != null && c.color.blur > 0 && c.tf().hasCrop();
+            boolean hold = playing && (in < HOLD_MS || hides) && before != null && before.id.equals(layer.activeId)
                     && c.timelineStartMs - (before.timelineStartMs + before.durationMs()) <= 40;
             if (!hold) layer.hide();
             return f.empty < 3;

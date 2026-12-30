@@ -112,7 +112,7 @@ final class PositionPanel {
         Label regionTitle = new Label(t("Parte desfocada"));
         regionTitle.getStyleClass().add("titulo-grupo");
         regionBox.getChildren().addAll(regionTitle,
-                hint(t("Na prévia, arraste a caixa para cima do que quer esconder e puxe os cantos para mudar o tamanho. Ela borra o que está embaixo e acompanha o vídeo original.")),
+                hint(t("Na prévia, arraste a caixa para cima do que quer esconder e puxe os cantos para mudar o tamanho. Ela borra o que está embaixo e acompanha o vídeo original. Na timeline, o desfoque é a faixa azul: puxe as bordas dela para durar mais ou menos, até por cima dos cortes.")),
                 row(t("Horizontal"), winX, 50, v -> Math.round(v) + "%", (tf, v) -> window(tf, 0, v)),
                 row(t("Vertical"), winY, 50, v -> Math.round(v) + "%", (tf, v) -> window(tf, 1, v)),
                 row(t("Largura"), winW, 40, v -> Math.round(v) + "%", (tf, v) -> window(tf, 2, v)),
@@ -156,7 +156,7 @@ final class PositionPanel {
             if (filling || c == null || c.color == null) return;
             // só esta janelinha, mesmo com outros itens escolhidos
             java.util.function.Consumer<Project.ColorAdjust> change = a -> a.blur = Math.round(strength.getValue());
-            if (strength.isValueChanging()) app.previewColor(java.util.List.of(c), change); else app.changeColorOf(c, change);
+            if (strength.isValueChanging()) app.previewColor(app.wholeBlur(c), change); else app.changeColorOf(c, change);
         };
         strength.valueProperty().addListener((o, a, b) -> { value.setText(String.valueOf(Math.round(b.doubleValue()))); apply.run(); });
         strength.valueChangingProperty().addListener((o, a, b) -> { if (!b) apply.run(); });

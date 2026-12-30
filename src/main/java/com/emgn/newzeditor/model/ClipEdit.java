@@ -27,7 +27,7 @@ public final class ClipEdit {
     }
 
     /**
-     * @param id        trecho ou legenda
+     * @param id        trecho ou legenda (num desfoque, qualquer uma das cópias dele: ele muda inteiro)
      * @param deltaMs   quanto andou, a partir de onde o trecho (ou a legenda) começa hoje na timeline
      * @param toTrack   MOVE: faixa de destino (null = a mesma; {@link #NEW_TRACK} = uma faixa nova)
      * @param toIndex   MOVE para a faixa principal: posição na lista
@@ -271,6 +271,35 @@ public final class ClipEdit {
         };
     }
 
+    /** Leva um desfoque inteiro (as cópias dele em cada trecho) para outro instante ou outra faixa; {@link BlurRegion#follow} refaz as cópias lá. */
+    private static String moveBlur(Project p, Op op) {
+        java.util.List<Project.Clip> run = BlurRegion.run(p, p.clip(op.id()));
+        Project.Track from = p.trackOf(run.get(0));
+        boolean newTrack = NEW_TRACK.equals(op.toTrack());
+        Project.Track to = op.toTrack() == null ? from : newTrack ? null : p.track(op.toTrack());
+        if (NEW_TRACK_BELOW.equals(op.toTrack()) || to != null && (to.main || p.isBelowMain(to))) return t("o desfoque fica por cima do vídeo");
+        if (to == null && !newTrack) return t("faixa {0} não existe", op.toTrack());
+        if (to != null && to.locked) return t("a faixa {0} está travada", up(to.id));
+        long first = run.get(0).timelineStartMs;
+        Project.Clip last = run.get(run.size() - 1);
+        long len = last.timelineStartMs + last.durationMs() - first;
+        // depois do fim do vídeo não há o que borrar: ele para encostado no fim
+        long start = Math.max(0, Math.min(first + op.deltaMs(), Math.max(first, BlurRegion.lastUnder(p, run.get(0)) - len)));
+        if (to != null) {
+            Project.Track free = new Project.Track();
+            for (Project.Clip o : to.clips) if (!run.contains(o)) free.clips.add(o);
+            start = fitNew(free, start, len, op.slackMs());
+            if (start < 0) return t("não cabe aqui, essa faixa já tem outro item");
+        } else to = newTrack(p, Project.TrackKind.VIDEO, null);
+        for (Project.Clip c : run) {
+            from.clips.remove(c);
+            to.clips.add(c);
+            c.timelineStartMs += start - first;
+        }
+        to.clips.sort((a, b) -> Long.compare(a.timelineStartMs, b.timelineStartMs));
+        return null;
+    }
+
     private static String clip(Project p, Op op, boolean audioFollows) {
         Project.Clip c = p.clip(op.id());
         if (c == null) return t("trecho {0} não existe", op.id());
@@ -280,6 +309,11 @@ public final class ClipEdit {
         long mediaEnd = m == null || m.durationMs == null || com.emgn.newzeditor.io.MediaPaths.anyLength(m.path) ? Long.MAX_VALUE : m.durationMs;
         long d = op.deltaMs();
 
+        if (BlurRegion.is(p, c)) {
+            if (op.kind() == Kind.MOVE) return moveBlur(p, op);
+            BlurRegion.stretch(p, c, op.kind() == Kind.TRIM_IN, d);
+            return null;
+        }
         if (op.kind() == Kind.MOVE) return move(p, c, from, op, audioFollows);
         long min = Math.min(MIN_MS, c.sourceSpanMs()); // pedaço já menor que o mínimo (cortado bem curto) não cresce sozinho por cima do vizinho
 
@@ -510,6 +544,7 @@ public final class ClipEdit {
 
     public static java.util.List<String> paste(Project p, Project snap, java.util.Collection<String> ids, long atMs, int mainIndex, boolean audioFollows) {
         Ripple after = Ripple.before(p, audioFollows); // o que entra na principal empurra o que vem depois
+        BlurRegion.Memory blurs = BlurRegion.remember(snap); // o desfoque colado borra o que está embaixo dele no lugar novo
         java.util.Set<String> want = new java.util.LinkedHashSet<>(ids);
         java.util.Set<String> mainVideos = new java.util.HashSet<>();
         for (String id : want) { Project.Clip c = snap.clip(id); if (c != null && snap.clips.contains(c)) mainVideos.add(id); }
@@ -608,6 +643,15 @@ public final class ClipEdit {
             y.id = "t" + n; y.clipId = to; y.startMs = x.startMs; y.endMs = x.endMs; y.text = x.text;
             p.captions.add(y);
         }
+        if (!blurs.isEmpty()) {
+            java.util.Set<String> had = new java.util.HashSet<>();
+            for (Project.Clip c : p.allClips()) had.add(c.id);
+            java.util.Map<String, String> back = new java.util.HashMap<>();
+            newId.forEach((old, now) -> back.put(now, old));
+            blurs.land(p, back);
+            for (Project.Clip c : p.allClips()) if (!had.contains(c.id)) made.add(c.id); // passou por cima de um corte: ganhou mais cópias
+            made.removeIf(id -> p.clip(id) == null);
+        }
         return made;
     }
 
@@ -682,7 +726,8 @@ public final class ClipEdit {
             Project.Track tr = p.trackOf(c);
             if (tr.main) return t("trechos da faixa principal não andam em bloco");
             if (tr.locked) return t("a faixa {0} está travada", up(tr.id));
-            cs.add(c);
+            java.util.List<Project.Clip> blur = BlurRegion.run(p, c); // o desfoque vai inteiro, com as cópias de cada trecho
+            for (Project.Clip x : blur.isEmpty() ? java.util.List.of(c) : blur) if (!cs.contains(x)) cs.add(x);
         }
         if (cs.isEmpty()) return null;
         long first = cs.stream().mapToLong(c -> c.timelineStartMs == null ? 0 : c.timelineStartMs).min().orElse(0);

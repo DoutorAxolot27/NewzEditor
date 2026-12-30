@@ -1,5 +1,25 @@
 # Resultados dos testes
 
+## 30/12/2026 (61): desfoque de uma parte (etapa 5 da lista de 28/12)
+
+Cortes em 4 s e 7 s; o desfoque vai de 0 a 4 s:
+
+| O quê | Antes | Agora |
+| --- | --- | --- |
+| Puxar o fim até 9 s | voltava para 4 s | vai até 9 s, por cima dos dois cortes |
+| Levar para 2 s | encolhia (2 a 4 s) | do mesmo tamanho (2 a 6 s) |
+| Na timeline | miniatura e nome do vídeo | uma faixa azul, "Desfoque" |
+
+**A causa.** O desfoque é uma cópia do trecho, e acabava onde o trecho acaba. Agora ele tem uma cópia por trecho, encostadas, e o editor trata todas como um item só. O formato do arquivo não mudou.
+
+**Nenhum quadro à mostra.** Exportado com e sem o desfoque, comparado quadro a quadro, com cortes em tempos quebrados e velocidades de 0,37x a 3,1x: 0 quadros sem desfoque em 265 (12 cortes) e em 1.667 (70 cortes). Na prévia tocando por cima do corte: 0 de 58 quadros. Com três autotestes ao mesmo tempo no PC, ele chegou a sumir por 9 quadros na prévia; agora segura a última imagem desfocada até a nova chegar.
+
+**Projetos de verdade (só lidos, 15).** Nenhum muda sozinho ao abrir. No que tem 17 desfoques, esticar em 20 s funciona nas três faixas (feito na memória).
+
+**Desempenho.** Projeto exagerado (70 cortes cobertos por um desfoque, mais 300 sons), por quadro do arrasto: esticar 2 ms, levar 10 a 12 ms.
+
+**Testes.** 293 automáticos, 0 falhas (10 novos, um deles com 7.500 puxões e arrastos ao acaso; o desfoque também entrou no teste de edições ao acaso, onde achou 1 defeito). Autoteste completo, em três grupos ao mesmo tempo: 715 conferências certas e 8 falhas de tempo. As partes delas (`tocar`, `faixas`, `camadas`, `desfoque`) foram repetidas sozinhas e passaram; em `tocar` foi preciso repetir duas vezes, porque numa delas outra conferência de tempo falhou.
+
 ## 29/12/2026 (60): biblioteca (etapa 4 da lista de 28/12)
 
 Medido na janela de verdade, com a mesma prova antes e depois:

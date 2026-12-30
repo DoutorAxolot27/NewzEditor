@@ -9,6 +9,7 @@ import com.emgn.newzeditor.io.MediaCache;
 import com.emgn.newzeditor.io.MediaPaths;
 import com.emgn.newzeditor.io.ProjectFile;
 import com.emgn.newzeditor.io.WorkFolder;
+import com.emgn.newzeditor.model.BlurRegion;
 import com.emgn.newzeditor.model.ClipEdit;
 import com.emgn.newzeditor.model.Project;
 import com.emgn.newzeditor.model.Timeline;
@@ -31,6 +32,7 @@ import javafx.scene.text.TextAlignment;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -192,6 +194,7 @@ public final class TimelineView extends Pane {
         grab = null;
         dragging = false;
         base = null;
+        baseBlurs = Map.of();
         baseRows = null;
         dragOp = null;
         dragError = null;
@@ -204,6 +207,7 @@ public final class TimelineView extends Pane {
         if (p == null) selection.clear(); else selection.removeIf(id -> p.clip(id) == null);
         if (p == null || (insideGroup != null && p.group(insideGroup) == null)) insideGroup = null;
         relayout();
+        if (!blurs.isEmpty()) for (String id : List.copyOf(selection)) selection.addAll(blurIds(id)); // ganhou cópias: continua escolhido inteiro
     }
 
     public void setTheme(Theme t) { theme = t; relayout(); } // a fita de filme deixa a faixa principal mais alta
@@ -499,10 +503,35 @@ public final class TimelineView extends Pane {
 
     @Override protected void layoutChildren() { /* posições feitas em relayout() */ }
 
+    /** Os desfoques de "Desfocar uma parte": o ID de cada cópia → todas as cópias daquele desfoque (uma por trecho que ele cobre). */
+    private final Map<String, List<Project.Clip>> blurs = new HashMap<>();
+
+    /** As cópias do desfoque de que este item faz parte, na ordem; vazia = não é um desfoque. Na timeline ele é um item só. */
+    List<Project.Clip> blur(String clipId) { return clipId == null ? List.of() : blurs.getOrDefault(clipId, List.of()); }
+
+    private List<String> blurIds(String clipId) {
+        List<Project.Clip> run = blur(clipId);
+        return run.isEmpty() ? List.of(clipId) : run.stream().map(c -> c.id).toList();
+    }
+
+    /** O mesmo, de antes do arrasto (durante ele, {@link #blurs} é o do resultado). */
+    private Map<String, List<Project.Clip>> baseBlurs = Map.of();
+
+    /** Quantos itens estão escolhidos (o desfoque conta uma vez). */
+    int selectedItems() {
+        Set<List<Project.Clip>> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        int count = 0;
+        for (String id : selection) if (blur(id).isEmpty() || seen.add(blur(id))) count++;
+        return count;
+    }
+
     /** Ordem de cima para baixo: legendas, vídeos (a camada de cima primeiro), depois os áudios. */
     private void buildRows() {
         rows.clear();
+        blurs.clear();
         if (project == null) return;
+        for (Project.Track t : project.extraTracks())
+            for (List<Project.Clip> run : BlurRegion.runs(project, t)) for (Project.Clip c : run) blurs.put(c.id, run);
         rows.addAll(rowsAt(rowScale));
         // nada acima da principal: linha tracejada "+ Adicionar texto" no lugar (como no Clipchamp)
         addTextY = nothingAbove() ? rows.get(0).h() + GAP : -1;
@@ -527,7 +556,7 @@ public final class TimelineView extends Pane {
         for (int i = tr.size() - 1; i >= 0; i--) {
             Project.Track t = tr.get(i);
             boolean low = !t.main && (t.clips.isEmpty() ? project.isBelowMain(t)
-                    : t.clips.stream().allMatch(c -> project.kindOf(c) != Project.TrackKind.VIDEO));
+                    : t.clips.stream().allMatch(c -> project.kindOf(c) != Project.TrackKind.VIDEO || blurs.containsKey(c.id))); // desfoque: só o nome, sem miniatura
             double hh = low ? audioH : videoH + (t.main ? filmExtra() : 0);
             rows.add(new Row(t, y, hh));
             y += hh + GAP;
@@ -815,7 +844,7 @@ public final class TimelineView extends Pane {
     /** Escolhe estes itens (o que não existe mais no projeto fica de fora). */
     public void select(java.util.Collection<String> ids) {
         selection.clear();
-        if (project != null) for (String id : ids) if (project.clip(id) != null) selection.add(id);
+        if (project != null) for (String id : ids) if (project.clip(id) != null) selection.addAll(blurIds(id));
         onSelection.accept(selection());
         draw();
     }
@@ -860,7 +889,7 @@ public final class TimelineView extends Pane {
 
     private List<String> members(String clipId) {
         Project.Clip c = project.clip(clipId);
-        if (c == null || c.groupId == null || c.groupId.equals(insideGroup)) return List.of(clipId);
+        if (c == null || c.groupId == null || c.groupId.equals(insideGroup)) return blurIds(clipId);
         List<String> out = new ArrayList<>();
         for (Project.Clip o : project.groupClips(c.groupId)) out.add(o.id);
         return out.isEmpty() ? List.of(clipId) : out;
@@ -869,7 +898,7 @@ public final class TimelineView extends Pane {
     /** Arrastando um item da seleção: andam todos juntos (só se todos estão nas faixas extras). */
     private boolean movesTogether(Grab g) {
         if (g.kind() != ClipEdit.Kind.MOVE || g.track() == null || g.track().main) return false;
-        if (selection.size() < 2 || !selection.contains(g.id())) return false;
+        if (selection.size() < 2 || !selection.contains(g.id()) || baseBlurs.containsKey(g.id()) && baseBlurs.get(g.id()).stream().map(c -> c.id).toList().containsAll(selection)) return false; // um desfoque só anda como um item
         for (String id : selection) {
             Project.Clip c = base.clip(id);
             if (c == null || base.trackOf(c).main) return false;
@@ -891,7 +920,7 @@ public final class TimelineView extends Pane {
             }
         }
         onSelection.accept(selection());
-        if (!selection.isEmpty()) onDragInfo.accept(n(selection.size(), "1 item escolhido", "{0} itens escolhidos"));
+        if (!selection.isEmpty()) onDragInfo.accept(n(selectedItems(), "1 item escolhido", "{0} itens escolhidos"));
         draw();
     }
 
@@ -995,7 +1024,7 @@ public final class TimelineView extends Pane {
                 // Shift+clique: escolhe tudo do primeiro item clicado até este (na mesma faixa ou nas faixas entre os dois)
                 selectRange(anchorClip, hitClip);
                 onSelection.accept(selection());
-                onDragInfo.accept(n(selection.size(), "1 item escolhido", "{0} itens escolhidos"));
+                onDragInfo.accept(n(selectedItems(), "1 item escolhido", "{0} itens escolhidos"));
                 draw();
                 return;
             }
@@ -1058,6 +1087,7 @@ public final class TimelineView extends Pane {
                 }
                 dragging = true;
                 base = project;
+                baseBlurs = Map.copyOf(blurs);
                 baseRows = new ArrayList<>(rows);
                 canvas.setCursor(isMove(grab.kind()) ? Cursor.CLOSED_HAND : Cursor.H_RESIZE);
             }
@@ -1144,7 +1174,7 @@ public final class TimelineView extends Pane {
                     anchorClip = boxPick;
                     onClipClicked.accept(boxPick);
                     onSelection.accept(selection());
-                    onDragInfo.accept(n(selection.size(), "1 item escolhido", "{0} itens escolhidos"));
+                    onDragInfo.accept(n(selectedItems(), "1 item escolhido", "{0} itens escolhidos"));
                     draw();
                     return;
                 }
@@ -1216,6 +1246,7 @@ public final class TimelineView extends Pane {
             timeline = new Timeline(project);
         }
         base = null;
+        baseBlurs = Map.of();
         baseRows = null;
         grab = null;
         dragging = false;
@@ -1239,8 +1270,8 @@ public final class TimelineView extends Pane {
         if (dragError == null && op.kind() == ClipEdit.Kind.MOVE && (ontoMain || grab.track().main)) {
             // a principal muda: os áudios e as janelinhas de desfoque aparecem já no lugar em que vão ficar
             if (audioFollows.getAsBoolean()) com.emgn.newzeditor.model.LinkedAudio.follow(base, view);
-            com.emgn.newzeditor.model.BlurRegion.follow(base, view);
-        }
+            BlurRegion.follow(base, view);
+        } else if (dragError == null && isMoveOf(op) && !baseBlurs.isEmpty()) BlurRegion.follow(base, view); // o desfoque já aparece por cima dos trechos de lá
         dragTrack = op.kind() != ClipEdit.Kind.MOVE ? null : op.toTrack() != null ? op.toTrack() : grab.track().id;
         project = dragError == null ? view : base;
         timeline = new Timeline(project);
@@ -1251,6 +1282,10 @@ public final class TimelineView extends Pane {
         draw();
         String info = dragError != null ? t("Não dá: {0}", dragError) : t("Arrastando {0} (com Alt, não gruda)", op.id());
         if (!info.equals(lastInfo)) { lastInfo = info; onDragInfo.accept(info); }
+    }
+
+    private boolean isMoveOf(ClipEdit.Op op) {
+        return (op.kind() == ClipEdit.Kind.MOVE || op.kind() == ClipEdit.Kind.MOVE_MANY) && op.ids().stream().anyMatch(baseBlurs::containsKey);
     }
 
     private String dragBadge;
@@ -1350,6 +1385,8 @@ public final class TimelineView extends Pane {
                     return ClipEdit.Op.moveMany(selection, delta);
                 }
                 Project.Track to = targetTrack(g, y);
+                // o desfoque fica sempre por cima do vídeo: mais para baixo, ele continua na faixa dele
+                if (baseBlurs.containsKey(g.id()) && to != null && (to == BOTTOM || to.main || base.isBelowMain(to))) to = g.track();
                 if (to != null && to.main) {
                     // nova posição na principal: quantos outros trechos têm o meio antes do mouse
                     Timeline tl = new Timeline(base);
@@ -1430,7 +1467,7 @@ public final class TimelineView extends Pane {
         for (Project.Track t : base.tracks)
             for (int i = 0; i < t.clips.size(); i++) {
                 Project.Clip c = t.clips.get(i);
-                if (c.id.equals(except) || (dragging && selection.size() > 1 && selection.contains(c.id))) continue;
+                if (c.id.equals(except) || (dragging && selection.size() > 1 && selection.contains(c.id)) || except != null && baseBlurs.getOrDefault(except, List.of()).contains(c)) continue;
                 long s = t.main ? tl.clipStartMs(i) : (c.timelineStartMs == null ? 0 : c.timelineStartMs);
                 pts.add(s);
                 pts.add(s + c.durationMs());
@@ -1479,6 +1516,11 @@ public final class TimelineView extends Pane {
         for (int i = 0; i < t.clips.size(); i++) {
             Project.Clip c = t.clips.get(i);
             long s = clipStart(t, i), e = s + c.durationMs();
+            List<Project.Clip> run = blur(c.id);
+            if (run.size() > 1) { // as bordas são as do desfoque inteiro, não as dos cortes
+                if (run.get(0) != c) continue;
+                e = run.get(run.size() - 1).timelineStartMs + run.get(run.size() - 1).durationMs();
+            }
             ClipEdit.Kind k = part(x, msToX(s), msToX(e), ClipEdit.Kind.MOVE, ClipEdit.Kind.TRIM_IN, ClipEdit.Kind.TRIM_OUT);
             if (k != null) return new Grab(k, c.id, t, x, y, s, e);
         }
@@ -1528,6 +1570,18 @@ public final class TimelineView extends Pane {
     void dragForTest(double x0, double y0, double x1, double y1, boolean alt) {
         pressDragForTest(x0, y0, x1, y1, alt);
         releaseForTest(x1, y1, alt);
+    }
+
+    /** Para o autoteste: a cor de um ponto da timeline, e onde acaba o último desfoque desta faixa na tela. */
+    Color colorForTest(double x, double y) {
+        javafx.scene.SnapshotParameters sp = new javafx.scene.SnapshotParameters();
+        sp.setViewport(new javafx.geometry.Rectangle2D(canvas.getLayoutX() + x, canvas.getLayoutY() + y, 1, 1));
+        return canvas.snapshot(sp, null).getPixelReader().getColor(0, 0);
+    }
+    double blurEndXForTest(String trackId) {
+        double x = -1;
+        for (Project.Clip c : project.track(trackId).clips) if (blurs.containsKey(c.id)) x = Math.max(x, msToX(c.timelineStartMs + c.durationMs()));
+        return x;
     }
 
     /** Aperta e arrasta, sem soltar. */
@@ -2018,8 +2072,14 @@ public final class TimelineView extends Pane {
             long s = clipStart(t, i);
             double move = open ? (i >= drop.mainIndex() ? push : 0) - back : 0;
             double x0 = msToX(s) + move, x1 = msToX(s + c.durationMs()) + move;
+            List<Project.Clip> blur = blur(c.id);
+            if (blur.size() > 1) { // uma faixa só, do começo ao fim do desfoque
+                if (blur.get(0) != c) continue;
+                x1 = msToX(blur.get(blur.size() - 1).timelineStartMs + blur.get(blur.size() - 1).durationMs());
+            }
             if (x1 < HEAD_W || x0 > w) continue;
-            drawClip(g, t, c, i, x0, x1, top + in, hgt - 2 * in);
+            if (blur.isEmpty() || problemIds.contains(c.id)) drawClip(g, t, c, i, x0, x1, top + in, hgt - 2 * in);
+            else drawBlur(g, blur, x0, x1, top + in, hgt - 2 * in);
             if (film && i > 0) drawSplice(g, x0, top, hgt, x1 - x0 > 14);
         }
         g.setGlobalAlpha(1);
@@ -2143,6 +2203,42 @@ public final class TimelineView extends Pane {
         drawFades(g, c, x0 + 1, x0 + 1 + cw, top, hgt);
         roundCorners(g, x0 + 1, top, cw, hgt, rad);
 
+        drawFrame(g, c, List.of(c.id), x0, cw, top, hgt, rad, onFilm);
+    }
+
+    /** O azul do desfoque: o mesmo nos três temas, para ele ser reconhecido de longe. */
+    static final Color BLUR = Color.web("#2f6fd0");
+
+    /** "Desfocar uma parte": uma faixa azul com o nome, em vez da miniatura do vídeo. Os cortes por baixo dela ficam marcados de leve. */
+    private void drawBlur(GraphicsContext g, List<Project.Clip> run, double x0, double x1, double top, double hgt) {
+        double cw = Math.max(2, x1 - x0 - 2);
+        if (cw < 6) { x0 = (x0 + x1) / 2 - 4; cw = 6; }
+        Project.Clip first = run.get(0), last = run.get(run.size() - 1);
+        double rad = Math.min(arc(CLIP_R), cw / 2);
+        g.setFill(BLUR);
+        g.fillRoundRect(x0 + 1, top, cw, hgt, rad * 2, rad * 2);
+        g.setStroke(Color.color(1, 1, 1, 0.35));
+        g.setLineWidth(1);
+        for (Project.Clip c : run) if (c != first) {
+            double x = Math.round(msToX(c.timelineStartMs)) + 0.5;
+            if (x > HEAD_W) g.strokeLine(x, top + hgt - Math.min(8, hgt / 3), x, top + hgt);
+        }
+        drawFades(g, first, x0 + 1, x0 + 1 + cw, top, hgt);
+        if (last != first) drawFades(g, last, x0 + 1, x0 + 1 + cw, top, hgt);
+        roundCorners(g, x0 + 1, top, cw, hgt, rad);
+        // o nome acompanha a tela: num desfoque comprido ele não some quando o começo sai para a esquerda
+        double nameX = Math.max(x0, HEAD_W) + 8;
+        g.setFont(theme.bold(12));
+        g.setTextAlign(TextAlignment.LEFT);
+        g.setTextBaseline(VPos.CENTER);
+        g.setFill(Color.WHITE);
+        fitText(g, project.titleOf(first), nameX, top + hgt / 2, x0 + 1 + cw - nameX - 6, 12);
+        g.setTextBaseline(VPos.TOP);
+        drawFrame(g, first, run.stream().map(c -> c.id).toList(), x0, cw, top, hgt, rad, false);
+    }
+
+    /** O que vai por cima de qualquer item: o bloco dele, o contorno de escolhido e a piscada do que mudou. */
+    private void drawFrame(GraphicsContext g, Project.Clip c, List<String> ids, double x0, double cw, double top, double hgt, double rad, boolean onFilm) {
         if (c.groupId != null) {
             // bloco: faixinha embaixo e etiqueta com o nome do bloco (tracejado quando você entrou nele)
             Color gc = theme.accentColor();
@@ -2167,10 +2263,10 @@ public final class TimelineView extends Pane {
             }
         }
 
-        if (c.id.equals(selectedClip) || selection.contains(c.id)) {
+        if (selectedClip != null && ids.contains(selectedClip) || ids.stream().anyMatch(selection::contains)) {
             // escolhido: contorno claro e grosso, como nos editores de vídeo do Windows. Fino e tracejado: é só o que os
             // painéis mostram, não uma escolha sua (a tesoura corta tudo)
-            boolean chosen = selection.contains(c.id);
+            boolean chosen = ids.stream().anyMatch(selection::contains);
             g.setStroke(onFilm ? theme.accentColor() : theme.outline());
             g.setLineWidth(chosen ? 2.5 : 1);
             if (!chosen) g.setLineDashes(4, 4);
@@ -2178,7 +2274,7 @@ public final class TimelineView extends Pane {
             g.setLineDashes((double[]) null);
             g.setLineWidth(1);
         }
-        drawFlash(g, c.id, x0 + 2, top + 1, cw - 2, hgt - 2, rad * 2);
+        for (String id : ids) if (flashIds.contains(id)) { drawFlash(g, id, x0 + 2, top + 1, cw - 2, hgt - 2, rad * 2); break; }
     }
 
     /** Zooms (v15): uma faixa embaixo do nome, que sobe onde a imagem se aproxima, fica e desce onde ela volta, com o tamanho escrito. */
